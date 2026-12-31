@@ -1,0 +1,4 @@
+module fbx.application
+Application 1.0 Application.qml
+Settings 1.0 Settings.qml
+singleton SettingsFile 1.0 SettingsFile.qml

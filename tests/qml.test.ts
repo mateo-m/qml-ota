@@ -1,0 +1,53 @@
+import { afterAll, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { createChannels } from "./channels.js";
+
+const TESTS = ["tst_release", "tst_check", "tst_loader", "tst_old_launchers"];
+
+// QT5_PYTHON is a Python with the PyQt5 wheel, for a computer without the Qt 5.15 tools. QT5_BIN is the folder of those tools.
+const python = process.env.QT5_PYTHON;
+
+const runner = python
+  ? [python, join(import.meta.dir, "qmltestrunner.py")]
+  : [join(process.env.QT5_BIN ?? "/usr/lib/qt5/bin", "qmltestrunner")];
+
+const folder = mkdtempSync(join(tmpdir(), "freebox-ota-"));
+
+const server = createChannels(folder);
+
+afterAll(async () => {
+  await server.stop(true);
+  rmSync(folder, { recursive: true, force: true });
+});
+
+test.each(TESTS)(
+  "%s",
+  async (name) => {
+    const run = Bun.spawn(
+      [
+        ...runner,
+        ...["-import", join(import.meta.dir, "stand-ins")],
+        ...["-input", join(folder, "tests", `${name}.qml`)],
+      ],
+      {
+        env: { ...process.env, QT_QPA_PLATFORM: "offscreen" },
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    );
+    const [output, errors, code] = await Promise.all([
+      new Response(run.stdout).text(),
+      new Response(run.stderr).text(),
+      run.exited,
+    ]);
+    const passed = /(\d+) passed/.exec(output)?.[1];
+
+    if (code !== 0 || process.env.QML_OUTPUT) console.error(output, errors);
+    expect(code).toBe(0);
+    // qmltestrunner adds two passed tests of its own, and a file that it cannot open must not pass.
+    expect(Number(passed)).toBeGreaterThan(2);
+  },
+  120_000,
+);
