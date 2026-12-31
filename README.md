@@ -7,7 +7,7 @@ An installed app often cannot replace its own package, and a new package can tak
 The package has two parts:
 
 - QML types for the app: `UpdateLoader` for the launcher and `UpdateCheck` for a "Check for updates" button.
-- A publisher for your computer or CI: the `publishUpdate()` function and the `qml-ota` command. They write a folder that any static host can serve.
+- A publisher for your computer or CI: the `publishUpdate()` function and the `qml-ota` command. They write a folder that any static host can serve, and check what the host serves.
 
 An installed launcher cannot be replaced over the air. Test it well before you ship it.
 
@@ -301,6 +301,26 @@ It returns the `revision` and the `folder` with its files. It throws an `Error`,
 
 You can run it again with the same files. It never removes an older revision.
 
+## checkChannel
+
+```ts
+import { checkChannel } from "qml-ota";
+
+const { revision, isCurrent } = await checkChannel({
+  channelFolder: "site/org.example.clock/1",
+  channel: "https://updates.example.org/org.example.clock/1/",
+});
+```
+
+It downloads the newest update from the host and compares every byte with the local folder. A launcher cannot do this. A script that lost its last lines can still load, and the app then fails later.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `channelFolder` | `string` | The local folder that `publishUpdate()` wrote. |
+| `channel` | `string` | The address of the channel, as in the launcher. |
+
+It returns the `revision`, and `isCurrent`, which is `true` when the host also serves the same `current.json`. It throws an `Error` with the list of the files that differ.
+
 ## isChannel
 
 `isChannel(address)` tells whether the launcher accepts an address as its `channel`. Check the address with it when you build a package, because a launcher with a wrong address never looks for updates.
@@ -309,9 +329,10 @@ You can run it again with the same files. It never removes an older revision.
 
 ```sh
 qml-ota publish --id <id> --version <x.y.z> --entry <file.qml> --source <folder> --channel <folder> [--revision <hex>] [file ...]
+qml-ota check --channel <folder> --address <url>
 ```
 
-It takes the same values as `publishUpdate()` and prints the revision. When it fails, it prints the reason and exits with code 1.
+`publish` takes the same values as `publishUpdate()` and prints the revision. `check` does the same as `checkChannel()`. When a command fails, it prints the reason and exits with code 1.
 
 ## Limits
 

@@ -40,7 +40,7 @@ export type PublishedUpdate = {
 
 type AppFile = { readonly path: string; readonly bytes: Uint8Array };
 
-const listFiles = (folder: string) =>
+export const listFiles = (folder: string) =>
   [...new Bun.Glob("**/*").scanSync(folder)].map((path) => path.replaceAll("\\", "/"));
 
 const readFiles = (folder: string, paths: readonly string[]): AppFile[] =>
@@ -53,6 +53,8 @@ const hashFiles = (files: readonly AppFile[]) => {
 
   return hash.digest("hex");
 };
+
+const hashFolder = (folder: string) => hashFiles(readFiles(folder, listFiles(folder)));
 
 const check = (name: string, value: string, pattern: RegExp) => {
   if (!pattern.test(value)) throw new Error(`Invalid ${name}: ${JSON.stringify(value)}`);
@@ -94,8 +96,10 @@ export const publishUpdate = (update: Update): PublishedUpdate => {
       writeFileSync(target, bytes);
     }
 
+    if (hashFolder(unfinished) !== contentHash) throw new Error(`The disk changed the files of revision ${revision}`);
+
     renameSync(unfinished, folder);
-  } else if (hashFiles(readFiles(folder, listFiles(folder))) !== contentHash) {
+  } else if (hashFolder(folder) !== contentHash) {
     throw new Error(`Revision ${revision} is already published with other files`);
   }
 

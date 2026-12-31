@@ -70,9 +70,20 @@ This workflow keeps the published files in a `gh-pages` branch, so older revisio
 
 GitHub Pages sends `Cache-Control: max-age=600` for every file, and you cannot change it. The launcher still gets a new `current.json`, because each check has a different query and Pages caches each query apart.
 
+This workflow uploads `current.json` together with the files. Run `qml-ota check` when the deployment ends. To check before launchers see the update, push the folder of the revision first, as in the next section.
+
 ## Other static hosts
 
-Copy the channel folder to the host. Copy the new revision first and `current.json` last, so no launcher reads the name of a folder that is not complete.
+1. Copy the folder of the new revision to the host.
+2. Compare what the host serves with what you published:
+
+   ```sh
+   bunx qml-ota check --channel site/org.example.clock/1 --address https://updates.example.org/org.example.clock/1/
+   ```
+
+3. Copy `current.json`. From this moment, launchers open the new version.
+
+In this order, no launcher can open an update that is damaged or not complete.
 
 The host must do this:
 

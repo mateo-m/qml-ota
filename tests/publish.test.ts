@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { type Update, isChannel, publishUpdate } from "../src/index.js";
+import { type Update, checkChannel, isChannel, publishUpdate } from "../src/index.js";
 
 let folder: string;
 
@@ -158,6 +158,80 @@ describe("a wrong update writes nothing", () => {
   test("with a file that does not exist", () => {
     expect(() => publish({ files: ["Root.qml", "Gone.qml"] })).toThrow("Gone.qml");
     expect(existsSync(channelFolder)).toBe(false);
+  });
+});
+
+describe("a check of the host", () => {
+  let served: string;
+
+  let server: Bun.Server<undefined>;
+
+  const checkHost = () => checkChannel({ channelFolder, channel: `${server.url.origin}/clock/1/` });
+
+  beforeEach(() => {
+    const { revision } = publish();
+
+    served = join(folder, "served");
+    cpSync(channelFolder, served, { recursive: true });
+    write("motion.js", "function a() {}\nfunction rest() {}\n");
+    expect(publish({ version: "1.0.2" }).revision).not.toBe(revision);
+    server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: async ({ url }) => {
+        const file = Bun.file(join(served, new URL(url).pathname.replace("/clock/1/", "")));
+
+        return (await file.exists()) ? new Response(file) : new Response("", { status: 404 });
+      },
+    });
+  });
+
+  afterEach(() => server.stop(true));
+
+  const upload = () => cpSync(channelFolder, served, { recursive: true });
+
+  const readRevision = () => (JSON.parse(readCurrent()) as { revision: string }).revision;
+
+  test("passes when it serves the same files", async () => {
+    upload();
+    expect(await checkHost()).toEqual({ revision: readRevision(), isCurrent: true });
+  });
+
+  test("tells when launchers do not get it yet", async () => {
+    cpSync(join(channelFolder, readRevision()), join(served, readRevision()), { recursive: true });
+    expect(await checkHost()).toEqual({ revision: readRevision(), isCurrent: false });
+  });
+
+  test("names a file that lost its end and still parses", async () => {
+    upload();
+    writeFileSync(join(served, readRevision(), "motion.js"), "function a() {}\n");
+    await expect(checkHost()).rejects.toThrow(`${readRevision()}/motion.js: 16 bytes that differ from the 35`);
+  });
+
+  test("names the files that are not there yet", async () => {
+    await expect(checkHost()).rejects.toThrow(/Root\.qml: status 404\n.+motion\.js: status 404/);
+  });
+
+  test("does not take an address that the launcher refuses", async () => {
+    await expect(checkChannel({ channelFolder, channel: server.url.origin })).rejects.toThrow("Invalid channel");
+  });
+
+  test("runs from the command line", async () => {
+    const start = async () => {
+      const run = Bun.spawn(
+        [
+          ...[process.execPath, join(import.meta.dir, "..", "src", "cli.ts"), "check"],
+          ...["--channel", channelFolder, "--address", `${server.url.origin}/clock/1/`],
+        ],
+        { stdout: "pipe", stderr: "pipe" },
+      );
+
+      return { exitCode: await run.exited, stdout: await new Response(run.stdout).text() };
+    };
+
+    expect(await start()).toEqual({ exitCode: 1, stdout: "" });
+    upload();
+    expect(await start()).toEqual({ exitCode: 0, stdout: `${readRevision()} is complete and current\n` });
   });
 });
 
