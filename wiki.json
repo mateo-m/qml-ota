@@ -63,5 +63,10 @@
       "ota": "qml"
     },
     "standIns": "tests/stand-ins"
-  }
+  },
+  "external": ["_", "gh-pages", "WorkerScript"],
+  "facts": [
+    {"page": "Protocol", "says": "at most 1024 characters", "file": "qml/release.js", "code": "text.length > 1024"},
+    {"page": "Protocol", "says": "first 24 characters of a SHA-256 hash", "file": "src/publish.ts", "code": "contentHash.slice(0, 24)"}
+  ]
 }
