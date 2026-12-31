@@ -364,4 +364,4 @@ To release, change `version` in `package.json` and push a tag with the same numb
 
 ## License
 
-Unlicensed. All rights reserved.
+[MIT](LICENSE)
