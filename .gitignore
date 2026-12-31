@@ -1,4 +1,7 @@
 node_modules/
 dist/
 *.tgz
+!vendor/*.tgz
+.wiki/
+.wiki-examples/
 __pycache__/

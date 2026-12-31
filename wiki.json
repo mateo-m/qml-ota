@@ -1,0 +1,49 @@
+{
+  "pages": {
+    "README": [
+      "qml/*",
+      "src/*",
+      "package.json",
+      ".github/workflows/release.yml",
+      "tests/qml.test.ts"
+    ],
+    "Home": [
+      "README.md"
+    ],
+    "Protocol": [
+      "qml/*",
+      "src/channel.ts",
+      "src/publish.ts"
+    ],
+    "Publishing": [
+      "src/*",
+      "qml/release.js"
+    ]
+  },
+  "code": [
+    "qml/*",
+    "src/*"
+  ],
+  "surface": [
+    {
+      "qml": "qml"
+    },
+    {
+      "exports": "src/index.ts"
+    },
+    {
+      "command": [
+        "bun",
+        "src/cli.ts"
+      ],
+      "title": "The command"
+    }
+  ],
+  "qml": {
+    "header": "import QtQuick 2.15",
+    "folders": {
+      "ota": "qml"
+    },
+    "standIns": "tests/stand-ins"
+  }
+}

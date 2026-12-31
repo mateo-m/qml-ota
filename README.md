@@ -108,7 +108,7 @@ Publish version 1.0.1 of the app:
 bunx qml-ota publish --id org.example.clock --version 1.0.1 --entry Root.qml --source app --channel site/org.example.clock/1
 ```
 
-Serve the `site` folder at `https://updates.example.org/`. The next start of the installed app opens version 1.0.1. [docs/publishing.md](docs/publishing.md) has a GitHub Pages workflow and the rules for the host.
+Serve the `site` folder at `https://updates.example.org/`. The next start of the installed app opens version 1.0.1. [Publishing](https://github.com/mateo-m/qml-ota/wiki/Publishing) has a GitHub Pages workflow and the rules for the host.
 
 ## Which version opens
 
@@ -337,11 +337,11 @@ qml-ota check --channel <folder> --address <url>
 ## Limits
 
 - This package has never run on a Freebox Player. Its tests run in Qt 5.15 on a computer, with stand-ins for `fbx.application`. Statements here about a Player come from the apps that this code started in.
-- There is no signature. Everyone who can write to the host can run code with the permissions of your app. See [docs/publishing.md](docs/publishing.md#trust).
+- There is no signature. Everyone who can write to the host can run code with the permissions of your app. See [Trust](https://github.com/mateo-m/qml-ota/wiki/Publishing#trust).
 - An update cannot change `main.qml`, the `ota` folder that the launcher uses, the manifest or the declared settings. These need a new package.
 - After `loaded`, the launcher only goes back when the update emits `failed()`. It does not see other faults.
 
-The address, the format of `current.json` and the promise to installed launchers are in [docs/protocol.md](docs/protocol.md).
+The address, the format of `current.json` and the promise to installed launchers are in [Protocol](https://github.com/mateo-m/qml-ota/wiki/Protocol).
 
 ## Development
 
@@ -361,6 +361,14 @@ sudo apt-get install qtdeclarative5-dev-tools qml-module-qtquick2 qml-module-qtq
 If it is not in `/usr/lib/qt5/bin`, set `QT5_BIN` to its folder. On a computer without these tools, set `QT5_PYTHON` to a Python that has the `PyQt5` package.
 
 To release, change `version` in `package.json` and push a tag with the same number, such as `v0.1.0`.
+
+## Documentation
+
+The [wiki](https://github.com/mateo-m/qml-ota/wiki) has the rest of the documentation, and [wiki-check](https://github.com/mateo-m/wiki-check) keeps it equal to the code. Clone the wiki into `.wiki`, change the code and the pages together, then run:
+
+```sh
+bun run wiki eval
+```
 
 ## License
 
