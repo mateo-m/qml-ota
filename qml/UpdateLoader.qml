@@ -1,0 +1,193 @@
+import QtQuick 2.15
+import "release.js" as Release
+
+// No update can replace an installed copy of this file. A time limit thus runs before each step of an update that can fail, and it opens the installed version.
+FocusScope {
+    id: loader
+
+    property string applicationId
+    property string channel
+    property string version
+    property string revision
+    property url entry
+
+    property var settings: null
+    property bool settingsReady: false
+    property string failuresProperty: "otaFailures"
+
+    property var installedProperties: ({})
+    property var updateProperties: ({})
+    property bool asynchronous: true
+
+    property int checkTimeout: 3200
+    property int settingsTimeout: 3000
+    property int downloadTimeout: 30000
+    property int startTimeout: 20000
+
+    // "waiting", "checking", "downloading", "starting", "installed", "ready" or "error"
+    readonly property string phase: internal.phase
+    readonly property bool ready: internal.phase === "ready"
+    readonly property bool isUpdate: internal.isUpdate
+    readonly property bool isUpToDate: internal.isUpToDate
+    readonly property var item: slot.item
+    readonly property real progress: {
+        var share = internal.phase === "downloading" && internal.component ? internal.component.progress : 0;
+
+        return share > 0 && share < 1 ? share : -1;
+    }
+
+    function start() {
+        if (internal.phase !== "waiting") return;
+
+        if (loader.channel === "") internal.openInstalled();
+        else if (!Release.isVersion(loader.version)) {
+            console.error("freebox-ota: the version is not three numbers: " + loader.version);
+            internal.openInstalled();
+        } else {
+            internal.phase = "checking";
+            request.start();
+        }
+    }
+
+    onSettingsReadyChanged: if (settingsReady && internal.offered) internal.openUpdate()
+
+    QtObject {
+        id: internal
+
+        property string phase: "waiting"
+        property bool isUpdate: false
+        property bool isUpToDate: false
+        property var offered: null
+        property var component: null
+
+        function waitAtMost(milliseconds) {
+            limit.interval = milliseconds;
+            limit.restart();
+        }
+
+        function choose(release) {
+            if (!release) internal.openInstalled();
+            else if (!Release.isNewer(release, loader.version, loader.revision)) {
+                internal.isUpToDate = true;
+                internal.openInstalled();
+            } else {
+                internal.offered = release;
+                if (loader.settingsReady) internal.openUpdate();
+                else internal.waitAtMost(loader.settingsTimeout);
+            }
+        }
+
+        function openUpdate() {
+            if (internal.phase !== "checking") return;
+
+            var record = loader.settings ? loader.settings[loader.failuresProperty] : undefined;
+
+            if (typeof record !== "string") {
+                console.error("freebox-ota: the settings have no text property " + loader.failuresProperty);
+                internal.openInstalled();
+                return;
+            }
+
+            var failures = Release.countFailures(record, internal.offered.revision);
+
+            if (failures >= Release.MOST_FAILURES) {
+                internal.openInstalled();
+                return;
+            }
+
+            internal.waitAtMost(loader.downloadTimeout);
+            internal.isUpdate = true;
+            internal.phase = "downloading";
+            // A version that stops the app cannot report it, so the start counts as a failure until the version reports that it is ready.
+            loader.settings[loader.failuresProperty] = internal.offered.revision + " " + (failures + 1);
+            internal.load(loader.channel + internal.offered.revision + "/" + String(loader.entry).split("/").pop());
+        }
+
+        function openInstalled() {
+            if (internal.phase === "installed" || internal.phase === "ready" || internal.phase === "error") return;
+            slot.setSource("");
+            internal.isUpdate = false;
+            internal.phase = "installed";
+            internal.load(loader.entry);
+        }
+
+        function load(address) {
+            internal.component = Qt.createComponent(address, Component.Asynchronous, loader);
+            internal.create();
+        }
+
+        function create() {
+            if (internal.component.status === Component.Loading) return;
+
+            if (internal.component.status !== Component.Ready) {
+                console.error(internal.component.errorString());
+                if (internal.isUpdate) internal.openInstalled();
+                else internal.phase = "error";
+                return;
+            }
+
+            if (internal.isUpdate) {
+                internal.waitAtMost(loader.startTimeout);
+                internal.phase = "starting";
+            }
+
+            // Qt keeps the files of the component, so the Loader reads none of them again. It can stop a creation that takes too long, and createObject() cannot.
+            slot.setSource(internal.component.url, Object.assign({}, internal.isUpdate ? loader.updateProperties : loader.installedProperties, {
+                saved: loader.settings,
+                version: internal.isUpdate ? internal.offered.version : loader.version
+            }));
+        }
+
+        function accept() {
+            if (internal.phase !== "starting" && internal.phase !== "installed") return;
+            if (!slot.item || slot.item.loaded !== true) return;
+            internal.phase = "ready";
+            slot.forceActiveFocus();
+            if (internal.isUpdate) loader.settings[loader.failuresProperty] = "";
+        }
+    }
+
+    ReleaseRequest {
+        id: request
+
+        channel: loader.channel
+        applicationId: loader.applicationId
+        timeout: loader.checkTimeout
+        onAnswered: internal.choose(release)
+    }
+
+    Timer {
+        id: limit
+
+        onTriggered: internal.openInstalled()
+    }
+
+    Connections {
+        target: internal.component
+
+        function onStatusChanged() { internal.create(); }
+    }
+
+    Loader {
+        id: slot
+
+        anchors.fill: parent
+        asynchronous: loader.asynchronous
+        focus: true
+        onLoaded: internal.accept()
+        onStatusChanged: {
+            if (status !== Loader.Error) return;
+            if (internal.isUpdate) Qt.callLater(internal.openInstalled);
+            else internal.phase = "error";
+        }
+    }
+
+    Connections {
+        target: slot.item
+        ignoreUnknownSignals: true
+
+        function onLoadedChanged() { internal.accept(); }
+        // The update is still in its own signal here, and Qt deletes its context at once.
+        function onFailed() { Qt.callLater(internal.openInstalled); }
+    }
+}

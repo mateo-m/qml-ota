@@ -1,0 +1,48 @@
+import QtQuick 2.15
+import "release.js" as Release
+
+Item {
+    id: request
+
+    property string channel
+    property string applicationId
+    property int timeout
+    property var pending: null
+
+    // Each start() gives one answer. It is null when the channel has no valid release.
+    signal answered(var release)
+
+    function start() {
+        if (!Release.isChannel(request.channel)) {
+            request.finish(null);
+            return;
+        }
+
+        var xhr = new XMLHttpRequest();
+
+        request.pending = xhr;
+        xhr.onreadystatechange = function () {
+            if (xhr.readyState !== XMLHttpRequest.DONE || request.pending !== xhr) return;
+            request.finish(xhr.status === 200 ? Release.parse(xhr.responseText, request.applicationId) : null);
+        };
+        limit.restart();
+        xhr.open("GET", request.channel + "current.json?check=" + Date.now());
+        xhr.send();
+    }
+
+    function finish(release) {
+        // A late request goes on without a reader. In Qt 5.15, abort() while the HTTP/2 connection opens blocks every later request to that host.
+        request.pending = null;
+        limit.stop();
+        if (!release) console.warn("freebox-ota: no valid release at " + (request.channel || "an empty address"));
+        request.answered(release);
+    }
+
+    // A refused connection and a silent server give no event in Qt 5.15.
+    Timer {
+        id: limit
+
+        interval: request.timeout
+        onTriggered: request.finish(null)
+    }
+}
