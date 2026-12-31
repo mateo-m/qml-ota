@@ -4,6 +4,8 @@ Over-the-air updates for QML apps in Qt 5.15.
 
 An installed app often cannot replace its own package, and a new package can take a long time to come through a store. With qml-ota, you put the new QML files on a static web host. The app opens them at its next start.
 
+![A clock app is open in version 1.0.0. One command publishes version 1.0.1, and the next start of the app shows it](docs/update.webp)
+
 - **Any static host.** GitHub Pages is enough. There is no server to run.
 - **Always starts.** When the network, the host or the update fails, the app opens its installed copy.
 - **Goes back by itself.** An update that fails three times is not tried again.
