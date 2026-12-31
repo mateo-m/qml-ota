@@ -3,7 +3,7 @@ import { parseArgs } from "node:util";
 
 import { publishUpdate } from "./publish.js";
 
-const USAGE = `Usage: freebox-ota publish --id <id> --version <x.y.z> --entry <file.qml>
+const USAGE = `Usage: qml-ota publish --id <id> --version <x.y.z> --entry <file.qml>
          --source <folder> --channel <folder> [--revision <hex>] [file ...]
 
 Writes the files of <source> as a new revision in the <channel> folder, and

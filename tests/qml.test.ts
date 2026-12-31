@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 import { createChannels } from "./channels.js";
 
-const TESTS = ["tst_release", "tst_check", "tst_loader", "tst_old_launchers"];
+const TESTS = ["tst_release", "tst_check", "tst_loader", "tst_plain", "tst_old_launchers"];
 
 // QT5_PYTHON is a Python with the PyQt5 wheel, for a computer without the Qt 5.15 tools. QT5_BIN is the folder of those tools.
 const python = process.env.QT5_PYTHON;
@@ -14,7 +14,7 @@ const runner = python
   ? [python, join(import.meta.dir, "qmltestrunner.py")]
   : [join(process.env.QT5_BIN ?? "/usr/lib/qt5/bin", "qmltestrunner")];
 
-const folder = mkdtempSync(join(tmpdir(), "freebox-ota-"));
+const folder = mkdtempSync(join(tmpdir(), "qml-ota-"));
 
 const server = createChannels(folder);
 
@@ -33,6 +33,7 @@ test.each(TESTS)(
         ...["-input", join(folder, "tests", `${name}.qml`)],
       ],
       {
+        cwd: folder,
         env: { ...process.env, QT_QPA_PLATFORM: "offscreen" },
         stdio: ["ignore", "pipe", "pipe"],
       },

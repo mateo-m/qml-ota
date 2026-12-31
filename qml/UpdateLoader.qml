@@ -41,7 +41,7 @@ FocusScope {
 
         if (loader.channel === "") internal.openInstalled();
         else if (!Release.isVersion(loader.version)) {
-            console.error("freebox-ota: the version is not three numbers: " + loader.version);
+            console.error("qml-ota: the version is not three numbers: " + loader.version);
             internal.openInstalled();
         } else {
             internal.phase = "checking";
@@ -83,7 +83,7 @@ FocusScope {
             var record = loader.settings ? loader.settings[loader.failuresProperty] : undefined;
 
             if (typeof record !== "string") {
-                console.error("freebox-ota: the settings have no text property " + loader.failuresProperty);
+                console.error("qml-ota: the settings have no text property " + loader.failuresProperty);
                 internal.openInstalled();
                 return;
             }

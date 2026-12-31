@@ -31,7 +31,7 @@ const listPublished = (revision: string) =>
     .sort();
 
 beforeEach(() => {
-  folder = mkdtempSync(join(tmpdir(), "freebox-ota-publish-"));
+  folder = mkdtempSync(join(tmpdir(), "qml-ota-publish-"));
   source = join(folder, "app");
   channelFolder = join(folder, "site", "org.example.clock", "1");
   write("Root.qml", "import QtQuick 2.15\nItem {}\n");
@@ -161,7 +161,7 @@ describe("a wrong update writes nothing", () => {
   });
 });
 
-describe("freebox-ota publish", () => {
+describe("qml-ota publish", () => {
   const run = (...args: string[]) => {
     const { exitCode, stdout, stderr } = Bun.spawnSync([
       ...[process.execPath, join(import.meta.dir, "..", "src", "cli.ts")],

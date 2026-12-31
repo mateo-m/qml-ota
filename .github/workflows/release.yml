@@ -25,5 +25,5 @@ jobs:
         with:
           name: package
       - name: Check that the tag is the package version
-        run: test -f "freebox-ota-${GITHUB_REF_NAME#v}.tgz"
-      - run: gh release create "$GITHUB_REF_NAME" "freebox-ota-${GITHUB_REF_NAME#v}.tgz" --verify-tag --title "$GITHUB_REF_NAME" --generate-notes
+        run: test -f "qml-ota-${GITHUB_REF_NAME#v}.tgz"
+      - run: gh release create "$GITHUB_REF_NAME" "qml-ota-${GITHUB_REF_NAME#v}.tgz" --verify-tag --title "$GITHUB_REF_NAME" --generate-notes

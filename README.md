@@ -1,36 +1,36 @@
-# freebox-ota
+# qml-ota
 
-Over-the-air updates for FreeboxOS apps.
+Over-the-air updates for QML apps in Qt 5.15.
 
-An app on a Freebox Player is an installed package. The app cannot replace that package itself, and a new one can take a long time to come through the store. With freebox-ota, the package holds a small launcher and a complete copy of the app. At each start, the launcher asks a static web address for a newer version and opens its QML files over HTTPS. When anything goes wrong, it opens the installed copy.
+An installed app often cannot replace its own package, and a new package can take a long time to come through a store. With qml-ota, the package holds a small launcher and a complete copy of the app. At each start, the launcher asks a static web address for a newer version and opens its QML files over HTTPS. When anything goes wrong, it opens the installed copy.
 
 The package has two parts:
 
 - QML types for the app: `UpdateLoader` for the launcher and `UpdateCheck` for a "Check for updates" button.
-- A publisher for your computer or CI: the `publishUpdate()` function and the `freebox-ota` command. They write a folder that any static host can serve.
+- A publisher for your computer or CI: the `publishUpdate()` function and the `qml-ota` command. They write a folder that any static host can serve.
 
 An installed launcher cannot be replaced over the air. Test it well before you ship it.
 
 ## Requirements
 
-- Qt 5.15 with QtQuick 2.15, as on the Freebox Player.
+- Qt 5.15 with QtQuick 2.15. No C++ and no other module is needed. Apps for the Freebox Player have [their own section](#on-a-freebox-player).
 - [Bun](https://bun.sh) 1.4.5 or later for the publisher. It does not run on Node.js.
 - A static host with HTTPS, for example GitHub Pages.
 
 ## Install
 
-1. Download `freebox-ota-0.1.0.tgz` from the release and commit it in your app, for example in `vendor/`.
+1. Download `qml-ota-0.1.0.tgz` from the release and commit it in your app, for example in `vendor/`.
 2. Add it to `package.json`, then run `bun install`:
 
    ```json
-   { "devDependencies": { "freebox-ota": "file:vendor/freebox-ota-0.1.0.tgz" } }
+   { "devDependencies": { "qml-ota": "file:vendor/qml-ota-0.1.0.tgz" } }
    ```
 
 3. Copy the QML folder into the app as `ota` when you build:
 
    ```ts
    import { cpSync } from "node:fs";
-   import { qmlFolder } from "freebox-ota";
+   import { qmlFolder } from "qml-ota";
 
    cpSync(qmlFolder, "app/ota", { recursive: true });
    ```
@@ -43,16 +43,19 @@ The app has two QML files next to the `ota` folder. `main.qml` is the launcher, 
 
 ```qml
 import QtQuick 2.15
-import fbx.application 1.0
+import QtQuick.Window 2.15
+import Qt.labs.settings 1.0
 import "ota"
 
-Application {
+Window {
+    width: 1280
+    height: 720
+    visible: true
+
     Settings {
         id: saved
 
         property string otaFailures
-
-        onReady: Qt.callLater(function () { loader.settingsReady = true; })
     }
 
     UpdateLoader {
@@ -65,6 +68,7 @@ Application {
         channel: "https://updates.example.org/org.example.clock/1/"
         entry: Qt.resolvedUrl("Root.qml")
         settings: saved
+        settingsReady: true
         Component.onCompleted: loader.start()
     }
 
@@ -101,7 +105,7 @@ FocusScope {
 Publish version 1.0.1 of the app:
 
 ```sh
-bunx freebox-ota publish --id org.example.clock --version 1.0.1 --entry Root.qml --source app --channel site/org.example.clock/1
+bunx qml-ota publish --id org.example.clock --version 1.0.1 --entry Root.qml --source app --channel site/org.example.clock/1
 ```
 
 Serve the `site` folder at `https://updates.example.org/`. The next start of the installed app opens version 1.0.1. [docs/publishing.md](docs/publishing.md) has a GitHub Pages workflow and the rules for the host.
@@ -190,11 +194,43 @@ It also needs each property that you name in `installedProperties` or `updatePro
 
 ## Settings
 
-An app must have only one `Settings` object, because each change writes all the values of that object over the whole file. Declare it in the launcher with every property that the app needs, and pass it on as `settings`. A new saved property thus needs a new package.
+On a Freebox Player, an app must have only one `Settings` object, because each change writes all the values of that object over the whole file. Declare it in the launcher with every property that the app needs, and pass it on as `settings`. A new saved property thus needs a new package.
 
-On a Player, `ready` can come before or after `Component.onCompleted`. The `Qt.callLater` in the example covers both cases.
+`settings` can be any object with a text property for the counter that survives a restart. With `Settings` of `Qt.labs.settings`, the saved values are there at once, so `settingsReady` is `true` from the start.
 
 The counter is a text such as `"435279f08fe3787f3735a654 1"`: the revision, and the number of its starts that did not reach `loaded`. The launcher writes it before the download, so a version that stops the whole app also counts. Closing the app during the download counts too.
+
+## On a Freebox Player
+
+The Player has its own `Application` and `Settings` types, and its settings load late. Use them in `main.qml` in place of `Window` and `Qt.labs.settings`:
+
+```qml
+import QtQuick 2.15
+import fbx.application 1.0
+import "ota"
+
+Application {
+    Settings {
+        id: saved
+
+        property string otaFailures
+
+        onReady: Qt.callLater(function () { loader.settingsReady = true; })
+    }
+
+    UpdateLoader {
+        id: loader
+
+        // The other properties are the same as in the example above.
+        settings: saved
+        Component.onCompleted: loader.start()
+    }
+}
+```
+
+`ready` can come before or after `Component.onCompleted`. The `Qt.callLater` covers both cases.
+
+A `WorkerScript` on a Player opens only files of the installed package.
 
 ## UpdateCheck
 
@@ -240,7 +276,7 @@ Pass the `version` that the launcher gave to the root item, so the check compare
 ## publishUpdate
 
 ```ts
-import { publishUpdate } from "freebox-ota";
+import { publishUpdate } from "qml-ota";
 
 const { revision, folder } = publishUpdate({
   id: "org.example.clock",
@@ -268,7 +304,7 @@ You can run it again with the same files. It never removes an older revision.
 ## The command
 
 ```sh
-freebox-ota publish --id <id> --version <x.y.z> --entry <file.qml> --source <folder> --channel <folder> [--revision <hex>] [file ...]
+qml-ota publish --id <id> --version <x.y.z> --entry <file.qml> --source <folder> --channel <folder> [--revision <hex>] [file ...]
 ```
 
 It takes the same values as `publishUpdate()` and prints the revision. When it fails, it prints the reason and exits with code 1.
@@ -278,7 +314,6 @@ It takes the same values as `publishUpdate()` and prints the revision. When it f
 - This package has never run on a Freebox Player. Its tests run in Qt 5.15 on a computer, with stand-ins for `fbx.application`. Statements here about a Player come from the apps that this code started in.
 - There is no signature. Everyone who can write to the host can run code with the permissions of your app. See [docs/publishing.md](docs/publishing.md#trust).
 - An update cannot change `main.qml`, the `ota` folder that the launcher uses, the manifest or the declared settings. These need a new package.
-- On a Player, a `WorkerScript` opens only files of the installed package.
 - The launcher does not watch the app after `loaded`. It cannot go back from a fault that comes later.
 
 The address, the format of `current.json` and the promise to installed launchers are in [docs/protocol.md](docs/protocol.md).
@@ -295,7 +330,7 @@ bun run build && bun pm pack
 The QML tests need `qmltestrunner` of Qt 5.15. On Ubuntu:
 
 ```sh
-sudo apt-get install qtdeclarative5-dev-tools qml-module-qtquick2 qml-module-qtquick-window2 qml-module-qttest
+sudo apt-get install qtdeclarative5-dev-tools qml-module-qtquick2 qml-module-qtquick-window2 qml-module-qttest qml-module-qt-labs-settings
 ```
 
 If it is not in `/usr/lib/qt5/bin`, set `QT5_BIN` to its folder. On a computer without these tools, set `QT5_PYTHON` to a Python that has the `PyQt5` package.

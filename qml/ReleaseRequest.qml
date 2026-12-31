@@ -34,7 +34,7 @@ Item {
         // A late request goes on without a reader. In Qt 5.15, abort() while the HTTP/2 connection opens blocks every later request to that host.
         request.pending = null;
         limit.stop();
-        if (!release) console.warn("freebox-ota: no valid release at " + (request.channel || "an empty address"));
+        if (!release) console.warn("qml-ota: no valid release at " + (request.channel || "an empty address"));
         request.answered(release);
     }
 

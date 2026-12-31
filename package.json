@@ -1,12 +1,12 @@
 {
-  "name": "freebox-ota",
+  "name": "qml-ota",
   "version": "0.1.0",
-  "description": "Over-the-air updates for FreeboxOS apps",
+  "description": "Over-the-air updates for QML apps",
   "license": "UNLICENSED",
-  "repository": { "type": "git", "url": "git+ssh://git@github.com/mateo-m/freebox-ota.git" },
+  "repository": { "type": "git", "url": "git+ssh://git@github.com/mateo-m/qml-ota.git" },
   "type": "module",
   "engines": { "bun": ">=1.4.5" },
-  "bin": { "freebox-ota": "dist/cli.js" },
+  "bin": { "qml-ota": "dist/cli.js" },
   "exports": {
     ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" }
   },

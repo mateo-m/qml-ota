@@ -43,11 +43,11 @@ The file has at most 1024 characters. A launcher ignores other fields. It treats
 
 ## Requests
 
-1. The launcher asks for `current.json?check=<milliseconds>`. The number changes at each request, so a cache between the host and the Player does not give an old answer.
+1. The launcher asks for `current.json?check=<milliseconds>`. The number changes at each request, so a cache between the host and the app does not give an old answer.
 2. It loads `<revision>/<entry>`. The app chooses the name of the entry, and the launcher takes it from the installed root file.
 3. Qt loads the files that the entry needs, and a `qmldir` in each folder.
 
-The launcher never stops a request that runs too long. It ignores the answer. On a Player, a request that stops while an HTTP/2 connection opens blocks every later request to that host.
+The launcher never stops a request that runs too long. It ignores the answer. In Qt 5.15, a request that stops while an HTTP/2 connection opens blocks every later request to that host.
 
 ## Revision
 

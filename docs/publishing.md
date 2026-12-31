@@ -49,7 +49,7 @@ This workflow keeps the published files in a `gh-pages` branch, so older revisio
          - run: bun ci --ignore-scripts
          - run: bun run build
          - run: >
-             bunx freebox-ota publish
+             bunx qml-ota publish
              --id org.example.clock
              --version "${GITHUB_REF_NAME#v}"
              --entry Root.qml
