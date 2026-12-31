@@ -269,11 +269,18 @@ TestCase {
     function test_failure_after_the_start() {
         var loader = open("fails-late");
 
-        tryCompare(loader, "ready", true);
-        wait(300);
-        compare(loader.isUpdate, true);
-        compare(loader.phase, "ready");
-        compare(tests.app.saved.otaFailures, "");
+        expectUpdate(loader);
+        tryCompare(loader, "isUpdate", false);
+        expectInstalled(loader, tests.first);
+        compare(tests.phases, ["checking", "downloading", "starting", "ready", "installed", "ready"]);
+    }
+
+    function test_failures_after_the_start_add_up() {
+        var loader = open("fails-late", { saved: { otaFailures: Server.revision + " 2" } });
+
+        expectUpdate(loader);
+        tryCompare(loader, "isUpdate", false);
+        expectInstalled(loader, Server.revision + " 3");
     }
 
     function test_broken_installed_version() {

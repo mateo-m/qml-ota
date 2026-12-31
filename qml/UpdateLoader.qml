@@ -58,6 +58,7 @@ FocusScope {
         property bool isUpdate: false
         property bool isUpToDate: false
         property bool hasFailed: false
+        property int failures: 0
         property var offered: null
         property var component: null
 
@@ -89,9 +90,9 @@ FocusScope {
                 return;
             }
 
-            var failures = Release.countFailures(record, internal.offered.revision);
+            internal.failures = Release.countFailures(record, internal.offered.revision);
 
-            if (failures >= Release.MOST_FAILURES) {
+            if (internal.failures >= Release.MOST_FAILURES) {
                 internal.openInstalled();
                 return;
             }
@@ -100,12 +101,14 @@ FocusScope {
             internal.isUpdate = true;
             internal.phase = "downloading";
             // A version that stops the app cannot report it, so the start counts as a failure until the version reports that it is ready.
-            loader.settings[loader.failuresProperty] = internal.offered.revision + " " + (failures + 1);
+            internal.keepFailure();
             internal.load(loader.channel + internal.offered.revision + "/" + String(loader.entry).split("/").pop());
         }
 
+        function keepFailure() { loader.settings[loader.failuresProperty] = internal.offered.revision + " " + (internal.failures + 1); }
+
         function openInstalled() {
-            if (internal.phase === "installed" || internal.phase === "ready" || internal.phase === "error") return;
+            if (internal.phase === "installed" || internal.phase === "error" || (internal.phase === "ready" && !internal.isUpdate)) return;
             slot.setSource("");
             internal.isUpdate = false;
             internal.phase = "installed";
@@ -141,8 +144,9 @@ FocusScope {
 
         function accept() {
             if (internal.phase !== "starting" && internal.phase !== "installed") return;
-            if (internal.isUpdate && internal.hasFailed) return;
+            if (internal.hasFailed && internal.isUpdate) return;
             if (!slot.item || slot.item.loaded !== true) return;
+            limit.stop();
             internal.phase = "ready";
             slot.forceActiveFocus();
             if (internal.isUpdate) loader.settings[loader.failuresProperty] = "";
@@ -191,7 +195,9 @@ FocusScope {
         function onLoadedChanged() { internal.accept(); }
         // The update is still in its own signal here, and Qt deletes its context at once.
         function onFailed() {
+            if (!internal.isUpdate) return;
             internal.hasFailed = true;
+            internal.keepFailure();
             Qt.callLater(internal.openInstalled);
         }
     }

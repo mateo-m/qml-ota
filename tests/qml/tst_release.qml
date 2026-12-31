@@ -13,6 +13,8 @@ TestCase {
             { tag: "http://127.0.0.1:8000/clock/", isChannel: true },
             { tag: "http://localhost/clock/", isChannel: true },
             { tag: "http://[::1]:8000/clock/", isChannel: true },
+            { tag: "https://[2001:db8::8]:8443/clock/", isChannel: true },
+            { tag: "https://apps.example.org/~clock/1/", isChannel: true },
             { tag: "", isChannel: false },
             { tag: "https://apps.example.org/clock/1", isChannel: false },
             { tag: "https://apps.example.org/../clock/", isChannel: false },

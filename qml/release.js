@@ -3,7 +3,7 @@
 var MOST_FAILURES = 3;
 
 function isChannel(address) {
-    return /^(https:\/\/[a-z0-9.-]+|http:\/\/(127\.0\.0\.1|localhost|\[::1\]))(:\d{1,5})?\/([a-z0-9_-][a-z0-9_.-]*\/)+$/i.test(address);
+    return /^(https:\/\/([a-z0-9.-]+|\[[0-9a-f:.]+\])|http:\/\/(127\.0\.0\.1|localhost|\[::1\]))(:\d{1,5})?\/([a-z0-9_~-][a-z0-9_.~-]*\/)+$/i.test(address);
 }
 
 function isVersion(value) {

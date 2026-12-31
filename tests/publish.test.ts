@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { type Update, publishUpdate } from "../src/index.js";
+import { type Update, isChannel, publishUpdate } from "../src/index.js";
 
 let folder: string;
 
@@ -187,4 +187,13 @@ describe("qml-ota publish", () => {
     expect(run(...createArgs(), "--wrong").exitCode).toBe(1);
     expect(run(...createArgs(), "Gone.qml")).toMatchObject({ exitCode: 1, stdout: "" });
   });
+});
+
+test("isChannel uses the pattern of the launcher", () => {
+  const [launcher] = readFileSync(join(import.meta.dir, "../qml/release.js"), "utf8").match(/\/\^\(https.+\/i/) ?? [];
+  const [published] = readFileSync(join(import.meta.dir, "../src/channel.ts"), "utf8").match(/\/\^\(https.+\/i/) ?? [];
+
+  expect(published).toBe(launcher as string);
+  expect(isChannel("https://apps.example.org/clock/1/")).toBe(true);
+  expect(isChannel("https://apps.example.org/clock/1")).toBe(false);
 });

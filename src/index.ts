@@ -1,5 +1,6 @@
 import { fileURLToPath } from "node:url";
 
+export { isChannel } from "./channel.js";
 export { publishUpdate } from "./publish.js";
 export type { PublishedUpdate, Update } from "./publish.js";
 

@@ -122,7 +122,7 @@ It opens the installed version in all other cases:
 - The channel does not answer in time, or its answer is not a valid release for this app.
 - The settings do not come in time, or they have no property for the failure counter.
 - The files do not load, or the new version does not report that it is ready in time.
-- The same revision already failed to start three times.
+- The same revision already failed three times.
 
 The launcher stores no files. It loads an update again at each start.
 
@@ -188,8 +188,8 @@ Installed or updated, the root file of the app must be a visual item with these 
 It also needs each property that you name in `installedProperties` or `updateProperties`.
 
 - **Focus.** Set `focus: true` on the root item. The launcher gives focus to its loader, and Qt passes it to the item with `focus: true`.
-- **Failure.** The root item can declare `signal failed()`. When an update emits it before `loaded`, the launcher opens the installed version at once. Emit it after `Component.onCompleted`. The launcher cannot hear it earlier, and then `startTimeout` applies.
-- **After `loaded`.** The launcher clears the failure counter and does nothing more. A later `failed()` has no effect.
+- **Failure.** The root item can declare `signal failed()`. When an update emits it, also after `loaded`, the launcher counts a failure and opens the installed version at once. Emit it after `Component.onCompleted`. The launcher cannot hear it earlier, and then `startTimeout` applies.
+- **After `loaded`.** The launcher clears the failure counter, and then only listens for `failed()`.
 - **Pages.** Load every page of the app at the start. A page that loads later fails when the network is off or when the host removed the revision.
 
 ## Settings
@@ -301,6 +301,10 @@ It returns the `revision` and the `folder` with its files. It throws an `Error`,
 
 You can run it again with the same files. It never removes an older revision.
 
+## isChannel
+
+`isChannel(address)` tells whether the launcher accepts an address as its `channel`. Check the address with it when you build a package, because a launcher with a wrong address never looks for updates.
+
 ## The command
 
 ```sh
@@ -314,7 +318,7 @@ It takes the same values as `publishUpdate()` and prints the revision. When it f
 - This package has never run on a Freebox Player. Its tests run in Qt 5.15 on a computer, with stand-ins for `fbx.application`. Statements here about a Player come from the apps that this code started in.
 - There is no signature. Everyone who can write to the host can run code with the permissions of your app. See [docs/publishing.md](docs/publishing.md#trust).
 - An update cannot change `main.qml`, the `ota` folder that the launcher uses, the manifest or the declared settings. These need a new package.
-- The launcher does not watch the app after `loaded`. It cannot go back from a fault that comes later.
+- After `loaded`, the launcher only goes back when the update emits `failed()`. It does not see other faults.
 
 The address, the format of `current.json` and the promise to installed launchers are in [docs/protocol.md](docs/protocol.md).
 
