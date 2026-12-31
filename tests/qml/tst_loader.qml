@@ -144,6 +144,7 @@ TestCase {
             { tag: "broken" },
             { tag: "missing-part" },
             { tag: "reports-failure" },
+            { tag: "fails-then-loads" },
             { tag: "cannot-create" },
             { tag: "stopped", loader: { downloadTimeout: 300, settingsTimeout: 60000 } },
             { tag: "stopped-part", loader: { downloadTimeout: 300, settingsTimeout: 60000 } },

@@ -58,6 +58,13 @@ const channels: Readonly<Record<string, Channel>> = {
   "reports-failure": {
     files: { "Root.qml": root("Timer { interval: 20; running: true; onTriggered: root.failed() }") },
   },
+  "fails-then-loads": {
+    files: {
+      "Root.qml": root(
+        "Timer { interval: 20; running: true; onTriggered: { root.failed(); root.loaded = true; } }",
+      ),
+    },
+  },
   "cannot-create": { files: { "Root.qml": root("required property int never") } },
   large: { files: { "Root.qml": root("Repeater { model: 20000; Item {} }") } },
   "fails-late": {

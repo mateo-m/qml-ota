@@ -57,6 +57,7 @@ FocusScope {
         property string phase: "waiting"
         property bool isUpdate: false
         property bool isUpToDate: false
+        property bool hasFailed: false
         property var offered: null
         property var component: null
 
@@ -140,6 +141,7 @@ FocusScope {
 
         function accept() {
             if (internal.phase !== "starting" && internal.phase !== "installed") return;
+            if (internal.isUpdate && internal.hasFailed) return;
             if (!slot.item || slot.item.loaded !== true) return;
             internal.phase = "ready";
             slot.forceActiveFocus();
@@ -188,6 +190,9 @@ FocusScope {
 
         function onLoadedChanged() { internal.accept(); }
         // The update is still in its own signal here, and Qt deletes its context at once.
-        function onFailed() { Qt.callLater(internal.openInstalled); }
+        function onFailed() {
+            internal.hasFailed = true;
+            Qt.callLater(internal.openInstalled);
+        }
     }
 }
