@@ -29,6 +29,8 @@ UpdateLoader {
 
 ## Documentation
 
+<!-- code: none -->
+
 Start with [Getting started](https://github.com/mateo-m/qml-ota/wiki/Getting-started). The rest is in the [wiki](https://github.com/mateo-m/qml-ota/wiki): [the QML types](https://github.com/mateo-m/qml-ota/wiki/QML-types), [publishing](https://github.com/mateo-m/qml-ota/wiki/Publishing), [the protocol](https://github.com/mateo-m/qml-ota/wiki/Protocol), and [the limits](https://github.com/mateo-m/qml-ota/wiki/Limits).
 
 There is no signature on an update. Everyone who can write to your host can run code in your app, so read [Trust](https://github.com/mateo-m/qml-ota/wiki/Publishing#trust) first.

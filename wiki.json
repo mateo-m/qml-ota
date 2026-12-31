@@ -1,48 +1,5 @@
 {
-  "pages": {
-    "README": [
-      "qml/*",
-      "src/cli.ts",
-      "package.json"
-    ],
-    "Home": [
-      "qml/qmldir"
-    ],
-    "Getting-started": [
-      "qml/*",
-      "src/index.ts",
-      "src/cli.ts",
-      "package.json"
-    ],
-    "QML-types": [
-      "qml/*"
-    ],
-    "The-publisher": [
-      "src/*"
-    ],
-    "Publishing": [
-      "src/*",
-      "qml/release.js"
-    ],
-    "Protocol": [
-      "qml/*",
-      "src/channel.ts",
-      "src/publish.ts"
-    ],
-    "Limits": [
-      "qml/*"
-    ],
-    "Development": [
-      "package.json",
-      "tests/qml.test.ts",
-      ".github/workflows/*"
-    ]
-  },
-  "code": [
-    "qml/*",
-    "src/*"
-  ],
-  "surface": [
+  "api": [
     {
       "qml": "qml"
     },
@@ -54,19 +11,39 @@
         "bun",
         "src/cli.ts"
       ],
-      "title": "The command"
+      "name": "qml-ota"
     }
   ],
-  "qml": {
+  "ignore": [
+    "tests",
+    "example",
+    "tools",
+    "vendor",
+    "tsconfig.json",
+    "tsconfig.build.json",
+    "package.json#devDependencies",
+    "docs"
+  ],
+  "internal": [],
+  "external": {
+    "GitHub": [
+      "gh-pages"
+    ],
+    "Qt": [
+      "WorkerScript"
+    ]
+  },
+  "examples": {
     "header": "import QtQuick 2.15",
     "folders": {
       "ota": "qml"
     },
-    "standIns": "tests/stand-ins"
-  },
-  "external": ["_", "gh-pages", "WorkerScript"],
-  "facts": [
-    {"page": "Protocol", "says": "at most 1024 characters", "file": "qml/release.js", "code": "text.length > 1024"},
-    {"page": "Protocol", "says": "first 24 characters of a SHA-256 hash", "file": "src/publish.ts", "code": "contentHash.slice(0, 24)"}
-  ]
+    "standIns": "tests/stand-ins",
+    "unchecked": [
+      "gitattributes"
+    ],
+    "values": {
+      "saved": "({ otaFailures: \"\" })"
+    }
+  }
 }

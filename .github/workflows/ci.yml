@@ -1,8 +1,6 @@
 name: CI
 
 on:
-  push:
-    branches: [main]
   pull_request:
   workflow_call:
 
@@ -41,6 +39,7 @@ jobs:
           ref: ${{ steps.lock.outputs.wiki }}
           path: .wiki
       - run: bun run wiki check
+      - run: bun run wiki eval
       - run: bun run build
       - run: bun pm pack
       - run: git archive --format=zip --prefix=ota/ --add-file=LICENSE -o "qml-ota-$(jq -r .version package.json).zip" HEAD:qml
