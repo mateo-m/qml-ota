@@ -43,7 +43,10 @@ jobs:
       - run: bun run wiki check
       - run: bun run build
       - run: bun pm pack
+      - run: git archive --format=zip --prefix=ota/ --add-file=LICENSE -o "qml-ota-$(jq -r .version package.json).zip" HEAD:qml
       - uses: actions/upload-artifact@v7
         with:
           name: package
-          path: qml-ota-*.tgz
+          path: |
+            qml-ota-*.tgz
+            qml-ota-*.zip

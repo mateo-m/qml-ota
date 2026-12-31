@@ -2,22 +2,40 @@
   "pages": {
     "README": [
       "qml/*",
-      "src/*",
-      "package.json",
-      ".github/workflows/release.yml",
-      "tests/qml.test.ts"
+      "src/cli.ts",
+      "package.json"
     ],
     "Home": [
-      "README.md"
+      "qml/qmldir"
+    ],
+    "Getting-started": [
+      "qml/*",
+      "src/index.ts",
+      "src/cli.ts",
+      "package.json"
+    ],
+    "QML-types": [
+      "qml/*"
+    ],
+    "The-publisher": [
+      "src/*"
+    ],
+    "Publishing": [
+      "src/*",
+      "qml/release.js"
     ],
     "Protocol": [
       "qml/*",
       "src/channel.ts",
       "src/publish.ts"
     ],
-    "Publishing": [
-      "src/*",
-      "qml/release.js"
+    "Limits": [
+      "qml/*"
+    ],
+    "Development": [
+      "package.json",
+      "tests/qml.test.ts",
+      ".github/workflows/*"
     ]
   },
   "code": [

@@ -1,6 +1,7 @@
 node_modules/
 dist/
 *.tgz
+*.zip
 !vendor/*.tgz
 .wiki/
 .wiki-examples/
