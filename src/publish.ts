@@ -43,6 +43,8 @@ export type PublishedUpdate = {
   readonly folder: string;
   /** The files that a launcher with a public key cannot open, and why. */
   readonly leftOut: LinkedApp["leftOut"];
+  /** The places where a launcher with a public key can show something else, with the file and the line. */
+  readonly warnings: LinkedApp["warnings"];
 };
 
 export const listFiles = (folder: string) =>
@@ -89,13 +91,11 @@ export const publishUpdate = (update: Update): PublishedUpdate => {
 
   check("revision", revision, REVISION);
 
-  const isSigned = privateKeys.length > 0;
-
-  if (isSigned && files.some(({ bytes }) => Buffer.from(bytes).includes("PRIVATE KEY-----"))) {
+  if (files.some(({ bytes }) => Buffer.from(bytes).includes("PRIVATE KEY-----"))) {
     throw new Error("The files of the update include a private key");
   }
 
-  const linked = isSigned ? linkApp(files, entry) : undefined;
+  const linked = privateKeys.length > 0 ? linkApp(files, entry) : undefined;
   const signed = linked && signRelease({ id, api: API, version, revision, files: linked.files }, privateKeys);
   const folder = join(channelFolder, revision);
 
@@ -126,5 +126,5 @@ export const publishUpdate = (update: Update): PublishedUpdate => {
     `${JSON.stringify({ id, api: API, version, revision })}\n`,
   );
 
-  return { revision, folder, leftOut: linked?.leftOut ?? [] };
+  return { revision, folder, leftOut: linked?.leftOut ?? [], warnings: linked?.warnings ?? [] };
 };

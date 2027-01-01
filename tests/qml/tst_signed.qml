@@ -81,7 +81,7 @@ TestCase {
             "newer", "signed-gone", "signed-page", "signed-null", "signed-bad-then-good", "signed-by-another-key", "no-signatures",
             "wrong-signature", "short-signature", "signature-of-another-key", "changed-file", "changed-entry", "missing-file",
             "extra-file", "extra-entry", "other-order", "other-name", "joined-names", "text-in-list", "other-app", "other-version",
-            "other-entry"
+            "other-entry", "signed-compressed", "signed-many-files"
         ].map(function (channel) { return { tag: channel }; });
     }
 
@@ -99,7 +99,8 @@ TestCase {
             { tag: "object", keys: {} },
             { tag: "short key", keys: [Server.key.slice(1)] },
             { tag: "one wrong key", keys: [Server.key, "a"] },
-            { tag: "key in a list", keys: [[Server.key]] }
+            { tag: "key in a list", keys: [[Server.key]] },
+            { tag: "zeros", keys: [Server.key.replace(/./g, "0")] }
         ];
     }
 
@@ -115,6 +116,24 @@ TestCase {
         cleanup();
         // The next app has a new worker, also when the old one still waits.
         expectUpdate(open("signed"));
+    }
+
+    function test_app_that_ends_during_the_download() {
+        var before = "fedcba9876543210 1";
+
+        open("signed-silent", { failures: before });
+        tryCompare(tests.app.loader, "phase", "downloading");
+
+        // A hostile host can name a new revision at each start, so a count for each revision does not stop it.
+        var failures = tests.app.saved.otaFailures;
+
+        compare(failures, "checking " + before);
+        cleanup();
+        expectInstalled(open("signed", { failures: failures }), before);
+        compare(tests.phases, ["checking", "installed", "ready"]);
+        failures = tests.app.saved.otaFailures;
+        cleanup();
+        expectUpdate(open("signed", { failures: failures }));
     }
 
     // Qt 5.15 opens the file of a WorkerScript only from the device, so this launcher cannot check anything.
@@ -164,6 +183,27 @@ TestCase {
         tryCompare(item.list.itemAt(0), "status", Image.Ready);
         // The two badges and the root count in one copy of the library.
         verify(item.badge.counted !== item.named.counted);
+    }
+
+    function test_code_that_an_update_can_have_data() { return [{ tag: "signed-cases" }, { tag: "unsigned-cases", keys: [] }]; }
+
+    function test_code_that_an_update_can_have(row) {
+        var loader = open(row.tag, "keys" in row ? { keys: row.keys } : {});
+
+        expectUpdate(loader);
+
+        var app = loader.item;
+        var widths = {
+            block: 2, blockOfProperty: 2, binding: 2, defaultProperty: 1, index: 1, query: 2, argument: 1, nextLine: 2, takenFunction: 1, textOfAPart: 3
+        };
+
+        for (var name in widths) tryVerify(function () { return app.getWidths()[name] === widths[name]; }, 2000, name);
+        compare(app.getResults(), {
+            version: "1.0", text: "star", steps: "argument next line", localName: "local library", afterBracket: 12, afterBrace: 10
+        });
+        app.open("pages/Newest.qml");
+        tryVerify(function () { return app.page.item !== null; });
+        compare(app.page.item.name, "2.0");
     }
 
     function test_files_that_load_later_data() { return test_files_of_the_update_data(); }

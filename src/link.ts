@@ -1,6 +1,9 @@
 import { posix } from "node:path";
 
-import { type Token, isOpen, readTokens } from "./tokens.js";
+import { type AnyNode, type Token, tokTypes } from "acorn";
+
+import { type Import, type Qml, type QmlObject, type Script, type Value, findLine, isTypeName, readQml, readScript } from "./read.js";
+import { walk } from "./scope.js";
 
 export type AppFile = { readonly path: string; readonly bytes: Uint8Array };
 
@@ -15,15 +18,21 @@ export type LinkedApp = {
   readonly files: readonly LinkedFile[];
   /** The files that the entry does not use, and that cannot be in a signed update. */
   readonly leftOut: readonly { readonly path: string; readonly reason: string }[];
+  /** The places where the signed update can do something else than the same update without a signature. */
+  readonly warnings: readonly string[];
 };
 
 type Edit = { readonly start: number; readonly end: number; readonly text: string };
 
-type Import = {
+type FolderImport = Import & { readonly target: string };
+
+/** A line of a `qmldir` that names a file of the update. */
+type FolderType = {
+  readonly name: string;
   readonly target: string;
-  readonly qualifier: string | undefined;
-  readonly start: number;
-  readonly end: number;
+  readonly version: string | undefined;
+  /** The line without its last word, which is the name of the file. */
+  readonly words: readonly string[];
 };
 
 const LINK = "\u0001";
@@ -42,144 +51,202 @@ const CODE = /\.(?:qml|m?js)$/;
 
 const SCRIPT = /\.m?js$/;
 
-const CLOSING = /^[)\]}]$/;
+const SCHEME = /^[a-z][a-z0-9+.-]+:/i;
 
-const OPENING = /^(?:[([{]|\$\{)$/;
+// The address properties in the type descriptions (`plugins.qmltypes`) of Qt 5.15 that can name one file.
+const QT_ADDRESSES =
+  /^(?:source|iconSource|imageSource|colorTable|opacityTable|sizeTable|noiseSource|nmeaSource|url)$/;
 
 const readLink = (link: string) => Number(link.replaceAll(LINK, ""));
 
-const applyEdits = (text: string, edits: readonly Edit[]) => {
+const WORDS = /[\p{ID_Continue}$][\p{ID_Continue}$\\]/u;
+
+const OPERATORS = /[-+*/%=<>!&|^~?.]{2}|\d\./;
+
+const needsSpace = (before: string, after: string) => {
+  const around = before.slice(-1) + after.slice(0, 1);
+
+  return WORDS.test(around) || OPERATORS.test(around);
+};
+
+const applyEdits = (text: string, edits: readonly Edit[], from: number) => {
   let result = "";
-  let position = 0;
+  let position = from;
+  let isCut = false;
+
+  const add = (part: string) => {
+    if (part === "") return;
+    result += isCut && needsSpace(result, part) ? ` ${part}` : part;
+    isCut = false;
+  };
 
   for (const edit of [...edits].sort((a, b) => a.start - b.start || a.end - b.end)) {
     if (edit.start < position) continue;
-    result += text.slice(position, edit.start) + edit.text;
+    add(text.slice(position, edit.start));
+    isCut ||= edit.end > edit.start;
+    add(edit.text);
     position = edit.end;
   }
 
-  return result + text.slice(position);
+  add(text.slice(position));
+
+  return result;
 };
 
 /** Removes the comments and the space that the code does not need. Each address holds the files below it, so every character counts many times. */
 const findSpace = (text: string, tokens: readonly Token[]): Edit[] =>
-  [...tokens, undefined].map((token, index) => {
+  [...tokens, undefined].flatMap((token, index) => {
     const before = tokens[index - 1];
-    const start = before?.end ?? 0;
-    const end = token?.start ?? text.length;
 
-    if (!before || !token || start === end) return { start, end, text: "" };
-    if (token.isOnNewLine) return { start, end, text: /^[{([,;]$/.test(before.text) || /^[)\]}]$/.test(token.text) ? "" : "\n" };
+    if (!before || before.end === token?.start || token?.type === tokTypes.eof) return [];
+    if (!token) return [{ start: before.end, end: text.length, text: "" }];
 
-    return { start, end, text: [before, token].some((next) => /^[{}()[\],;:=]$/.test(next.text)) ? "" : " " };
+    const isLineEnd =
+      /[\n\r\u2028\u2029]/.test(text.slice(before.end, token.start)) &&
+      !/[{([,;:]/.test(text.slice(before.end - 1, before.end)) &&
+      !/[)\]},;:]/.test(text[token.start] ?? "");
+
+    return [{ start: before.end, end: token.start, text: isLineEnd ? "\n" : "" }];
   });
-
-const ESCAPE = /\\(?:x([\da-f]{2})|u([\da-f]{4})|(.))/gi;
-
-const readString = ({ text }: Token) =>
-  text
-    .slice(1, -1)
-    .replace(ESCAPE, (_, short?: string, long?: string, other = "") =>
-      short || long ? String.fromCharCode(Number.parseInt(`${short ?? long}`, 16)) : other,
-    );
-
-const isMark = (token: Token | undefined, text: string) => token?.kind === "mark" && token.text === text;
-
-const isName = (token: Token | undefined, text: string) => token?.kind === "name" && token.text === text;
-
-const isType = (token: Token | undefined) => token?.kind === "name" && /^\p{Lu}/u.test(token.text);
 
 const joinFolder = (path: string) => (posix.dirname(path) === "." ? "" : `${posix.dirname(path)}/`);
 
-/** The position after the value that starts at `start`. */
-const findEnd = (tokens: readonly Token[], start: number, isArgument: boolean) => {
-  let depth = 0;
+const isQt = (node: AnyNode, name: string, isLocal: (name: string) => boolean) =>
+  node.type === "MemberExpression" &&
+  !node.computed &&
+  node.object.type === "Identifier" &&
+  node.object.name === "Qt" &&
+  (node.property as { name?: string }).name === name &&
+  !isLocal("Qt");
 
-  for (let index = start; index < tokens.length; index++) {
-    const token = tokens[index] as Token;
+const readText = (node: AnyNode) => {
+  if (node.type === "Literal" && typeof node.value === "string") return node.value;
 
-    if (depth === 0) {
-      const before = tokens[index - 1] as Token;
-      const isOperator = (token.kind === "mark" && !/^(?:\{|\+\+|--)$/.test(token.text)) || /^(?:instanceof|in)$/.test(token.text);
-
-      if (isMark(token, isArgument ? "," : ";") || CLOSING.test(token.text)) return index;
-      if (!isArgument && index > start && token.isOnNewLine && !isOpen(before) && !isOperator) return index;
-    }
-
-    if (token.kind !== "mark") continue;
-    if (OPENING.test(token.text)) depth++;
-    if (CLOSING.test(token.text)) depth--;
-  }
-
-  return tokens.length;
+  return node.type === "TemplateLiteral" && node.quasis.length === 1 ? (node.quasis[0]?.value.cooked ?? undefined) : undefined;
 };
 
-/** Where the values of address properties start in the QML objects of a file. */
-const findAddressValues = (tokens: readonly Token[], start: number, addressNames: ReadonlySet<string>) => {
-  const values: number[] = [];
-  const braces: ("object" | "elements" | "code")[] = [];
+/** The name in `object.name` or `object["name"]`. */
+const readMember = (node: AnyNode) => {
+  if (node.type !== "MemberExpression") return undefined;
+  if (node.computed) return readText(node.property);
 
-  const findFirst = (last: number) => {
-    let first = last;
+  return node.property.type === "Identifier" ? node.property.name : undefined;
+};
 
-    while (isMark(tokens[first - 1], ".")) first -= 2;
+const readPath = (node: AnyNode): string[] => {
+  const inner = node.type === "ExpressionStatement" ? node.expression : node;
 
-    return first;
-  };
+  if (inner.type === "Identifier") return [inner.name];
+  if (inner.type !== "MemberExpression") return [];
 
-  const startsMember = (first: number) => {
-    const before = tokens[first - 1];
+  return [...readPath(inner.object), readMember(inner) ?? ""];
+};
 
-    return !before || /^[{};]$/.test(before.text) || (tokens[first]?.isOnNewLine === true && !isOpen(before));
-  };
+/** The expressions that can be the result of a binding. In a block, the last statement gives a result as `return` does. */
+const findResults = (node: AnyNode): AnyNode[] => {
+  if (/Expression$|^(?:Literal|TemplateLiteral|Identifier)$/.test(node.type)) return [node];
 
-  const readBrace = (index: number) => {
-    const before = tokens[index - 1];
-    const first = findFirst(index - 1);
+  const results: AnyNode[] = [];
 
-    if (before?.kind !== "name") return "code";
-    if (before.text === "ListElement") return "elements";
-    if (isName(tokens[first - 1], "on")) return "object";
-    if (isType(before)) return /^(?:class|extends|enum)$/.test(tokens[first - 1]?.text ?? "") ? "code" : "object";
+  walk(node, (inner, _parent, _isLocal, isNested) => {
+    if (isNested) return;
+    if (inner.type === "ExpressionStatement") results.push(inner.expression);
+    if (inner.type === "ReturnStatement" && inner.argument) results.push(inner.argument);
+  });
 
-    return braces.at(-1) === "object" && startsMember(first) ? "object" : "code";
-  };
+  return results;
+};
 
-  for (let index = start; index < tokens.length; index++) {
-    const token = tokens[index] as Token;
+const getObjects = (object: QmlObject): QmlObject[] => [
+  object,
+  ...object.members.flatMap((member) => {
+    if ("object" in member) return getObjects(member.object);
 
-    if (token.kind !== "mark") continue;
-    if (OPENING.test(token.text)) braces.push(token.text === "{" ? readBrace(index) : "code");
-    if (CLOSING.test(token.text)) braces.pop();
-    if (token.text !== ":" || braces.at(-1) !== "object" || !addressNames.has(tokens[index - 1]?.text ?? "")) continue;
+    return "value" in member && member.value && "objects" in member.value ? member.value.objects.flatMap(getObjects) : [];
+  }),
+];
 
-    let first = findFirst(index - 1);
+const getNode = (value: Value | undefined) => (value && "node" in value ? value.node : undefined);
 
-    if (isName(tokens[first - 1], "alias")) continue;
-    if (isName(tokens[first - 2], "property")) first -= 2;
-    if (isName(tokens[first - 1], "readonly")) first--;
-    if (!startsMember(first) || isMark(tokens[index + 1], "{")) continue;
+/** The object with this `id`. The objects around `object` come first, because two components can use the same `id`. */
+const findById = (root: QmlObject, object: QmlObject, id: string) =>
+  getObjects(root)
+    .filter((around) => around.start <= object.start && around.end >= object.end)
+    .reverse()
+    .flatMap(getObjects)
+    .find(({ members }) =>
+      members.some((member) => member.kind === "binding" && member.path.join(".") === "id" && readPath(getNode(member.value) as AnyNode)[0] === id),
+    );
 
-    let last = index + 1;
+/** The two numbers of a version. A line without a version comes before all others. */
+const readVersion = (text = "-1.0") => text.split(".").map(Number) as [number, number?];
 
-    while (isMark(tokens[last + 1], ".")) last += 2;
-    if (!isType(tokens[last]) || !isMark(tokens[last + 1], "{")) values.push(index + 1);
+/** What a file uses, and what changes in it. */
+class Draft {
+  readonly path: string;
+  readonly text: string;
+  readonly #starts: Edit[] = [];
+  readonly #ends: Edit[] = [];
+  /** The parts whose texts need no warning. */
+  readonly #known: { readonly start: number; readonly end: number }[] = [];
+  readonly uses: { readonly name: string; readonly start: number; readonly end: number; readonly isShort: boolean }[] = [];
+
+  usesShared = false;
+
+  constructor(path: string, text: string) {
+    this.path = path;
+    this.text = text;
   }
 
-  return values;
-};
+  get edits() {
+    // At one position, the end of a part comes before the start of the next one.
+    return [...this.#ends, ...this.#starts];
+  }
+
+  replace(start: number, end: number, text: string) {
+    this.#starts.push({ start, end, text });
+  }
+
+  /** The part inside has its edits between these two. */
+  wrap({ start, end }: { readonly start: number; readonly end: number }, before: string, after: string) {
+    this.#starts.push({ start, end: start, text: before });
+    this.#ends.unshift({ start: end, end, text: after });
+  }
+
+  know({ start, end }: { readonly start: number; readonly end: number }) {
+    this.#known.push({ start, end });
+  }
+
+  knows(position: number) {
+    return this.#known.some(({ start, end }) => start <= position && position < end);
+  }
+
+  locate(position: number) {
+    return `${this.path}, line ${findLine(this.text, position)}`;
+  }
+
+  fail(position: number, reason: string): never {
+    throw new Error(`${this.locate(position)}: ${reason}`);
+  }
+}
 
 class Linker {
   readonly #contents: ReadonlyMap<string, Uint8Array>;
   readonly #entry: string;
-  readonly #addressNames = new Set(["source"]);
+  /** The names of the properties that hold an address in some type of Qt or of the app. */
+  readonly #addressNames = new Set<string>();
+  /** The names of the properties of the app that hold something else. */
+  readonly #otherNames = new Set<string>();
+  #hasOwnSetSource = false;
   readonly #texts = new Map<string, string>();
-  readonly #tokens = new Map<string, readonly Token[]>();
+  readonly #qml = new Map<string, Qml>();
+  readonly #scripts = new Map<string, Script>();
   readonly #linked: LinkedFile[] = [];
   readonly #links = new Map<string, string>();
   readonly #open: string[] = [];
   /** The scripts with one copy for the whole app. */
   readonly #libraries = new Set<string>();
+  readonly #warnings = new Set<string>();
 
   constructor(files: readonly AppFile[], entry: string) {
     this.#contents = new Map(files.map(({ path, bytes }) => [path, bytes]));
@@ -190,11 +257,7 @@ class Linker {
     const leftOut: { path: string; reason: string }[] = [];
     const paths = [...this.#contents.keys()].filter((path) => path !== this.#entry);
 
-    // A file can set an address property that another file declares.
-    for (let known = 0; known < this.#addressNames.size; ) {
-      known = this.#addressNames.size;
-      for (const path of this.#contents.keys()) if (CODE.test(path)) this.#findAddressNames(path);
-    }
+    for (const path of this.#contents.keys()) if (path.endsWith(".qml")) this.#readProperties(path);
 
     for (const path of paths) {
       if (CODE.test(path) || posix.basename(path) === "qmldir") continue;
@@ -229,6 +292,7 @@ class Linker {
         return { name, text: text.replace(LINKS, (_, next) => `${LINK}${positions.get(Number(next))}${LINK}`) };
       }),
       leftOut,
+      warnings: [...this.#warnings],
     };
   }
 
@@ -265,47 +329,47 @@ class Linker {
     return text;
   }
 
-  #readTokens(path: string) {
-    const known = this.#tokens.get(path);
+  #readCode<T extends Qml | Script>(path: string, known: Map<string, T>, read: (path: string, text: string) => T) {
+    const code = known.get(path) ?? read(path, this.#readText(path));
+    const taken = code.tokens.find(({ type, start, end }) => type === tokTypes.name && this.#readText(path).slice(start, end) === SHARED);
 
-    if (known) return known;
+    if (taken) new Draft(path, this.#readText(path)).fail(taken.start, `a signed update uses the name ${SHARED} itself`);
+    known.set(path, code);
 
-    const tokens = readTokens(this.#readText(path), path);
-    const taken = tokens.find((token) => isName(token, SHARED));
-
-    if (taken) this.#fail(path, taken, `a signed update uses the name ${SHARED} itself`);
-
-    this.#tokens.set(path, tokens);
-
-    return tokens;
+    return code;
   }
 
-  #findAddressNames(path: string) {
-    let tokens: readonly Token[];
+  #readQml(path: string) {
+    return this.#readCode(path, this.#qml, readQml);
+  }
+
+  #readScript(path: string) {
+    return this.#readCode(path, this.#scripts, readScript);
+  }
+
+  /** Learns the names of the properties that a file declares. */
+  #readProperties(path: string) {
+    let objects: readonly QmlObject[];
 
     try {
-      tokens = this.#readTokens(path);
+      objects = getObjects(this.#readQml(path).root);
     } catch {
       // The link of this file gives the same error.
       return;
     }
 
-    tokens.forEach((token, index) => {
-      const name = tokens[index + 2]?.text ?? "";
+    for (const object of objects) {
+      for (const member of object.members) {
+        if (member.kind === "function" && (member.node as { id?: { name: string } }).id?.name === "setSource") this.#hasOwnSetSource = true;
+        if (member.kind !== "property") continue;
 
-      if (!isName(token, "property")) return;
-      if (isName(tokens[index + 1], "url")) this.#addressNames.add(name);
-      if (!isName(tokens[index + 1], "alias")) return;
-
-      let last = index + 4;
-
-      while (isMark(tokens[last + 1], ".")) last += 2;
-      if (this.#addressNames.has(tokens[last]?.text ?? "")) this.#addressNames.add(name);
-    });
-  }
-
-  #fail(path: string, token: Token, reason: string): never {
-    throw new Error(`${path}, line ${this.#readText(path).slice(0, token.start).split("\n").length}: ${reason}`);
+        try {
+          (this.#isAddress(path, object, [member.name]) ? this.#addressNames : this.#otherNames).add(member.name);
+        } catch {
+          // An alias can go through a file with an error. The link of that file gives it.
+        }
+      }
+    }
   }
 
   #add(name: string, create: () => string) {
@@ -331,247 +395,405 @@ class Linker {
   }
 
   /** The path that an import names. It is undefined for an address in the installed package. */
-  #findTarget(path: string, token: Token) {
-    const address = readString(token);
+  #findTarget(draft: Draft, start: number, address: string) {
+    if (/^(?:file|qrc):/i.test(address)) return undefined;
+    if (SCHEME.test(address) || address.startsWith("/")) draft.fail(start, `a signed update cannot import ${address}`);
 
-    if (/^(?:file|qrc):/i.test(address) || address.startsWith("/")) return undefined;
-    if (/^[a-z][a-z0-9+.-]+:/i.test(address)) this.#fail(path, token, `a signed update cannot import ${address}`);
-
-    const target = posix.join(posix.dirname(path), address).replace(/\/$/, "");
+    const target = posix.join(posix.dirname(draft.path), address).replace(/\/$/, "");
     const file = SCRIPT.test(target) ? target : posix.join(target, "qmldir");
 
-    if (!this.#contents.has(file)) this.#fail(path, token, `${file} is not in the update`);
+    if (!this.#contents.has(file)) draft.fail(start, `${file} is not in the update`);
 
     return target;
   }
 
-  /** Gives each relative address in the code to `resolve`. */
-  #editCalls(path: string, edits: Edit[]) {
-    const tokens = this.#readTokens(path);
-    const call = `${SHARED}.resolve(${JSON.stringify(joinFolder(path))}, `;
+  /** The imports of files of the update. */
+  #findImports(draft: Draft, imports: readonly Import[]): FolderImport[] {
+    return imports.flatMap((line) => {
+      const target = line.address === undefined ? undefined : this.#findTarget(draft, line.start, line.address);
 
-    const wrap = (start: number, isArgument: boolean) => {
-      const end = findEnd(tokens, start, isArgument);
-      const first = tokens[start];
-      const last = tokens[end - 1];
+      if (target === undefined) return [];
+      if (SCRIPT.test(target) && !line.qualifier) draft.fail(line.start, `the import of ${target} has no name`);
 
-      if (!first || !last || end <= start) return;
-      edits.push({ start: first.start, end: first.start, text: call }, { start: last.end, end: last.end, text: ")" });
-    };
-
-    tokens.forEach((token, index) => {
-      const owner = tokens[index - 2];
-      const parenthesis = tokens[index + 1];
-      const before = tokens[index - 1]?.text ?? "";
-
-      if (isMark(token, "=") && isMark(owner, ".") && this.#addressNames.has(before)) wrap(index + 1, false);
-      if (token.kind !== "name" || !owner || !isMark(tokens[index - 1], ".") || !parenthesis || !isMark(parenthesis, "(")) return;
-
-      const name = isName(owner, "Qt") ? `Qt.${token.text}` : token.text;
-
-      if (name === "Qt.include") this.#fail(path, token, "a signed update cannot use Qt.include()");
-      if (name === "Qt.resolvedUrl") edits.push({ start: owner.start, end: parenthesis.end, text: call });
-      if (name === "Qt.createComponent" || name === "setSource") wrap(index + 2, true);
-    });
-
-    return wrap;
-  }
-
-  #readScript(path: string) {
-    const tokens = this.#readTokens(path);
-    const isDirective = (index: number, name: string) =>
-      isMark(tokens[index], ".") && (index === 0 || tokens[index]?.isOnNewLine) && isName(tokens[index + 1], name);
-
-    return {
-      tokens,
-      isLibrary: path.endsWith(".mjs") || (isDirective(0, "pragma") && isName(tokens[2], "library")),
-      hasImports: tokens.some((_, index) => isDirective(index, "import")),
-    };
-  }
-
-  #linkScript(path: string): string {
-    return this.#add(path, () => {
-      const { tokens, isLibrary, hasImports } = this.#readScript(path);
-      const isModule = path.endsWith(".mjs");
-      const edits: Edit[] = [];
-
-      this.#editCalls(path, edits);
-
-      const usesShared = edits.length > 0;
-
-      edits.push(...findSpace(this.#readText(path), tokens));
-
-      tokens.forEach((token, index) => {
-        const before = tokens[index - 1];
-        const isAfterDot = isMark(tokens[index - 2], ".");
-        const isImport = isModule
-          ? !isAfterDot && (isName(before, "from") || isName(before, "import"))
-          : isAfterDot && isName(before, "import");
-        const target = token.kind === "string" && isImport ? this.#findTarget(path, token) : undefined;
-
-        if (target) edits.push({ start: token.start, end: token.end, text: `"${this.#linkScript(target)}"` });
-      });
-
-      if (usesShared && isModule) edits.push({ start: 0, end: 0, text: `import * as ${SHARED} from "${LAUNCHER}";\n` });
-      else if (usesShared && (isLibrary || hasImports)) {
-        const start = isLibrary ? (tokens[2] as Token).end : 0;
-
-        edits.push({ start, end: start, text: `\n.import "${LAUNCHER}" as ${SHARED}\n` });
-      }
-
-      return `${applyEdits(this.#readText(path), edits)}\n//x${posix.extname(path)}`;
+      return [{ ...line, target }];
     });
   }
 
-  /** The lines of a `qmldir` that name a file of the update. */
-  #readFolder(folder: string) {
+  /** The types of a folder for this version. Qt takes the newest one that fits, and the last of two equal ones. */
+  #readFolder(folder: string, version?: string): FolderType[] {
     const path = posix.join(folder, "qmldir");
 
     if (!this.#contents.has(path)) return [];
 
-    return this.#readText(path)
-      .split(/\r?\n/)
-      .map((line) => line.replace(/#.*$/, "").trim().split(/\s+/))
-      .flatMap((words) => {
-        const name = /^(?:singleton|internal)$/.test(words[0] ?? "") ? words[1] : words[0];
-        const target = posix.join(folder, words.at(-1) ?? "");
+    const found = new Map<string, FolderType>();
 
-        if (!name || words.length < 2 || !CODE.test(target) || !this.#contents.has(target)) return [];
+    for (const line of this.#readText(path).split(/\r?\n/)) {
+      const words = line.replace(/#.*$/, "").trim().split(/\s+/);
+      const name = /^(?:singleton|internal)$/.test(words[0] ?? "") ? words[1] : words[0];
+      const target = posix.join(folder, words.at(-1) ?? "");
 
-        return [{ name, target, words: words.slice(0, -1) }];
-      });
-  }
+      if (!name || words.length < 2 || !CODE.test(target) || !this.#contents.has(target)) continue;
 
-  /** The imports of a QML file, and the position of its root object. */
-  #readHeader(path: string) {
-    const tokens = this.#readTokens(path);
-    const imports: Import[] = [];
-    let index = 0;
+      const type = { name, target, version: words.find((word) => /^\d+\.\d+$/.test(word)), words: words.slice(0, -1) };
+      const [major, minor = 0] = readVersion(type.version);
+      const [wantedMajor, wantedMinor = Infinity] = readVersion(version);
+      const [lastMajor, lastMinor = 0] = readVersion(found.get(name)?.version);
 
-    while (isName(tokens[index], "pragma") || isName(tokens[index], "import")) {
-      const first = tokens[index++] as Token;
-      const token = tokens[index] as Token;
-
-      while (tokens[index] && !tokens[index]?.isOnNewLine && !isMark(tokens[index], ";")) index++;
-
-      const last = tokens[index - 1] as Token;
-      const qualifier = isName(tokens[index - 2], "as") ? last.text : undefined;
-
-      if (isMark(tokens[index], ";")) index++;
-
-      const target = token?.kind === "string" ? this.#findTarget(path, token) : undefined;
-
-      if (target === undefined) continue;
-      if (SCRIPT.test(target) && !qualifier) this.#fail(path, token, `the import of ${target} has no name`);
-      imports.push({ target, qualifier, start: first.start, end: last.end });
+      if (version !== undefined && (major !== wantedMajor || minor > wantedMinor)) continue;
+      if (major > lastMajor || (major === lastMajor && minor >= lastMinor)) found.set(name, type);
     }
 
-    return { imports, root: index };
+    return [...found.values()];
+  }
+
+  /** The object that a type of the app starts from. It is undefined for a type of a module. */
+  #findType(path: string, name: string): { readonly path: string; readonly object: QmlObject } | undefined {
+    const { root, imports } = this.#readQml(path);
+    const inline = getObjects(root).find((object) => object.name !== "" && object.name === name);
+
+    if (inline) return { path, object: inline };
+
+    const [last = "", qualifier] = name.split(".").reverse();
+    const folders = this.#findImports(new Draft(path, this.#readText(path)), imports)
+      .filter((line) => line.qualifier === qualifier && !SCRIPT.test(line.target))
+      .map(({ target, version }) => this.#readFolder(target, version))
+      .reverse();
+    const own = qualifier ? [] : [this.#readFolder(posix.dirname(path))];
+    const found = [...folders, ...own].flat().find((type) => type.name === last && type.target.endsWith(".qml") && type.target !== path);
+
+    return found && { path: found.target, object: this.#readQml(found.target).root };
+  }
+
+  /** Whether a property of an object holds an address. `names` has more than one name for a property such as `icon.source`. */
+  #isAddress(path: string, object: QmlObject, names: readonly string[], depth = 0): boolean {
+    const [name, ...rest] = names;
+
+    // Two types that start from each other have no end. The link of their files gives the error.
+    if (name === undefined || depth > 50) return false;
+
+    const own = object.members.find((member) => member.kind === "property" && member.name === name);
+
+    if (own?.kind === "property" && own.type === "alias") {
+      const [id = "", ...target] = readPath(getNode(own.value) as AnyNode);
+      const found = findById(this.#readQml(path).root, object, id);
+
+      return found !== undefined && this.#isAddress(path, found, [...target, ...rest], depth + 1);
+    }
+
+    if (own?.kind === "property" && rest.length === 0) return own.type === "url";
+
+    const base = this.#findType(path, own?.kind === "property" ? own.type : object.type);
+
+    if (base) return this.#isAddress(base.path, base.object, own ? rest : names, depth + 1);
+
+    return QT_ADDRESSES.test(names.at(-1) ?? "");
+  }
+
+  /** The same for the target of a `PropertyChanges`. */
+  #isTargetAddress(draft: Draft, root: QmlObject, object: QmlObject, names: readonly string[], start: number) {
+    const target = object.members.find((member) => member.kind === "binding" && member.path.join(".") === "target");
+    const id = target?.kind === "binding" ? getNode(target.value) : undefined;
+    const found = id && readPath(id).length === 1 ? findById(root, object, `${readPath(id)[0]}`) : undefined;
+
+    if (found) return this.#isAddress(draft.path, found, names);
+
+    const name = names.at(-1) ?? "";
+
+    if (!QT_ADDRESSES.test(name) && !this.#addressNames.has(name)) return false;
+    if (this.#otherNames.has(name)) this.#warn(draft, start, `"${name}" is an address in one type and not in another. Write the id of the object in "target"`);
+
+    return true;
+  }
+
+  #warn(draft: Draft, position: number, reason: string) {
+    this.#warnings.add(`${draft.locate(position)}: ${reason}`);
+  }
+
+  /** Gives each relative address in the code to the launcher, and finds the types that the code uses. */
+  #editCode(draft: Draft, root: AnyNode, tokens: readonly Token[]) {
+    const folder = JSON.stringify(joinFolder(draft.path));
+    const texts: { readonly node: AnyNode; readonly text: string }[] = [];
+    const bindings = new Set<AnyNode>();
+
+    const findToken = (position: number) => tokens.findIndex(({ start }) => start >= position);
+
+    walk(root, (node, parent, isLocal) => {
+      const text = readText(node);
+
+      if (text !== undefined && !/^(?:BinaryExpression|SwitchCase)$/.test(parent?.type ?? "")) texts.push({ node, text });
+
+      if (node.type === "Identifier" && isTypeName(node.name) && !isLocal(node.name)) {
+        const isShort = parent?.type === "Property" && parent.shorthand;
+        const member = parent?.type === "MemberExpression" && parent.object === node && parent.start === node.start ? readMember(parent) : undefined;
+
+        draft.uses.push({ name: node.name, start: node.start, end: node.end, isShort });
+        if (parent && member) draft.uses.push({ name: `${node.name}.${member}`, start: node.start, end: parent.end, isShort });
+      }
+
+      if (isQt(node, "include", isLocal)) draft.fail(node.start, "a signed update cannot use Qt.include()");
+
+      if (isQt(node, "resolvedUrl", isLocal)) {
+        const argument = parent?.type === "CallExpression" && parent.callee === node ? parent.arguments[0] : undefined;
+        const address = argument && readText(argument);
+
+        draft.replace(node.start, node.end, `${SHARED}.from(${folder})`);
+        draft.usesShared = true;
+        if (argument) draft.know(argument);
+
+        if (argument && address !== undefined && !SCHEME.test(address) && !address.startsWith("/") && !this.#isFile(draft, address)) {
+          this.#warn(draft, argument.start, `${JSON.stringify(address)} is not a file of the update. Write the whole address in Qt.resolvedUrl()`);
+        }
+      }
+
+      if (isQt(node, "binding", isLocal) && !bindings.has(node) && draft.knows(node.start)) {
+        this.#warn(draft, node.start, "a signed update finds no address in this Qt.binding(). Write it directly after the =");
+      }
+
+      if (node.type === "CallExpression") {
+        const [first] = node.arguments;
+        const isSetSource = readMember(node.callee) === "setSource";
+
+        if (isSetSource && this.#hasOwnSetSource) {
+          this.#warn(draft, node.start, "a function of the app has the name setSource, as the one of a Loader. Give it another name");
+        } else if (first && first.type !== "SpreadElement" && (isSetSource || isQt(node.callee, "createComponent", isLocal))) {
+          this.#wrap(draft, first);
+        }
+      }
+
+      if (node.type !== "AssignmentExpression" || node.operator !== "=" || node.left.type !== "MemberExpression") return;
+
+      const name = readMember(node.left);
+
+      if (!name || (!QT_ADDRESSES.test(name) && !this.#addressNames.has(name))) return;
+
+      const { left, right } = node;
+      const dot = tokens[findToken(left.property.start) - 1] as Token;
+      const equals = tokens.slice(findToken(left.end)).find(({ type }) => type === tokTypes.eq) as Token;
+      const isBinding = right.type === "CallExpression" && right.arguments.length === 1 && isQt(right.callee, "binding", isLocal);
+
+      draft.wrap(node, `${SHARED}.set(${folder},`, `,(o,v)=>{o.${name}=${isBinding ? "Qt.binding(v)" : "v"}})`);
+      draft.replace(dot.start, equals.end, `,"${name}",`);
+      draft.know(right);
+      draft.usesShared = true;
+
+      if (!isBinding) return;
+      bindings.add(right.callee);
+      draft.replace(right.callee.start, right.callee.end, "");
+    });
+
+    return () => {
+      for (const { node, text } of texts) {
+        if (draft.knows(node.start) || !this.#isFile(draft, text)) continue;
+
+        const address = JSON.stringify(text);
+
+        this.#warn(draft, node.start, `${address} names a file. If it does not go to an address property such as "source", write Qt.resolvedUrl(${address})`);
+      }
+    };
+  }
+
+  #isFile(draft: Draft, address: string) {
+    return this.#contents.has(posix.join(posix.dirname(draft.path), address.replace(/[?#].*$/, "")));
+  }
+
+  #wrap(draft: Draft, node: AnyNode) {
+    const isList = node.type === "SequenceExpression";
+
+    draft.wrap(node, `${SHARED}.resolve(${JSON.stringify(joinFolder(draft.path))},${isList ? "(" : ""}`, isList ? "))" : ")");
+    draft.know(node);
+    draft.usesShared = true;
+  }
+
+  #linkScript(path: string): string {
+    return this.#add(path, () => {
+      const { tokens, program, imports, start, isLibrary } = this.#readScript(path);
+      const text = this.#readText(path);
+      const draft = new Draft(path, text);
+      const header = this.#findImports(draft, imports).map(({ target, qualifier }) => `.import "${this.#linkScript(target)}" as ${qualifier}\n`);
+      const kept = imports.filter(({ address }) => address === undefined || /^(?:file|qrc):/i.test(address));
+
+      this.#editCode(draft, program, tokens)();
+
+      walk(program, (node) => {
+        const from = "source" in node && node.source && typeof node.source === "object" ? (node.source as AnyNode) : undefined;
+        const target = from && this.#findTarget(draft, from.start, readText(from) ?? "");
+
+        if (from && target) draft.replace(from.start, from.end, `"${this.#linkScript(target)}"`);
+      });
+
+      header.push(...kept.map((line) => `${text.slice(line.start, line.end)}\n`));
+
+      // A script without imports of its own sees the names of the QML file that imports it.
+      if (draft.usesShared && path.endsWith(".mjs")) header.push(`import * as ${SHARED} from "${LAUNCHER}";\n`);
+      else if (draft.usesShared && (isLibrary || imports.length > 0)) header.push(`.import "${LAUNCHER}" as ${SHARED}\n`);
+      if (isLibrary && !path.endsWith(".mjs")) header.unshift(".pragma library\n");
+
+      const first = tokens[0]?.start ?? start;
+      const code = applyEdits(text, [...draft.edits, ...findSpace(text, tokens)], first);
+
+      return `${header.join("")}${code}\n//${path}`;
+    });
+  }
+
+  /** Gives the address properties of the QML objects to the launcher. */
+  #editObjects(draft: Draft, { root, tokens }: Qml) {
+    const warn: (() => void)[] = [];
+
+    for (const object of getObjects(root)) {
+      const isChange = /(?:^|\.)PropertyChanges$/.test(object.type);
+      const isElement = /(?:^|\.)ListElement$/.test(object.type);
+
+      // A ListElement keeps its texts as they are. The code that reads them gives them to an address property.
+      if (isElement) draft.know(object);
+
+      for (const member of object.members) {
+        if (member.kind === "function") warn.push(this.#editCode(draft, member.node, tokens));
+        if (member.kind !== "binding" && member.kind !== "property") continue;
+
+        const node = getNode(member.value);
+
+        if (!node || (member.kind === "property" && member.type === "alias")) continue;
+
+        const names = member.kind === "property" ? [member.name] : member.path;
+        const owner = this.#findOwner(root, object, names);
+        const isOwn = !isChange || /^(?:target|explicit|restoreEntryValues)$/.test(names.join("."));
+
+        const isAddress = isOwn
+          ? this.#isAddress(draft.path, owner.object, owner.names)
+          : this.#isTargetAddress(draft, root, object, names, node.start);
+
+        if (isAddress && !isElement) {
+          for (const result of findResults(node)) this.#wrap(draft, result);
+        }
+
+        warn.push(this.#editCode(draft, node, tokens));
+      }
+    }
+
+    for (const show of warn) show();
+  }
+
+  /** The object around a group such as `icon { source: "a.png" }`, and the whole name of the property in it. */
+  #findOwner(root: QmlObject, object: QmlObject, names: readonly string[]): { object: QmlObject; names: readonly string[] } {
+    if (object.type !== "") return { object, names };
+
+    for (const around of getObjects(root)) {
+      const group = around.members.find((member) => member.kind === "group" && member.object === object);
+
+      if (group?.kind === "group") return this.#findOwner(root, around, [...group.path, ...names]);
+    }
+
+    return { object, names };
   }
 
   #linkQml(path: string): string {
     return this.#add(path, () => {
-      const tokens = this.#readTokens(path);
-      const { imports, root } = this.#readHeader(path);
-      const edits: Edit[] = findSpace(this.#readText(path), tokens);
-      const wrap = this.#editCalls(path, edits);
+      const qml = this.#readQml(path);
+      const text = this.#readText(path);
+      const draft = new Draft(path, text);
+      const imports = this.#findImports(draft, qml.imports);
 
-      for (const start of findAddressValues(tokens, root, this.#addressNames)) wrap(start, false);
+      this.#checkTypes(draft, qml);
+      this.#editObjects(draft, qml);
 
       // A script without imports of its own sees the names of the QML file that imports it.
       const guests = imports
         .filter(({ target }) => SCRIPT.test(target))
-        .map(({ target }) => this.#readScript(target))
-        .filter(({ isLibrary, hasImports }) => !isLibrary && !hasImports);
+        .map(({ target }) => ({ target, script: this.#readScript(target) }))
+        .filter(({ script }) => !script.isLibrary && script.imports.length === 0);
+      const guestUses = guests.flatMap(({ target, script }) => {
+        const guest = new Draft(target, this.#readText(target));
 
-      const used = new Set(
-        [tokens.slice(root), ...guests.map((script) => script.tokens)].flatMap((list) =>
-          list.flatMap((token, index) => (isType(token) && !isMark(list[index - 1], ".") ? [token.text] : [])),
-        ),
-      );
+        this.#editCode(guest, script.program, script.tokens);
 
-      const worker = tokens.find((token, index) => index >= root && isName(token, "WorkerScript"));
-
-      if (worker) this.#fail(path, worker, "a signed update cannot have a WorkerScript, because its file must be on the device");
+        return guest.uses.map(({ name }) => name);
+      });
+      const types = qml.types.flatMap(({ name }) => name.split(".").map((_, index, names) => names.slice(0, index + 1).join(".")));
+      const used = new Set([...types, ...guestUses, ...draft.uses.map(({ name }) => name)]);
 
       /** Reads a library from the shared script. A copy of its text in each file that uses it makes a large update. */
-      const shareLibrary = (target: string, names: readonly string[]) => {
+      const shareLibrary = (target: string, name: string) => {
         if (!this.#readScript(target).isLibrary) return false;
         this.#linkScript(target);
         this.#libraries.add(target);
 
-        let isComplete = guests.length === 0;
-
-        for (let index = root; index < tokens.length; index++) {
-          const last = index + names.length * 2 - 2;
-          const isUse = names.every((name, at) => {
-            const position = index + at * 2;
-
-            return isName(tokens[position], name) && (at === 0 || isMark(tokens[position - 1], "."));
-          });
-
-          if (!isUse || isMark(tokens[index - 1], ".")) continue;
-
-          if (!isMark(tokens[last + 1], ".")) {
-            isComplete = false;
-            continue;
-          }
-
-          edits.push({
-            start: (tokens[index] as Token).start,
-            end: (tokens[last] as Token).end,
-            text: `${SHARED}.scripts[${JSON.stringify(target)}]`,
-          });
+        for (const use of draft.uses) {
+          if (use.name !== name) continue;
+          draft.replace(use.start, use.end, `${use.isShort ? `${name}:` : ""}${SHARED}.scripts[${JSON.stringify(target)}]`);
+          draft.usesShared = true;
         }
 
-        return isComplete;
+        return !guestUses.includes(name);
       };
 
       /** The lines of a `qmldir` with the types of this folder that the file uses. */
-      const linkFolder = (folder: string, qualifier?: string) => {
-        const isQualified = (index: number) => isMark(tokens[index - 1], ".") && isName(tokens[index - 2], `${qualifier}`);
-        const names = qualifier ? new Set(tokens.filter((_, index) => isQualified(index)).map(({ text }) => text)) : used;
+      const linkFolder = (types: readonly FolderType[], qualifier?: string) =>
+        types.flatMap(({ name, target, words }) => {
+          const fullName = qualifier ? `${qualifier}.${name}` : name;
 
-        return this.#readFolder(folder).flatMap(({ name, target, words }) => {
           // A file that names its own type means the type of a module.
-          if (!names.has(name) || target === path) return [];
+          if (!used.has(fullName) || target === path) return [];
           if (!SCRIPT.test(target)) return [[...words, this.#linkQml(target)].join(" ")];
 
-          if (shareLibrary(target, qualifier ? [qualifier, name] : [name])) return [];
-
-          return [[...words, this.#linkScript(target)].join(" ")];
+          return shareLibrary(target, fullName) ? [] : [[...words, this.#linkScript(target)].join(" ")];
         });
-      };
 
-      const ownTypes = linkFolder(posix.dirname(path));
+      const ownTypes = linkFolder(this.#readFolder(posix.dirname(path)));
 
-      for (const { target, qualifier, start, end } of imports) {
-        const isShared = SCRIPT.test(target) && shareLibrary(target, [qualifier as string]);
+      for (const { target, version, qualifier, start, end } of imports) {
+        const isShared = SCRIPT.test(target) && shareLibrary(target, qualifier as string);
         const addresses = isShared
           ? []
           : SCRIPT.test(target)
             ? [this.#linkScript(target)]
-            : linkFolder(target, qualifier).map((line) => this.#add(`qmldir: ${line.replaceAll(LINK, "")}`, () => `${line}\n#`));
+            : linkFolder(this.#readFolder(target, version), qualifier).map((line) =>
+                this.#add(`qmldir: ${line.replaceAll(LINK, "")}`, () => `${line}\n#`),
+              );
 
-        const name = qualifier ? ` as ${qualifier}` : "";
-
-        edits.push({ start, end, text: addresses.map((address) => `import "${address}"${name}`).join("\n") });
+        draft.replace(start, end, addresses.map((address) => `import "${address}"${qualifier ? ` as ${qualifier}` : ""}\n`).join(""));
       }
 
-      const usesShared = guests.length > 0 || edits.some(({ text }) => text.startsWith(SHARED));
-      const firstImport = tokens.slice(0, root).find((token) => isName(token, "import")) ?? tokens[root];
       const header = [
         path === this.#entry ? `import "${this.#linkLibraries()}" as ${SHARED}Libraries\n` : "",
-        usesShared ? `import "${LAUNCHER}" as ${SHARED}\n` : "",
-      ];
+        draft.usesShared || guests.length > 0 ? `import "${LAUNCHER}" as ${SHARED}\n` : "",
+      ].join("");
+      const code = applyEdits(
+        text,
+        [{ start: qml.start, end: qml.start, text: header }, ...draft.edits, ...findSpace(text, qml.tokens)],
+        qml.tokens[0]?.start ?? 0,
+      );
 
-      if (firstImport) edits.push({ start: firstImport.start, end: firstImport.start, text: header.join("") });
-
-      const text = applyEdits(this.#readText(path), edits);
+      this.#checkInline(draft, qml);
 
       // Qt reads the text up to the last slash of the address also as the qmldir of the folder of this file. QML sees a comment there.
-      return ownTypes.length > 0 ? `/* x\n${ownTypes.join("\n")}\n#${SLASH}*/${text}` : text;
+      const comment = ownTypes.length > 0 ? `/* x\n${ownTypes.join("\n")}\n#${SLASH}*/` : "";
+
+      // Qt prints the address before the line of an error, so the name of the file comes last.
+      return `${comment}${code}//${path}`;
     });
+  }
+
+  #checkTypes(draft: Draft, { types, imports }: Qml) {
+    for (const { name, start } of types) {
+      const [first = "", second] = name.split(".");
+
+      if (/(?:^|\.)WorkerScript$/.test(name)) {
+        draft.fail(start, "a signed update cannot have a WorkerScript, because its file must be on the device");
+      }
+
+      if (second && isTypeName(first) && !imports.some(({ qualifier }) => qualifier === first)) {
+        draft.fail(start, `a signed update cannot use ${second} from inside ${first}. Give ${second} its own file`);
+      }
+    }
+  }
+
+  /** Qt gives no import to the code of an inline component. */
+  #checkInline(draft: Draft, { root }: Qml) {
+    for (const { name, start, end } of getObjects(root)) {
+      const edit = name && draft.edits.find((edit) => edit.start >= start && edit.start < end && edit.text.includes(SHARED));
+
+      if (edit) draft.fail(edit.start, `a signed update cannot find a file or a library from inside the component ${name}. Give ${name} its own file`);
+    }
   }
 
   /** Puts the libraries where all files find them, before the code of the app starts. */
