@@ -1,5 +1,5 @@
 {
- "wiki": "5b1d09a4f5b8da580465fb3b16b8d1c18b3b8617",
+ "wiki": "bc24392cc6724c76c3af541445a832be5d735847",
  "files": {
   ".github/workflows/ci.yml": "e5746d6391f6",
   ".github/workflows/release.yml": "4354b1f971d9",
@@ -35,7 +35,7 @@
  },
  "sections": {
   "Development": {
-   "text": "16d6fabaa936",
+   "text": "91becdd4b1ea",
    "code": {
     ".github/workflows/ci.yml#concurrency.cancel-in-progress": "5b6dfd7bd4d1",
     ".github/workflows/ci.yml#concurrency.group": "ffcef49673b8",
@@ -150,7 +150,7 @@
    }
   },
   "Getting-started#install": {
-   "text": "3fe166300126",
+   "text": "7a6eb7916c10",
    "code": {
     "src/index.ts#qmlFolder": "50eb6f646b91"
    }
