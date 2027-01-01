@@ -29,7 +29,9 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -qq --no-install-recommends qtdeclarative5-dev-tools qml-module-qtquick2 qml-module-qtquick-window2 qml-module-qttest qml-module-qt-labs-settings
       - run: bun ci --ignore-scripts
-      - run: bun run typecheck
+      - run: bun run check
+      - run: bun run lint
+      - run: bun run fmt --check
       - run: bun run test
       - id: lock
         run: echo "wiki=$(jq -r .wiki wiki.lock.json)" >> "$GITHUB_OUTPUT"
@@ -50,7 +52,33 @@ jobs:
             qml-ota-*.tgz
             qml-ota-*.zip
 
-  # The checks above use Qt 5.15. The last row takes the newest Qt, so a change in a later version fails here first.
+  dashboard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: dashboard
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.5.0
+      # The server uses the publisher of the package.
+      - run: bun ci --ignore-scripts
+        working-directory: .
+      - run: bun ci
+      - run: bun run check
+      - run: bun run lint
+      - run: bun run fmt --check
+      - run: bun run test
+      - run: docker build -f Dockerfile -t dashboard ..
+      - name: Open the page of the image
+        run: |
+          channels='[{"name":"clock","organization":"acme","id":"org.example.clock","address":"https://updates.example.org/clock/","storage":{"type":"folder","path":"/updates/clock"}}]'
+          docker run -d --name dashboard -p 3000:3000 -e CHANNELS="$channels" dashboard
+          curl --fail --silent --show-error --retry 10 --retry-all-errors --retry-delay 1 -o /dev/null http://localhost:3000 || { docker logs dashboard; exit 1; }
+
+  # The job `check` uses Qt 5.15. The last row takes the newest Qt, so a change in a later version fails here first.
   qt6:
     strategy:
       fail-fast: false
