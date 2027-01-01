@@ -30,8 +30,14 @@
     "GitHub": [
       "gh-pages"
     ],
+    "npm": [
+      "tree-sitter-qmljs"
+    ],
     "Qt": [
       "WorkerScript",
+      "MediaPlayer",
+      "SoundEffect",
+      "FontLoader",
       "Qt.createQmlObject"
     ]
   },
