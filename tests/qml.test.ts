@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 import { createChannels } from "./channels.js";
 
-const TESTS = ["tst_release", "tst_check", "tst_loader", "tst_signed", "tst_plain", "tst_old_launchers"];
+const TESTS = ["tst_release", "tst_check", "tst_loader", "tst_signed", "tst_reports", "tst_plain", "tst_old_launchers"];
 
 // QT_PYTHON is a Python with the PyQt5 or the PySide6 wheel, for a computer without the Qt tools. QT_BIN is the folder of those tools.
 const python = process.env.QT_PYTHON;

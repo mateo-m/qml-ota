@@ -62,7 +62,7 @@ const makeKey = (path: string) => {
   return publicKey;
 };
 
-const readCommand = (args: readonly string[]) => {
+const readCommand = (args: readonly string[]): (() => void | Promise<void>) | null => {
   const text = { type: "string" } as const;
   const { values, positionals } = parseArgs({
     args: [...args],
@@ -83,7 +83,9 @@ const readCommand = (args: readonly string[]) => {
     return async () => {
       const { revision, isCurrent } = await checkChannel({ channelFolder: channel, channel: address });
 
-      console.info(`${revision} ${isCurrent ? "is complete and current" : "is complete, and current.json does not name it yet"}`);
+      console.info(
+        `${revision} ${isCurrent ? "is complete and current" : "is complete, and current.json does not name it yet"}`,
+      );
       for (const line of await openSignedUpdate(channel, revision)) console.error(line);
     };
   }
@@ -103,7 +105,8 @@ const readCommand = (args: readonly string[]) => {
 try {
   const args = process.argv.slice(2);
 
-  if (args.join(" ").includes("PRIVATE KEY-----")) throw new Error("This command has the text of a private key. Give --key the path of its file");
+  if (args.join(" ").includes("PRIVATE KEY-----"))
+    throw new Error("This command has the text of a private key. Give --key the path of its file");
 
   const run = readCommand(args);
 

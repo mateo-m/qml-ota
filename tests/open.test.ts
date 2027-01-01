@@ -9,7 +9,11 @@ const folder = mkdtempSync(join(tmpdir(), "qml-ota-open-"));
 
 const site = join(folder, "site");
 
-const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: ({ url }) => new Response(Bun.file(join(site, new URL(url).pathname))) });
+const server = Bun.serve({
+  hostname: "127.0.0.1",
+  port: 0,
+  fetch: ({ url }) => new Response(Bun.file(join(site, new URL(url).pathname))),
+});
 
 const { privateKey } = createKeyPair();
 
@@ -34,7 +38,11 @@ const findQt = () => {
   return bin;
 };
 
-const check = async (name: string, body: string, options: { readonly qt?: string; readonly privateKeys?: string[] } = {}) => {
+const check = async (
+  name: string,
+  body: string,
+  options: { readonly qt?: string; readonly privateKeys?: string[] } = {},
+) => {
   const source = join(folder, "source", name);
   const channelFolder = join(site, name);
 
@@ -44,7 +52,14 @@ const check = async (name: string, body: string, options: { readonly qt?: string
     join(source, "Root.qml"),
     `import QtQuick 2.15\nItem {\nid: root\nproperty var saved\nproperty string version\nproperty bool loaded: false\n${body}\n}\n`,
   );
-  publishUpdate({ id: "org.example.clock", version: "1.0.1", entry: "Root.qml", source, channelFolder, privateKeys: options.privateKeys ?? [privateKey] });
+  publishUpdate({
+    id: "org.example.clock",
+    version: "1.0.1",
+    entry: "Root.qml",
+    source,
+    channelFolder,
+    privateKeys: options.privateKeys ?? [privateKey],
+  });
 
   const command = ["check", "--channel", channelFolder, "--address", `${server.url.origin}/${name}/`];
   const run = Bun.spawn([process.execPath, join(import.meta.dir, "../src/cli.ts"), ...command], {
@@ -61,7 +76,10 @@ const check = async (name: string, body: string, options: { readonly qt?: string
 const START = "Component.onCompleted: loaded = true";
 
 test("opens a signed app that works", async () => {
-  expect(await check("works", START)).toEqual({ exitCode: 0, stderr: expect.stringMatching(/^The signed app opens in Qt \d+\.\d+\.\d+\.$/) });
+  expect(await check("works", START)).toEqual({
+    exitCode: 0,
+    stderr: expect.stringMatching(/^The signed app opens in Qt \d+\.\d+\.\d+\.$/) as string,
+  });
 }, 60_000);
 
 // The address of a request is a documented limit: its status is 0 in a signed app.
@@ -87,7 +105,10 @@ signal failed()`;
 }, 60_000);
 
 test("shows the messages that only the signed app has", async () => {
-  const { exitCode, stderr } = await check("warns", `${START}\nLoader { id: part }\nBinding { target: part; property: "source"; value: "gone.qml" }\nImage { source: "data.json" }`);
+  const { exitCode, stderr } = await check(
+    "warns",
+    `${START}\nLoader { id: part }\nBinding { target: part; property: "source"; value: "gone.qml" }\nImage { source: "data.json" }`,
+  );
 
   expect(exitCode).toBe(0);
   expect(stderr).toMatch(/^Warning: only the signed app reports this in Qt \d+\.\d+\.\d+:\n/);
@@ -95,7 +116,9 @@ test("shows the messages that only the signed app has", async () => {
 }, 60_000);
 
 test("says when it cannot know", async () => {
-  expect((await check("needs-more", `${START}\nrequired property int size`)).stderr).toMatch(/^The app does not open in Qt \d+\.\d+\.\d+ on this computer, also without a signature\./);
+  expect((await check("needs-more", `${START}\nrequired property int size`)).stderr).toMatch(
+    /^The app does not open in Qt \d+\.\d+\.\d+ on this computer, also without a signature\./,
+  );
 }, 60_000);
 
 test("goes on without Qt", async () => {

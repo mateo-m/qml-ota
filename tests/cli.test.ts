@@ -4,7 +4,7 @@ import { join } from "node:path";
 const run = (...args: string[]) => {
   const { stdout, stderr } = Bun.spawnSync(["bun", join(import.meta.dir, "../src/cli.ts"), ...args]);
 
-  return `${stdout}${stderr}`;
+  return stdout.toString() + stderr.toString();
 };
 
 test("the command knows each option of its help", () => {

@@ -56,7 +56,8 @@ export const checkChannel = async ({ channelFolder, channel }: Channel): Promise
 
   await Promise.all(Array.from({ length: REQUESTS }, checkNext));
 
-  if (problems.length > 0) throw new Error(`The host does not serve the published files:\n${problems.sort().join("\n")}`);
+  if (problems.length > 0)
+    throw new Error(`The host does not serve the published files:\n${problems.sort().join("\n")}`);
 
   return { revision, isCurrent: (await findProblem(`${channel}current.json?check=${Date.now()}`, current)) === null };
 };

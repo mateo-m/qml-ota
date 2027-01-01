@@ -2,7 +2,17 @@ import { posix } from "node:path";
 
 import { type AnyNode, type Token, tokTypes } from "acorn";
 
-import { type Import, type Qml, type QmlObject, type Script, type Value, findLine, isTypeName, readQml, readScript } from "./read.js";
+import {
+  type Import,
+  type Qml,
+  type QmlObject,
+  type Script,
+  type Value,
+  findLine,
+  isTypeName,
+  readQml,
+  readScript,
+} from "./read.js";
 import { walk } from "./scope.js";
 
 export type AppFile = { readonly path: string; readonly bytes: Uint8Array };
@@ -122,7 +132,9 @@ const isQt = (node: AnyNode, name: string, isLocal: (name: string) => boolean) =
 const readText = (node: AnyNode) => {
   if (node.type === "Literal" && typeof node.value === "string") return node.value;
 
-  return node.type === "TemplateLiteral" && node.quasis.length === 1 ? (node.quasis[0]?.value.cooked ?? undefined) : undefined;
+  return node.type === "TemplateLiteral" && node.quasis.length === 1
+    ? (node.quasis[0]?.value.cooked ?? undefined)
+    : undefined;
 };
 
 /** The name in `object.name` or `object["name"]`. */
@@ -172,7 +184,9 @@ const getObjects = (object: QmlObject): QmlObject[] => [
   ...object.members.flatMap((member) => {
     if ("object" in member) return getObjects(member.object);
 
-    return "value" in member && member.value && "objects" in member.value ? member.value.objects.flatMap(getObjects) : [];
+    return "value" in member && member.value && "objects" in member.value
+      ? member.value.objects.flatMap(getObjects)
+      : [];
   }),
 ];
 
@@ -185,7 +199,12 @@ const findById = (root: QmlObject, object: QmlObject, id: string) =>
     .reverse()
     .flatMap(getObjects)
     .find(({ members }) =>
-      members.some((member) => member.kind === "binding" && member.path.join(".") === "id" && readPath(getNode(member.value) as AnyNode)[0] === id),
+      members.some(
+        (member) =>
+          member.kind === "binding" &&
+          member.path.join(".") === "id" &&
+          readPath(getNode(member.value) as AnyNode)[0] === id,
+      ),
     );
 
 /** The two numbers of a version. A line without a version comes before all others. */
@@ -199,7 +218,8 @@ class Draft {
   readonly #ends: Edit[] = [];
   /** The parts whose texts need no warning. */
   readonly #known: { readonly start: number; readonly end: number }[] = [];
-  readonly uses: { readonly name: string; readonly start: number; readonly end: number; readonly isShort: boolean }[] = [];
+  readonly uses: { readonly name: string; readonly start: number; readonly end: number; readonly isShort: boolean }[] =
+    [];
 
   usesShared = false;
 
@@ -342,9 +362,12 @@ class Linker {
 
   #readCode<T extends Qml | Script>(path: string, known: Map<string, T>, read: (path: string, text: string) => T) {
     const code = known.get(path) ?? read(path, this.#readText(path));
-    const taken = code.tokens.find(({ type, start, end }) => type === tokTypes.name && this.#readText(path).slice(start, end) === SHARED);
+    const taken = code.tokens.find(
+      ({ type, start, end }) => type === tokTypes.name && this.#readText(path).slice(start, end) === SHARED,
+    );
 
-    if (taken) new Draft(path, this.#readText(path)).fail(taken.start, `a signed update uses the name ${SHARED} itself`);
+    if (taken)
+      new Draft(path, this.#readText(path)).fail(taken.start, `a signed update uses the name ${SHARED} itself`);
     known.set(path, code);
 
     return code;
@@ -371,7 +394,8 @@ class Linker {
 
     for (const object of objects) {
       for (const member of object.members) {
-        if (member.kind === "function" && (member.node as { id?: { name: string } }).id?.name === "setSource") this.#hasOwnSetSource = true;
+        if (member.kind === "function" && (member.node as { id?: { name: string } }).id?.name === "setSource")
+          this.#hasOwnSetSource = true;
         if (member.kind !== "property") continue;
 
         try {
@@ -433,9 +457,14 @@ class Linker {
   /** The imports that the `qmldir` of a folder gives to each file that imports the folder, in Qt 6. */
   #writeModules(folder: string, qualifier?: string) {
     const path = posix.join(folder, "qmldir");
-    const lines = this.#contents.has(path) ? this.#readText(path).matchAll(/^[ \t]*import[ \t]+([\w.]+)(?:[ \t]+(\d[\d.]*))?/gm) : [];
+    const lines = this.#contents.has(path)
+      ? this.#readText(path).matchAll(/^[ \t]*import[ \t]+([\w.]+)(?:[ \t]+(\d[\d.]*))?/gm)
+      : [];
 
-    return Array.from(lines, ([, name, version]) => `import ${name}${version ? ` ${version}` : ""}${qualifier ? ` as ${qualifier}` : ""}\n`).join("");
+    return Array.from(
+      lines,
+      ([, name, version]) => `import ${name}${version ? ` ${version}` : ""}${qualifier ? ` as ${qualifier}` : ""}\n`,
+    ).join("");
   }
 
   /**
@@ -468,7 +497,8 @@ class Linker {
     for (const name of unlisted) {
       const target = posix.join(folder, `${name}.qml`);
 
-      if (!found.has(name) && this.#contents.has(target)) found.set(name, { name, target, version: undefined, words: [name] });
+      if (!found.has(name) && this.#contents.has(target))
+        found.set(name, { name, target, version: undefined, words: [name] });
     }
 
     return [...found.values()];
@@ -487,7 +517,9 @@ class Linker {
       .map(({ target, version }) => this.#readFolder(target, version, qualifier ? [last] : []))
       .reverse();
     const own = qualifier ? [] : [this.#readFolder(posix.dirname(path))];
-    const found = [...folders, ...own].flat().find((type) => type.name === last && type.target.endsWith(".qml") && type.target !== path);
+    const found = [...folders, ...own]
+      .flat()
+      .find((type) => type.name === last && type.target.endsWith(".qml") && type.target !== path);
 
     return found && { path: found.target, object: this.#readQml(found.target).root };
   }
@@ -528,7 +560,12 @@ class Linker {
     const name = names.at(-1) ?? "";
 
     if (!QT_ADDRESSES.test(name) && !this.#addressNames.has(name)) return false;
-    if (this.#otherNames.has(name)) this.#warn(draft, start, `"${name}" is an address in one type and not in another. Write the id of the object in "target"`);
+    if (this.#otherNames.has(name))
+      this.#warn(
+        draft,
+        start,
+        `"${name}" is an address in one type and not in another. Write the id of the object in "target"`,
+      );
 
     return true;
   }
@@ -548,14 +585,22 @@ class Linker {
     walk(root, (node, parent, isLocal) => {
       const text = readText(node);
 
-      if (text !== undefined && !/^(?:BinaryExpression|SwitchCase|ImportDeclaration|Export(?:All|Named)Declaration)$/.test(parent?.type ?? "")) texts.push({ node, text });
+      if (
+        text !== undefined &&
+        !/^(?:BinaryExpression|SwitchCase|ImportDeclaration|Export(?:All|Named)Declaration)$/.test(parent?.type ?? "")
+      )
+        texts.push({ node, text });
 
       if (node.type === "Identifier" && isTypeName(node.name) && !isLocal(node.name)) {
         const isShort = parent?.type === "Property" && parent.shorthand;
-        const member = parent?.type === "MemberExpression" && parent.object === node && parent.start === node.start ? readMember(parent) : undefined;
+        const member =
+          parent?.type === "MemberExpression" && parent.object === node && parent.start === node.start
+            ? readMember(parent)
+            : undefined;
 
         draft.uses.push({ name: node.name, start: node.start, end: node.end, isShort });
-        if (parent && member) draft.uses.push({ name: `${node.name}.${member}`, start: node.start, end: parent.end, isShort });
+        if (parent && member)
+          draft.uses.push({ name: `${node.name}.${member}`, start: node.start, end: parent.end, isShort });
       }
 
       if (isQt(node, "include", isLocal)) draft.fail(node.start, "a signed update cannot use Qt.include()");
@@ -568,13 +613,27 @@ class Linker {
         draft.usesShared = true;
         if (argument) draft.know(argument);
 
-        if (argument && address !== undefined && !SCHEME.test(address) && !address.startsWith("/") && !this.#isFile(draft, address)) {
-          this.#warn(draft, argument.start, `${JSON.stringify(address)} is not a file of the update. Write the whole address in Qt.resolvedUrl()`);
+        if (
+          argument &&
+          address !== undefined &&
+          !SCHEME.test(address) &&
+          !address.startsWith("/") &&
+          !this.#isFile(draft, address)
+        ) {
+          this.#warn(
+            draft,
+            argument.start,
+            `${JSON.stringify(address)} is not a file of the update. Write the whole address in Qt.resolvedUrl()`,
+          );
         }
       }
 
       if (isQt(node, "binding", isLocal) && !bindings.has(node) && draft.knows(node.start)) {
-        this.#warn(draft, node.start, "a signed update finds no address in this Qt.binding(). Write it directly after the =");
+        this.#warn(
+          draft,
+          node.start,
+          "a signed update finds no address in this Qt.binding(). Write it directly after the =",
+        );
       }
 
       if (node.type === "CallExpression") {
@@ -582,13 +641,22 @@ class Linker {
         const isSetSource = readMember(node.callee) === "setSource";
 
         if (isSetSource && this.#hasOwnSetSource) {
-          this.#warn(draft, node.start, "a function of the app has the name setSource, as the one of a Loader. Give it another name");
-        } else if (first && first.type !== "SpreadElement" && (isSetSource || isQt(node.callee, "createComponent", isLocal))) {
+          this.#warn(
+            draft,
+            node.start,
+            "a function of the app has the name setSource, as the one of a Loader. Give it another name",
+          );
+        } else if (
+          first &&
+          first.type !== "SpreadElement" &&
+          (isSetSource || isQt(node.callee, "createComponent", isLocal))
+        ) {
           this.#wrap(draft, first);
         }
       }
 
-      if (node.type !== "AssignmentExpression" || node.operator !== "=" || node.left.type !== "MemberExpression") return;
+      if (node.type !== "AssignmentExpression" || node.operator !== "=" || node.left.type !== "MemberExpression")
+        return;
 
       const name = readMember(node.left);
 
@@ -597,7 +665,8 @@ class Linker {
       const { left, right } = node;
       const dot = tokens[findToken(left.property.start) - 1] as Token;
       const equals = tokens.slice(findToken(left.end)).find(({ type }) => type === tokTypes.eq) as Token;
-      const isBinding = right.type === "CallExpression" && right.arguments.length === 1 && isQt(right.callee, "binding", isLocal);
+      const isBinding =
+        right.type === "CallExpression" && right.arguments.length === 1 && isQt(right.callee, "binding", isLocal);
 
       draft.wrap(node, `${SHARED}.set(${folder},`, `,(o,v)=>{o.${name}=${isBinding ? "Qt.binding(v)" : "v"}})`);
       draft.replace(dot.start, equals.end, `,"${name}",`);
@@ -615,7 +684,11 @@ class Linker {
 
         const address = JSON.stringify(text);
 
-        this.#warn(draft, node.start, `${address} names a file. If it does not go to an address property such as "source", write Qt.resolvedUrl(${address})`);
+        this.#warn(
+          draft,
+          node.start,
+          `${address} names a file. If it does not go to an address property such as "source", write Qt.resolvedUrl(${address})`,
+        );
       }
     };
   }
@@ -629,10 +702,18 @@ class Linker {
 
     for (const { start, text } of findTexts(node)) {
       if (text === "" || /^[/#?]|\/$/.test(text) || SCHEME.test(text) || this.#isFile(draft, text)) continue;
-      this.#warn(draft, start, `${JSON.stringify(text)} is not a file of the update. Write its path from the folder of this file in Qt.resolvedUrl()`);
+      this.#warn(
+        draft,
+        start,
+        `${JSON.stringify(text)} is not a file of the update. Write its path from the folder of this file in Qt.resolvedUrl()`,
+      );
     }
 
-    draft.wrap(node, `${SHARED}.resolve(${JSON.stringify(joinFolder(draft.path))},${isList ? "(" : ""}`, isList ? "))" : ")");
+    draft.wrap(
+      node,
+      `${SHARED}.resolve(${JSON.stringify(joinFolder(draft.path))},${isList ? "(" : ""}`,
+      isList ? "))" : ")",
+    );
     draft.know(node);
     draft.usesShared = true;
   }
@@ -642,13 +723,16 @@ class Linker {
       const { tokens, program, imports, start, isLibrary } = this.#readScript(path);
       const text = this.#readText(path);
       const draft = new Draft(path, text);
-      const header = this.#findImports(draft, imports).map(({ target, qualifier }) => `.import "${this.#linkScript(target)}" as ${qualifier}\n`);
+      const header = this.#findImports(draft, imports).map(
+        ({ target, qualifier }) => `.import "${this.#linkScript(target)}" as ${qualifier}\n`,
+      );
       const kept = imports.filter(({ address }) => address === undefined || /^(?:file|qrc):/i.test(address));
 
       this.#editCode(draft, program, tokens)();
 
       walk(program, (node) => {
-        const from = "source" in node && node.source && typeof node.source === "object" ? (node.source as AnyNode) : undefined;
+        const from =
+          "source" in node && node.source && typeof node.source === "object" ? (node.source as AnyNode) : undefined;
         const target = from && this.#findTarget(draft, from.start, readText(from) ?? "");
 
         if (from && target) draft.replace(from.start, from.end, `"${this.#linkScript(target)}"`);
@@ -658,7 +742,8 @@ class Linker {
 
       // A script without imports of its own sees the names of the QML file that imports it.
       if (draft.usesShared && path.endsWith(".mjs")) header.push(`import * as ${SHARED} from "${LAUNCHER}";\n`);
-      else if (draft.usesShared && (isLibrary || imports.length > 0)) header.push(`.import "${LAUNCHER}" as ${SHARED}\n`);
+      else if (draft.usesShared && (isLibrary || imports.length > 0))
+        header.push(`.import "${LAUNCHER}" as ${SHARED}\n`);
       if (isLibrary && !path.endsWith(".mjs")) header.unshift(".pragma library\n");
 
       const first = tokens[0]?.start ?? start;
@@ -707,7 +792,11 @@ class Linker {
   }
 
   /** The object around a group such as `icon { source: "a.png" }`, and the whole name of the property in it. */
-  #findOwner(root: QmlObject, object: QmlObject, names: readonly string[]): { object: QmlObject; names: readonly string[] } {
+  #findOwner(
+    root: QmlObject,
+    object: QmlObject,
+    names: readonly string[],
+  ): { object: QmlObject; names: readonly string[] } {
     if (object.type !== "") return { object, names };
 
     for (const around of getObjects(root)) {
@@ -741,11 +830,15 @@ class Linker {
 
         return guest.uses.map(({ name }) => name);
       });
-      const types = qml.types.flatMap(({ name }) => name.split(".").map((_, index, names) => names.slice(0, index + 1).join(".")));
+      const types = qml.types.flatMap(({ name }) =>
+        name.split(".").map((_, index, names) => names.slice(0, index + 1).join(".")),
+      );
       const used = new Set([...types, ...guestUses, ...draft.uses.map(({ name }) => name)]);
 
       const findNames = (qualifier?: string) =>
-        [...used].flatMap((name) => (qualifier && name.startsWith(`${qualifier}.`) ? [name.split(".")[1] as string] : []));
+        [...used].flatMap((name) =>
+          qualifier && name.startsWith(`${qualifier}.`) ? [name.split(".")[1] as string] : [],
+        );
 
       /** Reads a library from the shared script. A copy of its text in each file that uses it makes a large update. */
       const shareLibrary = (target: string, name: string) => {
@@ -755,7 +848,11 @@ class Linker {
 
         for (const use of draft.uses) {
           if (use.name !== name) continue;
-          draft.replace(use.start, use.end, `${use.isShort ? `${name}:` : ""}${SHARED}.scripts[${JSON.stringify(target)}]`);
+          draft.replace(
+            use.start,
+            use.end,
+            `${use.isShort ? `${name}:` : ""}${SHARED}.scripts[${JSON.stringify(target)}]`,
+          );
           draft.usesShared = true;
         }
 
@@ -789,7 +886,11 @@ class Linker {
 
         const modules = SCRIPT.test(target) ? "" : this.#writeModules(target, qualifier);
 
-        draft.replace(start, end, modules + addresses.map((address) => `import "${address}"${qualifier ? ` as ${qualifier}` : ""}\n`).join(""));
+        draft.replace(
+          start,
+          end,
+          modules + addresses.map((address) => `import "${address}"${qualifier ? ` as ${qualifier}` : ""}\n`).join(""),
+        );
       }
 
       const header = [
@@ -830,9 +931,14 @@ class Linker {
   /** Qt gives no import to the code of an inline component. */
   #checkInline(draft: Draft, { root }: Qml) {
     for (const { name, start, end } of getObjects(root)) {
-      const edit = name && draft.edits.find((edit) => edit.start >= start && edit.start < end && edit.text.includes(SHARED));
+      const edit =
+        name && draft.edits.find((edit) => edit.start >= start && edit.start < end && edit.text.includes(SHARED));
 
-      if (edit) draft.fail(edit.start, `a signed update cannot find a file or a library from inside the component ${name}. Give ${name} its own file`);
+      if (edit)
+        draft.fail(
+          edit.start,
+          `a signed update cannot find a file or a library from inside the component ${name}. Give ${name} its own file`,
+        );
     }
   }
 

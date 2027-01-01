@@ -1,0 +1,12 @@
+[fmt]
+printWidth = 120
+# QML has its own lines at the top of a file, and no parser of JavaScript accepts them.
+ignorePatterns = ["dashboard/", "vendor/", "qml/", "tests/cases/", "tests/signed-app/", "*.json"]
+
+[lint]
+typeAware = true
+ignorePatterns = ["dashboard/", "vendor/", "qml/", "tests/cases/", "tests/signed-app/"]
+
+[lint.rules]
+# Without `await` too, an async function turns an exception into a rejected promise.
+"@typescript-eslint/require-await" = "off"

@@ -17,7 +17,10 @@ const QT_MESSAGE = /^Q[A-Z]+ *: \S+\(\) ?/;
 
 type Launch = { readonly folder: string; readonly channel: string; readonly id: string; readonly entry: string };
 
-const findRunner = () => Bun.which("qmltestrunner", { PATH: process.env.QT_BIN ?? ["/usr/lib/qt5/bin", "/usr/lib/qt6/bin", process.env.PATH].join(delimiter) });
+const findRunner = () =>
+  Bun.which("qmltestrunner", {
+    PATH: process.env.QT_BIN ?? ["/usr/lib/qt5/bin", "/usr/lib/qt6/bin", process.env.PATH].join(delimiter),
+  });
 
 const createLauncher = ({ channel, id, entry }: Launch, publicKeys: readonly string[]) => `import QtQuick 2.15
 import QtTest 1.15
@@ -90,14 +93,23 @@ const launch = async (runner: string, options: Launch, name: string, publicKeys:
 
   const run = Bun.spawn([runner, "-input", file], {
     cwd: options.folder,
-    env: { QT_QPA_PLATFORM: "offscreen", QT_QUICK_BACKEND: "software", QT_ASSUME_STDERR_HAS_CONSOLE: "1", ...process.env },
+    env: {
+      QT_QPA_PLATFORM: "offscreen",
+      QT_QUICK_BACKEND: "software",
+      QT_ASSUME_STDERR_HAS_CONSOLE: "1",
+      ...process.env,
+    },
     stdio: ["ignore", "pipe", "pipe"],
     timeout: MOST_MS,
     windowsHide: true,
   });
   const [output, errors] = await Promise.all([new Response(run.stdout).text(), new Response(run.stderr).text()]);
 
-  return { output: output + errors, isOpen: output.includes(OPENED), messages: readMessages(output).filter((message) => message !== OPENED) };
+  return {
+    output: output + errors,
+    isOpen: output.includes(OPENED),
+    messages: readMessages(output).filter((message) => message !== OPENED),
+  };
 };
 
 /**
@@ -111,9 +123,13 @@ export const openSignedUpdate = async (channelFolder: string, revision: string):
 
   const runner = findRunner();
 
-  if (!runner) return ["The signed app was not opened, because qmltestrunner of Qt is not here. Set QT_BIN to its folder."];
+  if (!runner)
+    return ["The signed app was not opened, because qmltestrunner of Qt is not here. Set QT_BIN to its folder."];
 
-  const { signatures, files } = JSON.parse(readFileSync(signedFile, "utf8")) as { signatures: object; files: { name: string }[] };
+  const { signatures, files } = JSON.parse(readFileSync(signedFile, "utf8")) as {
+    signatures: object;
+    files: { name: string }[];
+  };
   const { id } = JSON.parse(readFileSync(join(channelFolder, "current.json"), "utf8")) as { id: string };
   const entry = files.at(-1)?.name ?? "";
   const folder = mkdtempSync(join(tmpdir(), "qml-ota-check-"));
@@ -128,7 +144,10 @@ export const openSignedUpdate = async (channelFolder: string, revision: string):
   });
 
   try {
-    writeFileSync(join(folder, entry), "import QtQuick 2.15\nItem {\n    property var saved\n    property string version\n    property bool loaded: true\n}\n");
+    writeFileSync(
+      join(folder, entry),
+      "import QtQuick 2.15\nItem {\n    property var saved\n    property string version\n    property bool loaded: true\n}\n",
+    );
 
     const options = { folder, channel: `${server.url.origin}/channel/`, id, entry };
     const [signed, unsigned] = await Promise.all([
@@ -138,17 +157,26 @@ export const openSignedUpdate = async (channelFolder: string, revision: string):
 
     const version = /^Config: .*\bQt ((?:5\.15|[6-9]|\d\d)\.\S+)/m.exec(signed.output)?.[1];
 
-    if (!version) return [`The signed app was not opened, because ${runner} is older than Qt 5.15 or does not start. Set QT_BIN to the folder of the Qt of your app.`];
+    if (!version)
+      return [
+        `The signed app was not opened, because ${runner} is older than Qt 5.15 or does not start. Set QT_BIN to the folder of the Qt of your app.`,
+      ];
 
     if (!unsigned.isOpen) {
-      return [`The app does not open in Qt ${version} on this computer, also without a signature. So the signed app was not checked. QT_BIN is the folder of Qt.`, ...unsigned.messages.slice(0, 5)];
+      return [
+        `The app does not open in Qt ${version} on this computer, also without a signature. So the signed app was not checked. QT_BIN is the folder of Qt.`,
+        ...unsigned.messages.slice(0, 5),
+      ];
     }
 
     const messages = signed.messages.filter((message) => !unsigned.messages.includes(message));
 
-    if (!signed.isOpen) throw new Error(["The app opens without a signature, and the signed app does not:", ...messages].join("\n"));
+    if (!signed.isOpen)
+      throw new Error(["The app opens without a signature, and the signed app does not:", ...messages].join("\n"));
 
-    return messages.length > 0 ? [`Warning: only the signed app reports this in Qt ${version}:`, ...messages] : [`The signed app opens in Qt ${version}.`];
+    return messages.length > 0
+      ? [`Warning: only the signed app reports this in Qt ${version}:`, ...messages]
+      : [`The signed app opens in Qt ${version}.`];
   } finally {
     await server.stop(true);
     rmSync(folder, { recursive: true, force: true });

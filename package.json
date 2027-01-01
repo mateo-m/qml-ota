@@ -13,8 +13,10 @@
   "files": ["dist", "qml"],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
-    "typecheck": "tsc --noEmit",
-    "test": "bun test tests",
+    "check": "bun check",
+    "lint": "bun lint --max-warnings 0",
+    "fmt": "bun fmt",
+    "test": "bun test ./tests",
     "wiki": "bun run build && wiki-check"
   },
   "dependencies": { "acorn": "8.19.2" },
