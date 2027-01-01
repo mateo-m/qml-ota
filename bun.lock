@@ -64,7 +64,7 @@
 
     "undici-types": ["undici-types@8.9.0", "", {}, "sha512-KTDyRTYX8sWmKXAikPHHSyc63CRPETMctyjKFupcC6OBLXT3xsN0e9aF7m+mIXutFWpUXuedtowG7iLOzp0kQg=="],
 
-    "wiki-check": ["wiki-check@vendor/wiki-check-0.1.0.tgz", { "dependencies": { "marked": "18.4.5", "typescript": "5.9.3" }, "bin": { "wiki-check": "dist/cli.js" } }, "sha512-GjyqSsSJYQWAvlqcU9OBgLXvxftxZ1NMHJVp3K+JUR6/aAjdZ+36SIf8YMaBwaAvXB8amVipHmJIBpzHFXescw=="],
+    "wiki-check": ["wiki-check@vendor/wiki-check-0.1.0.tgz", { "dependencies": { "marked": "18.4.5", "typescript": "5.9.3" }, "bin": { "wiki-check": "dist/cli.js" } }, "sha512-JcUOVEV8t4fETGIcJyqIwSEmLhgxiXHsbjKv1+Z4u4OZ65b9pr1wRhWTRg9Gm+W6vK6yzMh1MhL2bxgl8km+Ng=="],
 
     "wiki-check/typescript": ["typescript@5.9.3", "", { "bin": { "tsc": "bin/tsc", "tsserver": "bin/tsserver" } }, "sha512-jl1vZzPDinLr9eUt3J/t7V6FgNEw9QjvBPdysz9KfQDD41fQrC2Y4vKQdiaUpFT4bXlb1RHhLpp8wtm6M5TgSw=="],
   }

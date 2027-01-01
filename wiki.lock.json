@@ -1,5 +1,5 @@
 {
- "wiki": "12b8eaa436a00cb844afc98b777a666573c9aac5",
+ "wiki": "61733f603e5ef128bee0573e57a527b9082004b6",
  "files": {
   ".github/workflows/ci.yml": "ee80cf35a883",
   ".github/workflows/release.yml": "4354b1f971d9",
@@ -10,12 +10,12 @@
   "qml/UpdateCheck.qml": "",
   "qml/UpdateLoader.qml": "",
   "qml/qmldir": "",
-  "qml/release.js": "5c9178b084c5",
-  "src/channel.ts": "2ea35054451b",
-  "src/check.ts": "bb75ab20561c",
-  "src/cli.ts": "d9d8c56a9fe1",
-  "src/index.ts": "f62651da1edd",
-  "src/publish.ts": "4dd013f12e17",
+  "qml/release.js": "de80939284ca",
+  "src/channel.ts": "c7162a7111fc",
+  "src/check.ts": "6f3b936268a3",
+  "src/cli.ts": "83a924857cd8",
+  "src/index.ts": "2d2ffe37fc81",
+  "src/publish.ts": "1136a6ab88da",
   "wiki.json": "22cc5187d46f"
  },
  "sections": {
@@ -98,15 +98,15 @@
     "qml/UpdateLoader.qml#settingsReady": "170064268395",
     "qml/UpdateLoader.qml#start": "46e0be3d296a",
     "qml/UpdateLoader.qml#version": "dbe7ef9bb77b",
-    "src/cli.ts": "c7c8df3a19b5",
-    "src/cli.ts#USAGE": "e3d522ce4de7",
-    "src/cli.ts#readCommand": "33ae43058e59"
+    "src/cli.ts": "22a422e4057f",
+    "src/cli.ts#USAGE": "6bd9e1bbf794",
+    "src/cli.ts#readCommand": "5f3a649e8e1d"
    }
   },
   "Getting-started#install": {
    "text": "3fe166300126",
    "code": {
-    "src/index.ts#qmlFolder": "496dc9ead467"
+    "src/index.ts#qmlFolder": "50eb6f646b91"
    }
   },
   "Getting-started#requirements": {
@@ -161,7 +161,7 @@
     "qml/UpdateLoader.qml#internal.isUpToDate": "415d7b6559ed",
     "qml/UpdateLoader.qml#internal.isUpdate": "154ce5715a23",
     "qml/UpdateLoader.qml#internal.keepFailure": "88803c5e2dcc",
-    "qml/UpdateLoader.qml#internal.load": "19541cdd8350",
+    "qml/UpdateLoader.qml#internal.load": "268da9161b00",
     "qml/UpdateLoader.qml#internal.offered": "52b70cc1a240",
     "qml/UpdateLoader.qml#internal.openInstalled": "57c9199c73c1",
     "qml/UpdateLoader.qml#internal.openUpdate": "9ff86e607b8c",
@@ -216,7 +216,7 @@
    "text": "d03c9647ab07",
    "code": {
     "qml/UpdateLoader.qml#Connections:2.onFailed": "c8186292d5fd",
-    "src/cli.ts#readCommand": "33ae43058e59"
+    "src/cli.ts#readCommand": "5f3a649e8e1d"
    }
   },
   "Protocol": {
@@ -226,7 +226,7 @@
   "Protocol#channel": {
    "text": "4828009d0c24",
    "code": {
-    "src/check.ts#Channel": "62f7f1057652",
+    "src/check.ts#Channel": "73f4f36cb569",
     "src/index.ts#Channel": "acda5b4c8dd1"
    }
   },
@@ -260,7 +260,7 @@
     "qml/UpdateLoader.qml#internal.isUpToDate": "415d7b6559ed",
     "qml/UpdateLoader.qml#internal.isUpdate": "154ce5715a23",
     "qml/UpdateLoader.qml#internal.keepFailure": "88803c5e2dcc",
-    "qml/UpdateLoader.qml#internal.load": "19541cdd8350",
+    "qml/UpdateLoader.qml#internal.load": "268da9161b00",
     "qml/UpdateLoader.qml#internal.offered": "52b70cc1a240",
     "qml/UpdateLoader.qml#internal.openInstalled": "57c9199c73c1",
     "qml/UpdateLoader.qml#internal.openUpdate": "9ff86e607b8c",
@@ -295,10 +295,10 @@
     "qml/UpdateLoader.qml#updateProperties": "baa823ac88b9",
     "qml/UpdateLoader.qml#version": "dbe7ef9bb77b",
     "qml/release.js#parse": "dd459c3080b5",
-    "src/cli.ts#readCommand": "33ae43058e59",
-    "src/publish.ts#hashFiles": "473004fce4e1",
-    "src/publish.ts#publishUpdate": "322b5df7745b",
-    "src/publish.ts#readFiles": "4a84d62678c3",
+    "src/cli.ts#readCommand": "5f3a649e8e1d",
+    "src/publish.ts#hashFiles": "9687db927576",
+    "src/publish.ts#publishUpdate": "114cd91daebc",
+    "src/publish.ts#readFiles": "577bf35d3f85",
     "tests/old-launchers/property/ReleaseLoader.qml": "16f1187ef8ad",
     "tests/old-launchers/property/main.qml": "6faad90fe8e3",
     "tests/old-launchers/signals/App.qml": "80ad66883994",
@@ -310,19 +310,17 @@
    }
   },
   "Protocol#currentjson": {
-   "text": "1797ef4aed9a",
+   "text": "f30e3ce01cc2",
    "code": {
     "qml/ReleaseRequest.qml#start": "1b93e4940c78",
     "qml/UpdateCheck.qml#applicationId": "7f2b66db9737",
     "qml/UpdateLoader.qml#applicationId": "7f2b66db9737",
-    "qml/UpdateLoader.qml#internal.keepFailure": "88803c5e2dcc",
-    "qml/UpdateLoader.qml#progress": "475f767df6cc",
+    "qml/release.js#isRevision": "45b4b5856abc",
+    "qml/release.js#isVersion": "22e74a9ec54d",
     "qml/release.js#parse": "dd459c3080b5",
-    "src/check.ts#findProblem": "cdb3852f4dd3",
+    "src/check.ts#findProblem": "899119b994f7",
     "src/index.ts#Update": "f1ef20e8c778",
-    "src/publish.ts#API": "5e46a85bdd6b",
-    "src/publish.ts#Update": "58ceae129937",
-    "src/publish.ts#publishUpdate": "322b5df7745b"
+    "src/publish.ts#Update": "53a6133bb953"
    }
   },
   "Protocol#requests": {
@@ -340,25 +338,25 @@
     "qml/ReleaseRequest.qml#start": "1b93e4940c78",
     "qml/ReleaseRequest.qml#timeout": "c7e8057b2211",
     "qml/qmldir": "3c014aa6de7a",
-    "src/cli.ts#readCommand": "33ae43058e59",
-    "src/publish.ts#PublishedUpdate": "3ccc1c4ab687",
-    "src/publish.ts#Update": "58ceae129937",
-    "src/publish.ts#check": "fee8459a66b0"
+    "src/cli.ts#readCommand": "5f3a649e8e1d",
+    "src/publish.ts#PublishedUpdate": "52a63d68a7d2",
+    "src/publish.ts#Update": "53a6133bb953",
+    "src/publish.ts#check": "5150bb6ac96c"
    }
   },
   "Protocol#revision": {
    "text": "e8f04df99429",
    "code": {
-    "src/publish.ts#hashFiles": "473004fce4e1",
-    "src/publish.ts#publishUpdate": "322b5df7745b",
-    "src/publish.ts#readFiles": "4a84d62678c3"
+    "src/publish.ts#hashFiles": "9687db927576",
+    "src/publish.ts#publishUpdate": "114cd91daebc",
+    "src/publish.ts#readFiles": "577bf35d3f85"
    }
   },
   "Publishing": {
    "text": "73445f889591",
    "code": {
     "src/index.ts#publishUpdate": "c9429255785d",
-    "src/publish.ts#publishUpdate": "322b5df7745b"
+    "src/publish.ts#publishUpdate": "114cd91daebc"
    }
   },
   "Publishing#before-you-publish": {
@@ -370,43 +368,43 @@
   "Publishing#files-in-git": {
    "text": "9c9d6f52ee9b",
    "code": {
-    "src/publish.ts#API": "5e46a85bdd6b",
-    "src/publish.ts#AppFile": "5cf09295be6c",
-    "src/publish.ts#ENTRY": "e6a09d413a88",
-    "src/publish.ts#ID": "8a470650e2f4",
-    "src/publish.ts#PublishedUpdate": "3ccc1c4ab687",
-    "src/publish.ts#REVISION": "3ac63bc01b57",
-    "src/publish.ts#SERVABLE_NAME": "2da651d2f009",
-    "src/publish.ts#Update": "58ceae129937",
-    "src/publish.ts#VERSION": "299b45985cac",
-    "src/publish.ts#check": "fee8459a66b0",
-    "src/publish.ts#hashFiles": "473004fce4e1",
-    "src/publish.ts#hashFolder": "4410bf0e4690",
-    "src/publish.ts#listFiles": "a2ebf2f0906e",
-    "src/publish.ts#publishUpdate": "322b5df7745b",
-    "src/publish.ts#readFiles": "4a84d62678c3"
+    "src/publish.ts#API": "ebed181b4225",
+    "src/publish.ts#AppFile": "379e3cda625f",
+    "src/publish.ts#ENTRY": "df57c620dc68",
+    "src/publish.ts#ID": "3b96fb56d90c",
+    "src/publish.ts#PublishedUpdate": "52a63d68a7d2",
+    "src/publish.ts#REVISION": "93c0b198be21",
+    "src/publish.ts#SERVABLE_NAME": "0b6452bfb3cb",
+    "src/publish.ts#Update": "53a6133bb953",
+    "src/publish.ts#VERSION": "a01fd9dee348",
+    "src/publish.ts#check": "5150bb6ac96c",
+    "src/publish.ts#hashFiles": "9687db927576",
+    "src/publish.ts#hashFolder": "6ddb6a4800d2",
+    "src/publish.ts#listFiles": "5f0a242755d8",
+    "src/publish.ts#publishUpdate": "114cd91daebc",
+    "src/publish.ts#readFiles": "577bf35d3f85"
    }
   },
   "Publishing#github-pages": {
    "text": "896fb99ed9b7",
    "code": {
     "package.json#scripts.build": "c3781b9adf54",
-    "src/cli.ts": "c7c8df3a19b5",
-    "src/cli.ts#USAGE": "e3d522ce4de7",
-    "src/cli.ts#readCommand": "33ae43058e59"
+    "src/cli.ts": "22a422e4057f",
+    "src/cli.ts#USAGE": "6bd9e1bbf794",
+    "src/cli.ts#readCommand": "5f3a649e8e1d"
    }
   },
   "Publishing#go-back-to-an-older-version": {
    "text": "cd5dc3b67621",
    "code": {
-    "src/cli.ts#readCommand": "33ae43058e59"
+    "src/cli.ts#readCommand": "5f3a649e8e1d"
    }
   },
   "Publishing#old-revisions": {
    "text": "a4c7f37a852e",
    "code": {
     "src/index.ts#publishUpdate": "c9429255785d",
-    "src/publish.ts#publishUpdate": "322b5df7745b"
+    "src/publish.ts#publishUpdate": "114cd91daebc"
    }
   },
   "Publishing#other-static-hosts": {
@@ -414,10 +412,10 @@
    "code": {
     "qml/ReleaseRequest.qml#start": "1b93e4940c78",
     "qml/qmldir": "3c014aa6de7a",
-    "src/check.ts#findProblem": "cdb3852f4dd3",
-    "src/cli.ts": "c7c8df3a19b5",
-    "src/cli.ts#USAGE": "e3d522ce4de7",
-    "src/cli.ts#readCommand": "33ae43058e59"
+    "src/check.ts#findProblem": "899119b994f7",
+    "src/cli.ts": "22a422e4057f",
+    "src/cli.ts#USAGE": "6bd9e1bbf794",
+    "src/cli.ts#readCommand": "5f3a649e8e1d"
    }
   },
   "Publishing#trust": {
@@ -474,13 +472,10 @@
     "qml/UpdateLoader.qml#entry": "7b582f2cebb7",
     "qml/UpdateLoader.qml#failuresProperty": "1121c5b71311",
     "qml/UpdateLoader.qml#installedProperties": "2012faf2ffcd",
-    "qml/UpdateLoader.qml#internal.accept": "d105cca07281",
-    "qml/UpdateLoader.qml#internal.openInstalled": "57c9199c73c1",
     "qml/UpdateLoader.qml#revision": "6e525ab2a4d1",
     "qml/UpdateLoader.qml#settings": "921e2ddad14d",
     "qml/UpdateLoader.qml#settingsReady": "170064268395",
     "qml/UpdateLoader.qml#settingsTimeout": "6c8934174134",
-    "qml/UpdateLoader.qml#start": "46e0be3d296a",
     "qml/UpdateLoader.qml#startTimeout": "24fe8157bb13",
     "qml/UpdateLoader.qml#updateProperties": "baa823ac88b9",
     "qml/UpdateLoader.qml#version": "dbe7ef9bb77b"
@@ -561,24 +556,24 @@
   "The-publisher#checkchannel": {
    "text": "5675282247ce",
    "code": {
-    "src/check.ts#Channel": "62f7f1057652",
-    "src/check.ts#CheckedUpdate": "6995c16a2e6e",
-    "src/check.ts#REQUESTS": "ad227edab3f8",
-    "src/check.ts#checkChannel": "b9d2d9047f22",
-    "src/check.ts#findProblem": "cdb3852f4dd3",
-    "src/cli.ts#readCommand": "33ae43058e59",
+    "src/check.ts#Channel": "73f4f36cb569",
+    "src/check.ts#CheckedUpdate": "587f1df42566",
+    "src/check.ts#REQUESTS": "4489f81c7105",
+    "src/check.ts#checkChannel": "43558edfc315",
+    "src/check.ts#findProblem": "899119b994f7",
+    "src/cli.ts#readCommand": "5f3a649e8e1d",
     "src/index.ts#Channel": "acda5b4c8dd1",
     "src/index.ts#CheckedUpdate": "fa542c44862f",
     "src/index.ts#checkChannel": "f7b886bd9a8c",
     "src/index.ts#publishUpdate": "c9429255785d",
-    "src/publish.ts#publishUpdate": "322b5df7745b"
+    "src/publish.ts#publishUpdate": "114cd91daebc"
    }
   },
   "The-publisher#ischannel": {
    "text": "c4e6038d101c",
    "code": {
-    "src/channel.ts#CHANNEL": "71eabbd6a1dd",
-    "src/channel.ts#isChannel": "e0ca8a77447b",
+    "src/channel.ts#CHANNEL": "01c82c8063f6",
+    "src/channel.ts#isChannel": "323093275494",
     "src/index.ts#Channel": "acda5b4c8dd1",
     "src/index.ts#isChannel": "a021a12e5a8d"
    }
@@ -586,34 +581,34 @@
   "The-publisher#publishupdate": {
    "text": "49de2eaee8ea",
    "code": {
-    "src/cli.ts#readCommand": "33ae43058e59",
+    "src/cli.ts#readCommand": "5f3a649e8e1d",
     "src/index.ts#PublishedUpdate": "a8cb1740ad26",
     "src/index.ts#Update": "f1ef20e8c778",
     "src/index.ts#publishUpdate": "c9429255785d",
-    "src/publish.ts#PublishedUpdate": "3ccc1c4ab687",
-    "src/publish.ts#Update": "58ceae129937",
-    "src/publish.ts#publishUpdate": "322b5df7745b"
+    "src/publish.ts#PublishedUpdate": "52a63d68a7d2",
+    "src/publish.ts#Update": "53a6133bb953",
+    "src/publish.ts#publishUpdate": "114cd91daebc"
    }
   },
   "The-publisher#qmlfolder": {
    "text": "0823fa7d6f31",
    "code": {
-    "src/index.ts#qmlFolder": "496dc9ead467"
+    "src/index.ts#qmlFolder": "50eb6f646b91"
    }
   },
   "The-publisher#the-command": {
    "text": "c5e3743b363f",
    "code": {
-    "src/check.ts#REQUESTS": "ad227edab3f8",
-    "src/check.ts#checkChannel": "b9d2d9047f22",
-    "src/check.ts#findProblem": "cdb3852f4dd3",
-    "src/cli.ts": "c7c8df3a19b5",
-    "src/cli.ts#USAGE": "e3d522ce4de7",
-    "src/cli.ts#readCommand": "33ae43058e59",
+    "src/check.ts#REQUESTS": "4489f81c7105",
+    "src/check.ts#checkChannel": "43558edfc315",
+    "src/check.ts#findProblem": "899119b994f7",
+    "src/cli.ts": "22a422e4057f",
+    "src/cli.ts#USAGE": "6bd9e1bbf794",
+    "src/cli.ts#readCommand": "5f3a649e8e1d",
     "src/index.ts#checkChannel": "f7b886bd9a8c",
     "src/index.ts#publishUpdate": "c9429255785d",
-    "src/publish.ts#check": "fee8459a66b0",
-    "src/publish.ts#publishUpdate": "322b5df7745b"
+    "src/publish.ts#check": "5150bb6ac96c",
+    "src/publish.ts#publishUpdate": "114cd91daebc"
    }
   },
   "_Sidebar": {
