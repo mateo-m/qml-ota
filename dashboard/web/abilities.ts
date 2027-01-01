@@ -13,11 +13,11 @@ export const ABILITY_NAMES: Record<Ability, string> = {
   "read-log": "Read the log",
 };
 
-const BUILT_IN_DESCRIPTIONS: Partial<Record<string, string>> = {
-  owner: "Can do everything, and adds and removes owners.",
-  admin: "Can do everything except add and remove owners.",
-  member: "Sees the channels and uploads versions.",
-};
+const BUILT_IN_DESCRIPTIONS = new Map([
+  ["owner", "Can do everything, and adds and removes owners."],
+  ["admin", "Can do everything except add and remove owners."],
+  ["member", "Sees the channels and uploads versions."],
+]);
 
 export const listAbilities = (abilities: readonly Ability[]) => {
   const [first, ...others] = abilities.map((ability) => ABILITY_NAMES[ability]);
@@ -27,4 +27,4 @@ export const listAbilities = (abilities: readonly Ability[]) => {
     : `${formatList([first, ...others.map((name) => name.toLowerCase())])}.`;
 };
 
-export const describeRole = ({ name, abilities }: Role) => BUILT_IN_DESCRIPTIONS[name] ?? listAbilities(abilities);
+export const describeRole = ({ name, abilities }: Role) => BUILT_IN_DESCRIPTIONS.get(name) ?? listAbilities(abilities);

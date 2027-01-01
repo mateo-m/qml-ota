@@ -78,9 +78,14 @@ export const formatLogDay = (at: number) => {
 
 export const formatList = (items: readonly string[]) => list.format(items);
 
-const BUILT_IN_NAMES: Partial<Record<string, string>> = { owner: "Owner", admin: "Admin", member: "Member" };
+// A role of an organization can have any name, also one that every object has, such as "constructor".
+const BUILT_IN_NAMES = new Map([
+  ["owner", "Owner"],
+  ["admin", "Admin"],
+  ["member", "Member"],
+]);
 
 /** The roles that people make have the name that they typed. */
-export const getRoleName = (name: string) => BUILT_IN_NAMES[name] ?? name;
+export const getRoleName = (name: string) => BUILT_IN_NAMES.get(name) ?? name;
 
 export const sumDevices = (counts: Channel["counts"]) => counts.reduce((sum, { devices }) => sum + devices, 0);

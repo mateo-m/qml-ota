@@ -2,7 +2,8 @@ import { expect, test } from "bun:test";
 
 import type { Channel } from "../web/channel.ts";
 import { findProblem, readChosen } from "../web/folder.ts";
-import { formatAgo, formatDevices } from "../web/format.ts";
+import { describeRole } from "../web/abilities.ts";
+import { formatAgo, formatDevices, getRoleName } from "../web/format.ts";
 
 Object.assign(globalThis, { location: { origin: "http://localhost" } });
 
@@ -35,6 +36,15 @@ test("goes back to the version that was live before", () => {
     findPrevious(createChannel(FIRST, [first, { action: "uploaded", revision: SECOND.revision }])),
   ).toBeUndefined();
 });
+
+test.each(["constructor", "toString", "Release manager"])(
+  "shows the role %s as its name and what it can do",
+  (name) => {
+    expect(getRoleName(name)).toBe(name);
+    expect(describeRole({ name, abilities: ["upload"] })).toBe("Upload versions.");
+    expect(getRoleName("owner")).toBe("Owner");
+  },
+);
 
 test("adds the devices of all versions for one day", () => {
   const channel = {

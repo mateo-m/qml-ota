@@ -6,6 +6,9 @@ import { isChannel } from "../../src/channel.js";
 
 const SLUG = "^[a-z0-9][a-z0-9-]*$";
 
+/** A folder in a storage, without a slash at the start or the end. */
+const PATH = "^[^/](.*[^/])?$";
+
 const folder = t.Object({
   type: t.Literal("folder"),
   /** The folder that the web server serves at the address of the channel. */
@@ -15,14 +18,14 @@ const folder = t.Object({
 const s3 = t.Object({
   type: t.Literal("s3"),
   bucket: t.String({ minLength: 1 }),
-  path: t.String({ pattern: "^[^/].*[^/]$" }),
+  path: t.String({ pattern: PATH }),
 });
 
 const github = t.Object({
   type: t.Literal("github"),
   repository: t.String({ pattern: "^[^/]+/[^/]+$" }),
   branch: t.Optional(t.String({ minLength: 1 })),
-  path: t.String({ pattern: "^[^/].*[^/]$" }),
+  path: t.String({ pattern: PATH }),
 });
 
 const channels = t.Array(
