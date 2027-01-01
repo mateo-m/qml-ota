@@ -10,6 +10,7 @@ An installed app often cannot replace its own package, and a new package can tak
 - **Always starts.** When the network, the host or the update fails, the app opens its installed copy.
 - **Goes back by itself.** An update that fails three times is not tried again.
 - **Only QML in your app.** It needs no C++. A small command publishes the updates from your computer or from CI.
+- **A dashboard, if you want one.** A small server in a container shows the live version, goes back to an earlier one, and counts devices. See [Dashboard](https://github.com/mateo-m/qml-ota/wiki/Dashboard).
 - **Made on a TV.** It comes from two apps for the Freebox Player, and it works in any QML app. Each change is tested in Qt 5.15 and in all versions of Qt 6.
 
 ```qml
