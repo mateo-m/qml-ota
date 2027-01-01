@@ -63,12 +63,12 @@ describe("the revision", () => {
 });
 
 describe("a published update", () => {
-  test("has no line that sends Qt 6 back to the installed files", () => {
-    write("qmldir", "module App\r\nprefer :/qt/qml/App/\r\nTitle 1.0 Title.qml\r\n");
+  test("has no line that makes Qt 6 look for the installed files", () => {
+    write("qmldir", "module App\r\noptional plugin Appplugin\r\nprefer :/qt/qml/App/\r\nplugin Other lib\r\nTitle 1.0 Title.qml\r\n");
 
     const { revision } = publish();
 
-    expect(readFileSync(join(channelFolder, revision, "qmldir"), "utf-8")).toBe("module App\r\n\r\nTitle 1.0 Title.qml\r\n");
+    expect(readFileSync(join(channelFolder, revision, "qmldir"), "utf-8")).toBe("module App\r\n\r\n\r\n\r\nTitle 1.0 Title.qml\r\n");
     expect(readFileSync(join(source, "qmldir"), "utf-8")).toContain("prefer");
   });
 

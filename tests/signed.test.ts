@@ -89,18 +89,19 @@ describe("a linked file", () => {
     const text = [
       "pragma ComponentBehavior: Bound",
       "pragma ValueTypeBehavior: Addressable, Inaddressable",
+      'pragma Translator: "Clock"',
       "import QtQuick",
       '@Deprecated { reason: "old" }',
       "Item {",
       '@Since { version: "2" } property int a',
       "final property int b: 1",
-      "virtual readonly property int c: 2",
+      "virtual readonly property int c: 2_000",
       "required property int d",
       "component Part: Item {}",
       "}",
     ].join("\n");
 
-    expect(readLinked({ "Root.qml": text })).toContain("final property int b:1\nvirtual readonly property int c:2\nrequired property int d\n");
+    expect(readLinked({ "Root.qml": text })).toContain("final property int b:1\nvirtual readonly property int c:2_000\nrequired property int d\n");
   });
 
   test("finds the files of its own folder without an import", () => {
@@ -115,6 +116,18 @@ describe("a linked file", () => {
     ["a binding with try", "property int a: try { 1 } catch (e) { 2 }", "property int a:try{1}catch(e){2}"],
   ])("can have %s", (_, line, expected) => {
     expect(readLinked({ "Root.qml": root(line) })).toContain(expected);
+  });
+
+  test("keeps the modules that a qmldir imports for its users", () => {
+    const qmldir = "module Parts\r\nimport QtQuick.Layouts 1.15\r\n  import QtQuick.Window auto # size\r\noptional import QtQuick.Controls\r\nHand 1.0 Hand.qml\r\n";
+    const own = readLinked({ "Root.qml": "import QtQuick 2.15\nRowLayout {}\n", qmldir });
+
+    expect(own).toContain("\nimport QtQuick.Layouts 1.15\nimport QtQuick.Window\nimport QtQuick 2.15\n");
+
+    const folder = { "parts/qmldir": qmldir, "parts/Hand.qml": ITEM };
+    const named = readLinked({ "Root.qml": 'import QtQuick 2.15\nimport "parts" as P\nP.RowLayout {}\n', ...folder });
+
+    expect(named).toContain("import QtQuick 2.15\nimport QtQuick.Layouts 1.15 as P\nimport QtQuick.Window as P\n");
   });
 
   test("finds a type that the qmldir of a named import leaves out, as Qt does", () => {

@@ -56,10 +56,10 @@ const readFiles = (folder: string, paths: readonly string[]): AppFile[] =>
 // The start of a key in the PEM format, also in the quotes of some code.
 const PRIVATE_KEY = /PRIVATE KEY-----(?:\\[nr]|[\s"'`+,\\])*[A-Za-z0-9+/]{16}/;
 
-// CMake writes this line. With it, Qt 6 takes the types of the folder from the installed app and not from the update.
-const removePrefer = ({ path, bytes }: AppFile): AppFile =>
+// CMake writes these lines. With `prefer`, Qt 6 takes the types of the folder from the installed app and not from the update. Qt never finds a `plugin` over HTTP, and then opens nothing.
+const removeInstalled = ({ path, bytes }: AppFile): AppFile =>
   basename(path) === "qmldir"
-    ? { path, bytes: Buffer.from(Buffer.from(bytes).toString("latin1").replace(/^[ \t]*prefer[ \t].*$/gm, ""), "latin1") }
+    ? { path, bytes: Buffer.from(Buffer.from(bytes).toString("latin1").replace(/^[ \t]*(?:prefer|(?:optional[ \t]+)?plugin)[ \t].*$/gm, ""), "latin1") }
     : { path, bytes };
 
 const hashFiles = (files: readonly AppFile[]) => {
@@ -94,7 +94,7 @@ export const publishUpdate = (update: Update): PublishedUpdate => {
 
   if (!paths.includes(entry)) throw new Error(`The files do not include the entry ${entry}`);
 
-  const files = readFiles(source, paths).map(removePrefer);
+  const files = readFiles(source, paths).map(removeInstalled);
   const contentHash = hashFiles(files);
   const revision = update.revision ?? contentHash.slice(0, 24);
 

@@ -1,2 +1,7 @@
+# As CMake writes it for a library
+module Parts
+optional plugin partsplugin
+classname PartsPlugin
+prefer :/qt/qml/Parts/
 Badge 1.0 Badge.qml
 Mark 1.0 Mark.qml

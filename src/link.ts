@@ -430,6 +430,14 @@ class Linker {
     });
   }
 
+  /** The imports that the `qmldir` of a folder gives to each file that imports the folder, in Qt 6. */
+  #writeModules(folder: string, qualifier?: string) {
+    const path = posix.join(folder, "qmldir");
+    const lines = this.#contents.has(path) ? this.#readText(path).matchAll(/^[ \t]*import[ \t]+([\w.]+)(?:[ \t]+(\d[\d.]*))?/gm) : [];
+
+    return Array.from(lines, ([, name, version]) => `import ${name}${version ? ` ${version}` : ""}${qualifier ? ` as ${qualifier}` : ""}\n`).join("");
+  }
+
   /**
    * The types of a folder for this version. Qt takes the newest one that fits, and the last of two equal ones.
    * With a qualifier, it also finds the `unlisted` names by their files.
@@ -766,7 +774,8 @@ class Linker {
           return shareLibrary(target, fullName) ? [] : [[...words, this.#linkScript(target)].join(" ")];
         });
 
-      const ownTypes = linkFolder(this.#readFolder(posix.dirname(path)));
+      const ownFolder = posix.dirname(path);
+      const ownTypes = linkFolder(this.#readFolder(ownFolder));
 
       for (const { target, version, qualifier, start, end } of imports) {
         const isShared = SCRIPT.test(target) && shareLibrary(target, qualifier as string);
@@ -778,12 +787,15 @@ class Linker {
                 this.#add(`qmldir: ${line.replaceAll(LINK, "")}`, () => `${line}\n#`),
               );
 
-        draft.replace(start, end, addresses.map((address) => `import "${address}"${qualifier ? ` as ${qualifier}` : ""}\n`).join(""));
+        const modules = SCRIPT.test(target) ? "" : this.#writeModules(target, qualifier);
+
+        draft.replace(start, end, modules + addresses.map((address) => `import "${address}"${qualifier ? ` as ${qualifier}` : ""}\n`).join(""));
       }
 
       const header = [
         path === this.#entry ? `import "${this.#linkLibraries()}" as ${SHARED}Libraries\n` : "",
         draft.usesShared || guests.length > 0 ? `import "${LAUNCHER}" as ${SHARED}\n` : "",
+        this.#writeModules(ownFolder),
       ].join("");
       const code = applyEdits(
         text,

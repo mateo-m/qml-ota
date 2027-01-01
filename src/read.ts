@@ -131,7 +131,7 @@ class Reader extends Base {
     const sourceType = isModule ? "module" : "script";
 
     // The block of a binding can have a `return`.
-    super({ ecmaVersion: 2020, sourceType, allowReserved: true, allowReturnOutsideFunction: true, onToken: tokens }, text);
+    super({ ecmaVersion: 2021, sourceType, allowReserved: true, allowReturnOutsideFunction: true, onToken: tokens }, text);
     this.tokens = tokens;
     this.#path = path;
   }
@@ -213,9 +213,9 @@ class Reader extends Base {
       if (!isImport) {
         this.#readName();
 
-        // `pragma ComponentBehavior: Bound` is of Qt 6.
+        // `pragma ComponentBehavior: Bound` and `pragma Translator: "Name"` are of Qt 6.
         if (this.eat(tokTypes.colon)) {
-          do this.#readName();
+          do if (!this.eat(tokTypes.string)) this.#readName();
           while (this.eat(tokTypes.comma));
         }
 
