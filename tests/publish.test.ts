@@ -238,6 +238,18 @@ describe("a check of the host", () => {
     await expect(checkHost()).rejects.toThrow(/Root\.qml: status 404\n.+motion\.js: status 404/);
   });
 
+  test("ends with its signal when the host never answers", async () => {
+    upload();
+    server.reload({ fetch: () => new Promise<Response>(() => undefined) });
+    await expect(
+      checkChannel({
+        channelFolder,
+        channel: `${server.url.origin}/clock/1/`,
+        signal: AbortSignal.timeout(50),
+      }),
+    ).rejects.toThrow("motion.js: The operation timed out");
+  });
+
   test("does not take an address that the launcher refuses", async () => {
     await expect(checkChannel({ channelFolder, channel: server.url.origin })).rejects.toThrow("Invalid channel");
   });

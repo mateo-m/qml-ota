@@ -29,7 +29,7 @@ import { Problem } from "./problem.ts";
 import { createRole, deleteRole, updateRole } from "./roles.ts";
 import { type Admin, createUsers, findImpersonator, hasAdmins, listUsers } from "./users.ts";
 import { session } from "./schema.ts";
-import { ADDRESS_HEADER, readVisitor } from "./visitor.ts";
+import { ADDRESS_HEADER, type AddressReader, getAddress, readVisitor } from "./visitor.ts";
 
 /** The largest body of a request that needs no session. */
 const PUBLIC_BYTES = 4096;
@@ -66,12 +66,6 @@ const SECURITY_HEADERS = {
   "Referrer-Policy": "no-referrer",
   "X-Content-Type-Options": "nosniff",
 };
-
-type AddressReader = { readonly requestIP: (request: Request) => { readonly address: string } | null };
-
-// A proxy adds the address that it saw at the end. Without a proxy a visitor can invent this header, and then only the slow check of a password holds them back.
-const getAddress = (request: Request, server: AddressReader | null) =>
-  request.headers.get("x-forwarded-for")?.split(",").at(-1)?.trim() ?? server?.requestIP(request)?.address ?? "";
 
 type Call = { readonly request: Request; readonly server: AddressReader | null };
 
@@ -505,9 +499,10 @@ export const createApp = ({ database, url, secret, channels, pages }: Options) =
       },
     )
     .delete("/api/channels/:name/live", async ({ params, request, server, status }) => {
-      const { channel, actor } = await openChannel({ request, server }, params.name, "turn-off");
+      const open = () => openChannel({ request, server }, params.name, "turn-off");
+      const { channel, actor } = await open();
 
-      await channel.turnOff(actor);
+      await channel.turnOff(actor, open);
 
       return status(204);
     })
@@ -522,7 +517,8 @@ export const createApp = ({ database, url, secret, channels, pages }: Options) =
         }),
       },
       async ({ params, body, request, server }) => {
-        const { channel, actor } = await openChannel({ request, server }, params.name, "upload");
+        const open = () => openChannel({ request, server }, params.name, "upload");
+        const { channel, actor } = await open();
         const paths = [body.paths].flat();
 
         if (paths.length !== body.files.length) throw new Problem(400, "The upload is not complete. Try again.");
@@ -531,7 +527,7 @@ export const createApp = ({ database, url, secret, channels, pages }: Options) =
           body.files.map(async (file, index) => ({ path: paths[index] ?? "", bytes: await file.bytes() })),
         );
 
-        return channel.upload(body.version, files, actor);
+        return channel.upload(body.version, files, actor, open);
       },
     )
     .post(

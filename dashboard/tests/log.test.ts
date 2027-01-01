@@ -93,7 +93,7 @@ describe("the log of an organization", () => {
     ]);
     for (const { action, person, address, at } of entries) {
       expect(person).toBe(action === "joined" && person !== ACCOUNT.name ? "rita" : ACCOUNT.name);
-      expect(address).toStartWith("192.0.2.");
+      expect(address).toStartWith("10.0.");
       expect(at).toBeGreaterThan(Date.now() - 60_000);
     }
   });

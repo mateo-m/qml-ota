@@ -11,11 +11,13 @@ export type Channel = {
   readonly channelFolder: string;
   /** The `channel` address of the launcher. */
   readonly channel: string;
+  /** Ends the downloads early. The check then throws, because the files that are left count as different. */
+  readonly signal?: AbortSignal;
 };
 
-const findProblem = async (address: string, expected: Uint8Array) => {
+const findProblem = async (address: string, expected: Uint8Array, signal: AbortSignal | null) => {
   try {
-    const response = await fetch(address);
+    const response = await fetch(address, { signal });
 
     if (response.status !== 200) return `status ${response.status}`;
 
@@ -36,19 +38,20 @@ export type CheckedUpdate = {
 };
 
 /** Compares each file of the newest update with the answer of the host. It throws with the list of the files that differ. */
-export const checkChannel = async ({ channelFolder, channel }: Channel): Promise<CheckedUpdate> => {
+export const checkChannel = async ({ channelFolder, channel, signal }: Channel): Promise<CheckedUpdate> => {
   if (!isChannel(channel)) throw new Error(`Invalid channel: ${JSON.stringify(channel)}`);
 
   const current = readFileSync(join(channelFolder, "current.json"));
   const { revision } = JSON.parse(current.toString()) as { revision: string };
   const paths = listFiles(join(channelFolder, revision)).map((path) => `${revision}/${path}`);
   const problems: string[] = [];
+  const compare = (path: string, expected: Uint8Array) => findProblem(channel + path, expected, signal ?? null);
 
   if (existsSync(join(channelFolder, nameSignedFile(revision)))) paths.push(nameSignedFile(revision));
 
   const checkNext = async () => {
     for (let path = paths.pop(); path; path = paths.pop()) {
-      const problem = await findProblem(channel + path, readFileSync(join(channelFolder, path)));
+      const problem = await compare(path, readFileSync(join(channelFolder, path)));
 
       if (problem) problems.push(`${path}: ${problem}`);
     }
@@ -59,5 +62,5 @@ export const checkChannel = async ({ channelFolder, channel }: Channel): Promise
   if (problems.length > 0)
     throw new Error(`The host does not serve the published files:\n${problems.sort().join("\n")}`);
 
-  return { revision, isCurrent: (await findProblem(`${channel}current.json?check=${Date.now()}`, current)) === null };
+  return { revision, isCurrent: (await compare(`current.json?check=${Date.now()}`, current)) === null };
 };

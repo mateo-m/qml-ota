@@ -23,7 +23,7 @@
   const known = $derived(channels.flatMap(({ name, query }) => (query?.data ? [{ name, data: query.data }] : [])));
   const reporting = $derived(known.map(({ data }) => data).filter(({ counts }) => counts.length > 0));
   /** A sum of some channels is a wrong number. */
-  const isCounted = $derived(queries.every(({ status }) => status !== "pending"));
+  const isCounted = $derived(known.length === channels.length);
   const activity = $derived(
     known
       .flatMap(({ name, data }) => data.activity.map((entry) => ({ ...entry, channel: name })))

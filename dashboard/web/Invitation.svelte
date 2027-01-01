@@ -26,7 +26,7 @@
 
   const open = async () => {
     await refreshSession(client);
-    location.assign(getPlace(invitation.data?.organization ?? ""));
+    location.assign(getPlace(invitation.data?.slug ?? ""));
   };
 </script>
 

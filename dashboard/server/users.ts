@@ -6,6 +6,7 @@ import type { Database } from "./database.ts";
 import { type Actor, logServer } from "./log.ts";
 import { compareNames } from "./organizations.ts";
 import { Problem } from "./problem.ts";
+import { cancelLostInvitations } from "./roles.ts";
 import { activity, member, organization, picture, session, user, verification } from "./schema.ts";
 
 const LINK_MS = 60 * 60 * 1000;
@@ -144,6 +145,7 @@ export const createUsers = (auth: Auth, database: Database, url: string) => {
       database.update(user).set({ role: "user" }).where(eq(user.id, id)).run();
       endImpersonations(database, id);
       log(admin, id, "admin-removed", other);
+      cancelLostInvitations(database, admin.actor);
     },
 
     block: (admin: Admin, id: string) => {
@@ -155,6 +157,7 @@ export const createUsers = (auth: Auth, database: Database, url: string) => {
       });
       endImpersonations(database, id);
       log(admin, id, "blocked", other);
+      cancelLostInvitations(database, admin.actor);
     },
 
     unblock: (admin: Admin, id: string) => {

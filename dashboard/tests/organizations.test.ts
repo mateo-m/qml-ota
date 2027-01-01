@@ -166,6 +166,33 @@ describe("a role", () => {
     expect((await readPeople()).invitations).toEqual([]);
   });
 
+  test("takes back the invitations that it cannot send any more", async () => {
+    const send = async (name: string, abilities: readonly Ability[], id?: string | null) =>
+      (await dashboard.send("PUT", `${ROLES_PATH}/${id}`, { name, abilities })).status;
+    const host = await addRole("Host", ["invite", "upload"]);
+    const guest = await addRole("Guest", []);
+    const ada = await dashboard.createPerson("Host", "ada");
+
+    for (const [name, role] of [
+      ["second", "member"],
+      ["third", "Guest"],
+    ] as const) {
+      expect((await dashboard.invite("acme", `${name}@example.com`, role, ada)).status).toBe(200);
+    }
+    await dashboard.invite("acme", "fourth@example.com", "Guest");
+
+    expect(await send("Host", ["invite"], host.id)).toBe(204);
+    expect((await readPeople()).invitations).toMatchObject([
+      { email: "fourth@example.com" },
+      { email: "third@example.com" },
+    ]);
+    expect(await send("Visitor", ["turn-off"], guest.id)).toBe(204);
+    expect((await readPeople()).invitations).toMatchObject([{ email: "fourth@example.com", role: "Visitor" }]);
+    expect(
+      (await readJson<{ entries: unknown[] }>(dashboard.send("GET", "/api/organizations/acme/log"))).entries[0],
+    ).toMatchObject({ action: "invitation-canceled", subject: "third@example.com", person: ACCOUNT.name });
+  });
+
   test.each(["member", "admin"] as const)("cannot make its own %s an owner", async (role) => {
     const browser = await dashboard.createPerson(role);
 
@@ -289,6 +316,7 @@ describe("an invitation", () => {
 
     expect(await readJson(browser.send("GET", `/api/invitations/${id}`))).toEqual({
       organization: "acme",
+      slug: "acme",
       email: "new@example.com",
       role: "admin",
       hasAccount: false,
@@ -302,6 +330,16 @@ describe("an invitation", () => {
       organizations: [{ slug: "acme", role: { name: "admin" } }],
     });
     expect((await browser.send("GET", `/api/invitations/${id}`)).status).toBe(404);
+  });
+
+  test("names the address of an organization that has a new name", async () => {
+    const id = await invite();
+
+    await dashboard.send("PUT", "/api/organizations/acme", { name: "Acme Clocks" });
+    expect(await readJson(dashboard.send("GET", `/api/invitations/${id}`))).toMatchObject({
+      organization: "Acme Clocks",
+      slug: "acme",
+    });
   });
 
   test("lets a person be in two organizations", async () => {

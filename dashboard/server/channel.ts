@@ -14,9 +14,14 @@ import { type Snapshot, type Storage, type StoredFile, createStorage } from "./s
 
 export type Release = { readonly version: string; readonly revision: string };
 
+/** A person can lose their role while a change waits or runs. It throws for them, right before the change. */
+type CheckAccess = () => Promise<unknown>;
+
 const CURRENT = "current.json";
 
 const ANSWER_MS = 10_000;
+
+const CHECK_MINUTES = 2;
 
 const READS = 8;
 
@@ -39,6 +44,10 @@ const parseRelease = (bytes: Uint8Array | null, id: string): Release | null => {
     return null;
   }
 };
+
+/** The same files can come back under another version. */
+const isSame = (one: Partial<Release> | null, other: Partial<Release> | null) =>
+  one?.revision === other?.revision && one?.version === other?.version;
 
 /** Why a host gives no answer, for a person. The code is for a search. */
 const explainSilence = (error: unknown) => {
@@ -95,13 +104,9 @@ export const openChannel = (
   const readLive = async (snapshot: Snapshot) => {
     const live = await readCurrent(snapshot);
     const known = readLastLive(database, name);
+    const release = { version: live?.version ?? null, revision: live?.revision ?? null };
 
-    if (
-      (known?.revision ?? null) !== (live?.revision ?? null) ||
-      (known?.version ?? null) !== (live?.version ?? null)
-    ) {
-      const release = { version: live?.version ?? null, revision: live?.revision ?? null };
-
+    if ((known?.revision ?? null) !== release.revision || (known?.version ?? null) !== release.version) {
       log({ action: "changed", ...release });
     }
 
@@ -122,8 +127,7 @@ export const openChannel = (
 
       if (response.ok && !release)
         return { status: "error", reason: "It sends a file that no launcher accepts." } as const;
-      if (release?.revision === live?.revision && release?.version === live?.version)
-        return { status: "same" } as const;
+      if (isSame(release, live)) return { status: "same" } as const;
 
       return { status: "behind", version: release?.version ?? null } as const;
     } catch (error) {
@@ -175,14 +179,30 @@ export const openChannel = (
       throw new Problem(409, `The storage holds a file with a wrong name: ${wrong}. Nothing changed. Delete it first.`);
     }
 
+    if (!paths.includes(`${revision}/${entry}`)) {
+      throw new Problem(
+        409,
+        `The storage has no ${entry} for this version, so devices could not open it. Nothing changed.`,
+      );
+    }
+
     const files = await readFiles(snapshot, paths);
 
     await withFolder(async (folder) => {
       for (const file of [...files, { path: CURRENT, bytes: release }]) writeFile(folder, file);
 
+      const signal = AbortSignal.timeout(CHECK_MINUTES * 60_000);
+
       try {
-        await checkChannel({ channelFolder: folder, channel: address });
+        await checkChannel({ channelFolder: folder, channel: address, signal });
       } catch (error) {
+        if (signal.aborted) {
+          throw new Problem(
+            409,
+            `The host did not send all files of this version within ${CHECK_MINUTES} minutes. Nothing changed. Try again in a minute.`,
+          );
+        }
+
         const [, ...details] = error instanceof Error ? error.message.split("\n") : [];
 
         throw new Problem(
@@ -227,8 +247,7 @@ export const openChannel = (
       return readIcon(snapshot, release?.revision);
     },
 
-    /** The check of the host can take long. `checkAccess` runs after it, and throws for a person who lost their role. */
-    makeLive: async (revision: string, actor: Actor, checkAccess: () => Promise<unknown>) => {
+    makeLive: async (revision: string, actor: Actor, checkAccess: CheckAccess) => {
       const snapshot = await storage.open();
       const bytes = await snapshot.read(`${revision}.json`);
       const release = parseRelease(bytes, id);
@@ -239,15 +258,14 @@ export const openChannel = (
 
       await checkHost(snapshot, revision, bytes);
       await runAlone(async () => {
-        await checkAccess();
-
-        if ((await readCurrent(await storage.open()))?.revision !== before?.revision) {
+        if (!isSame(await readCurrent(await storage.open()), before)) {
           throw new Problem(
             409,
             "The live version changed during the check, so this one is not live. Look at the channel, and try again.",
           );
         }
 
+        await checkAccess();
         await storage.write([{ path: CURRENT, bytes }], `Make ${release.version} live`);
         log({ action: "live", ...actor, ...release });
       });
@@ -255,17 +273,18 @@ export const openChannel = (
       return release;
     },
 
-    turnOff: (actor: Actor) =>
+    turnOff: (actor: Actor, checkAccess: CheckAccess) =>
       runAlone(async () => {
         const live = await readLive(await storage.open());
 
         if (!live) throw new Problem(409, "Updates are already off.");
 
+        await checkAccess();
         await storage.remove(CURRENT, "Turn updates off");
         log({ action: "off", ...actor, version: null, revision: null });
       }),
 
-    upload: async (version: string, files: readonly StoredFile[], actor: Actor) => {
+    upload: async (version: string, files: readonly StoredFile[], actor: Actor, checkAccess: CheckAccess) => {
       const wrong = files.find(({ path }) => !isServable(path));
 
       if (wrong) {
@@ -299,6 +318,7 @@ export const openChannel = (
 
           if (known) throw new Problem(409, `These files are already here as version ${known.version}.`);
 
+          await checkAccess();
           await storage.write(stored, `Upload ${version}`);
           log({ action: "uploaded", ...actor, version, revision });
         });

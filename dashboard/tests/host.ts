@@ -140,7 +140,7 @@ type Channel = Pick<ChannelConfig, "name" | "organization">;
 
 const CLOCK = { name: "clock", organization: "acme" };
 
-let dashboards = 10;
+let dashboards = 0;
 
 /** The dashboard, and a browser for its first owner. */
 export const createDashboard = (
@@ -160,7 +160,7 @@ export const createDashboard = (
     pages: `${host.folder}/pages`,
   });
   // Better Auth counts the attempts of an address for the whole process, and the tests share it.
-  const visitor = `192.0.2.${dashboards++}`;
+  const visitor = `10.0.${dashboards >> 8}.${dashboards++ & 255}`;
   const openBrowser = () => createBrowser(app, visitor);
   const owner = openBrowser();
   const getSetupCode = () => join.getSetupPath()?.split("=")[1] ?? "";

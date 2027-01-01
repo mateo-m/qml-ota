@@ -25,6 +25,7 @@ export const readInvitation = (database: Database, id: string) => {
     .select({
       organizationId: invitation.organizationId,
       organization: organization.name,
+      slug: organization.slug,
       email: invitation.email,
       role: invitation.role,
       userId: user.id,

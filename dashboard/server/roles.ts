@@ -5,7 +5,7 @@ import type { Database } from "./database.ts";
 import { isOpen } from "./invitations.ts";
 import { type Actor, logOrganization } from "./log.ts";
 import { Problem } from "./problem.ts";
-import { invitation, member, organizationRole } from "./schema.ts";
+import { invitation, member, organizationRole, user } from "./schema.ts";
 
 const MOST_ROLES = 50;
 
@@ -47,6 +47,41 @@ export const checkGiven = (database: Database, viewer: Viewer, name: string) => 
   if (!role) throw new Problem(404, "This role does not exist any more.");
 
   checkGivable(viewer, role);
+};
+
+/** An invitation ends when its sender could not send it any more. Otherwise a person could give away a right that they lost, or come back with a link of their own. */
+export const cancelLostInvitations = (database: Database, actor: Actor, organizationId?: string) => {
+  const open = database
+    .select({
+      id: invitation.id,
+      organizationId: invitation.organizationId,
+      email: invitation.email,
+      role: invitation.role,
+      isBlocked: user.banned,
+      serverRole: user.role,
+      senderRole: member.role,
+    })
+    .from(invitation)
+    .innerJoin(user, eq(user.id, invitation.inviterId))
+    .leftJoin(member, and(eq(member.userId, user.id), eq(member.organizationId, invitation.organizationId)))
+    .where(and(organizationId === undefined ? undefined : eq(invitation.organizationId, organizationId), isOpen()))
+    .all();
+
+  for (const { id, organizationId, email, role, isBlocked, serverRole, senderRole } of open) {
+    const sender = findRole(database, organizationId, serverRole === "admin" ? "owner" : senderRole);
+
+    if (!isBlocked && sender.abilities.includes("invite") && canGive(sender, findRole(database, organizationId, role)))
+      continue;
+
+    database.update(invitation).set({ status: "canceled" }).where(eq(invitation.id, id)).run();
+    logOrganization(database, {
+      organizationId,
+      action: "invitation-canceled",
+      subject: email,
+      detail: role,
+      ...actor,
+    });
+  }
 };
 
 const readValues = (database: Database, viewer: Viewer, { name, abilities }: Values, id?: string) => {
@@ -126,6 +161,7 @@ export const updateRole = (database: Database, viewer: Viewer, id: string, value
     detail: values.abilities.join(","),
     ...actor,
   });
+  cancelLostInvitations(database, actor, organizationId);
 };
 
 export const deleteRole = (database: Database, viewer: Viewer, id: string) => {

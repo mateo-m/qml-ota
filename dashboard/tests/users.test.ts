@@ -118,6 +118,29 @@ describe("a server admin", () => {
     expect((await send("DELETE", "ada", "")).status).toBe(204);
   });
 
+  test.each([
+    ["DELETE", "/admin"],
+    ["PUT", "/block"],
+  ] as const)("loses the invitations that they could not send without the role (%s %s)", async (method, action) => {
+    await dashboard.createPerson("admin", "ada");
+    await send("PUT", "ada", "/admin");
+
+    const ada = dashboard.openBrowser();
+    const invite = async (slug: string, role: string) =>
+      (await readJson<{ id: string }>(dashboard.invite(slug, `${slug}-${role}@example.com`, role, ada))).id;
+
+    await signIn(ada, "ada");
+    await dashboard.createPerson("owner", "gus", "globex");
+
+    const sent = [await invite("acme", "member"), await invite("acme", "owner"), await invite("globex", "member")];
+
+    expect((await send(method, "ada", action)).status).toBe(204);
+
+    const answers = await Promise.all(sent.map((id) => dashboard.send("GET", `/api/invitations/${id}`)));
+
+    expect(answers.map(({ status }) => status)).toEqual([action === "/admin" ? 200 : 404, 404, 404]);
+  });
+
   test("cannot act on their own account, so there is always one", async () => {
     for (const [method, action] of [
       ["DELETE", ""],
