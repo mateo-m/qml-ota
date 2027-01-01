@@ -19,8 +19,6 @@
     "example",
     "tools",
     "vendor",
-    "tsconfig.json",
-    "tsconfig.build.json",
     "package.json#devDependencies",
     "docs"
   ],
