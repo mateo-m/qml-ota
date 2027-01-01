@@ -15,6 +15,8 @@ FocusScope {
     property var settings: null
     property bool settingsReady: false
     property string failuresProperty: "otaFailures"
+    property string reports
+    property string reportsProperty: "otaReports"
 
     property var installedProperties: ({})
     property var updateProperties: ({})
@@ -147,6 +149,7 @@ FocusScope {
 
             if (internal.failures >= Release.MOST_FAILURES) {
                 internal.openInstalled();
+                report.send(internal.offered.version, "failed");
                 return;
             }
 
@@ -175,12 +178,16 @@ FocusScope {
 
         function openInstalled() {
             if (internal.phase === "installed" || internal.phase === "error" || (internal.phase === "ready" && !internal.isUpdate)) return;
+
+            var hadUpdate = internal.isUpdate;
+
             slot.setSource("");
             if (internal.isUpdate && internal.isExposed) internal.keepFailure();
             internal.isExposed = false;
             internal.isUpdate = false;
             internal.phase = "installed";
             internal.load(loader.entry);
+            if (hadUpdate) report.send(internal.offered.version, "failed");
         }
 
         function load(address) {
@@ -224,6 +231,7 @@ FocusScope {
             internal.phase = "ready";
             slot.forceActiveFocus();
             if (internal.isUpdate) internal.record = "";
+            report.send(internal.isUpdate ? internal.offered.version : loader.version, "opened");
         }
     }
 
@@ -234,6 +242,16 @@ FocusScope {
         applicationId: loader.applicationId
         timeout: loader.checkTimeout
         onAnswered: function (release) { internal.choose(release); }
+    }
+
+    ReportRequest {
+        id: report
+
+        address: loader.reports
+        applicationId: loader.applicationId
+        settings: loader.settings
+        settingsReady: loader.settingsReady
+        reportsProperty: loader.reportsProperty
     }
 
     Timer {

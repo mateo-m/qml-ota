@@ -1,3 +1,4 @@
 UpdateLoader 1.0 UpdateLoader.qml
 UpdateCheck 1.0 UpdateCheck.qml
 internal ReleaseRequest ReleaseRequest.qml
+internal ReportRequest ReportRequest.qml

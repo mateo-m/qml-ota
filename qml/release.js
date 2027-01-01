@@ -85,3 +85,14 @@ function countFailures(record, revision) {
 
     return parts && parts[1] === revision ? Number(parts[2]) : 0;
 }
+
+// The record of a day is a text such as "2026-01-31 1.0.1:opened 1.0.2:failed". It stays on the device.
+function hasReport(record, day, version, outcome) {
+    var parts = record.split(" ");
+
+    return parts[0] === day && parts.indexOf(version + ":" + outcome) > 0;
+}
+
+function addReport(record, day, version, outcome) {
+    return (record.split(" ")[0] === day ? record : day) + " " + version + ":" + outcome;
+}
