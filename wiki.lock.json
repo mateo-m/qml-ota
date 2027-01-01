@@ -1,5 +1,5 @@
 {
- "wiki": "ed194c13ab7ff40a451125b0753c28887c5e8050",
+ "wiki": "96554782e7e154f7d348d1cf60954adb8a0063a7",
  "files": {
   ".github/workflows/ci.yml": "c2dbf8ae6583",
   ".github/workflows/release.yml": "5aa1453cf748",
@@ -731,7 +731,7 @@
    }
   },
   "Dashboard#versions": {
-   "text": "aca56df82c6b",
+   "text": "e0f4f86abdad",
    "code": {
     "dashboard/server/channel.ts#ANSWER_MS": "7af2fd2cd91d",
     "dashboard/server/channel.ts#CHECK_MINUTES": "577ce41bbd4d",
@@ -747,7 +747,7 @@
     "dashboard/server/channel.ts#explainSilence": "d5ef45f23720",
     "dashboard/server/channel.ts#isSame": "618dc053a2ac",
     "dashboard/server/channel.ts#isServable": "3ecdddb49ae3",
-    "dashboard/server/channel.ts#openChannel": "c35fb717966e",
+    "dashboard/server/channel.ts#openChannel": "f16eed04d755",
     "dashboard/server/channel.ts#parseRelease": "c5d0799949a2",
     "dashboard/server/channel.ts#withFolder": "fe404e0bb568",
     "dashboard/server/channel.ts#writeFile": "8b99a8109f67",
@@ -1490,7 +1490,7 @@
    "text": "83e6545ce047",
    "code": {
     "dashboard/server/channel.ts#Channel": "5e9e6f6ea5cb",
-    "dashboard/server/channel.ts#openChannel": "c35fb717966e",
+    "dashboard/server/channel.ts#openChannel": "f16eed04d755",
     "dashboard/server/problem.ts#Problem": "aba3292512d4",
     "dashboard/server/problem.ts#Problem.constructor": "cda15e9321ad",
     "qml/ReleaseRequest.qml#channel": "c02eb160c46c",
@@ -2483,7 +2483,7 @@
   "The-publisher#checkchannel": {
    "text": "5d8b92f6768d",
    "code": {
-    "dashboard/server/channel.ts#openChannel": "c35fb717966e",
+    "dashboard/server/channel.ts#openChannel": "f16eed04d755",
     "dashboard/server/problem.ts#Problem": "aba3292512d4",
     "dashboard/server/problem.ts#Problem.constructor": "cda15e9321ad",
     "src/check.ts#Channel": "38637a4a8991",
