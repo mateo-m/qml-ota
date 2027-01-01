@@ -6,11 +6,17 @@ import { MB, UPLOAD_MB } from "../shared/limits.ts";
 import { findUserId, turnOffTwoSteps } from "./accounts.ts";
 import { createApp } from "./app.ts";
 import { openChannel } from "./channel.ts";
-import { readChannels, readUrl } from "./config.ts";
+import { readChannels, readProxies, readUrl } from "./config.ts";
 import { type Database, openDatabase } from "./database.ts";
 import { makeAdmin } from "./users.ts";
 
-const { CHANNELS, DATA = "data", PORT = "3000", DASHBOARD_URL = `http://localhost:${PORT}` } = process.env;
+const {
+  CHANNELS,
+  DATA = "data",
+  PORT = "3000",
+  DASHBOARD_URL = `http://localhost:${PORT}`,
+  TRUSTED_PROXIES,
+} = process.env;
 
 /** Signs the session cookies. */
 const readSecret = (path: string) => {
@@ -48,6 +54,7 @@ const runCommand = (name: string) => {
 const startServer = () => {
   const configs = readChannels(CHANNELS);
   const url = readUrl(DASHBOARD_URL);
+  const isProxy = readProxies(TRUSTED_PROXIES);
 
   mkdirSync(DATA, { recursive: true });
 
@@ -58,6 +65,7 @@ const startServer = () => {
     secret: readSecret(join(DATA, "secret")),
     channels: configs.map((config) => openChannel(config, database)),
     pages: join(import.meta.dir, "..", "dist"),
+    isProxy,
   });
   const setupPath = dashboard.join.getSetupPath();
 

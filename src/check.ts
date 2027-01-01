@@ -11,7 +11,7 @@ export type Channel = {
   readonly channelFolder: string;
   /** The `channel` address of the launcher. */
   readonly channel: string;
-  /** Ends the downloads early. The check then throws, because the files that are left count as different. */
+  /** Ends the downloads early. The check then throws. */
   readonly signal?: AbortSignal;
 };
 
@@ -62,5 +62,9 @@ export const checkChannel = async ({ channelFolder, channel, signal }: Channel):
   if (problems.length > 0)
     throw new Error(`The host does not serve the published files:\n${problems.sort().join("\n")}`);
 
-  return { revision, isCurrent: (await compare(`current.json?check=${Date.now()}`, current)) === null };
+  const problem = await compare(`current.json?check=${Date.now()}`, current);
+
+  signal?.throwIfAborted();
+
+  return { revision, isCurrent: problem === null };
 };

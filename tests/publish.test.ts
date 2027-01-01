@@ -250,6 +250,23 @@ describe("a check of the host", () => {
     ).rejects.toThrow("motion.js: The operation timed out");
   });
 
+  test("ends with its signal when only current.json gets no answer", async () => {
+    upload();
+    server.reload({
+      fetch: ({ url }) =>
+        url.includes("current.json")
+          ? new Promise<Response>(() => undefined)
+          : new Response(Bun.file(join(served, new URL(url).pathname.replace("/clock/1/", "")))),
+    });
+    await expect(
+      checkChannel({
+        channelFolder,
+        channel: `${server.url.origin}/clock/1/`,
+        signal: AbortSignal.timeout(500),
+      }),
+    ).rejects.toThrow("The operation timed out");
+  });
+
   test("does not take an address that the launcher refuses", async () => {
     await expect(checkChannel({ channelFolder, channel: server.url.origin })).rejects.toThrow("Invalid channel");
   });

@@ -3,7 +3,9 @@ import { mutationOptions, type QueryClient, queryOptions } from "@tanstack/svelt
 import { api, readAnswer } from "./api.ts";
 import { sumDevices } from "./format.ts";
 
-const POLL_MS = 10_000;
+const POLL_MS = 60_000;
+
+const WAIT_MS = 10_000;
 
 const channelKeys = {
   all: ["channels"] as const,
@@ -66,8 +68,13 @@ export const channelQuery = (name: string) =>
   queryOptions({
     queryKey: channelKeys.detail(name),
     queryFn: () => readChannel(name),
-    // A host such as GitHub Pages does not tell when it serves the new files, so the page has to ask.
-    refetchInterval: ({ state }) => (!state.data || state.data.served.status === "same" ? false : POLL_MS),
+    // Devices report to the server, a publisher can write to the storage, and a host such as GitHub Pages serves new files
+    // late. Nothing tells the page about it, so the page has to ask.
+    refetchInterval: ({ state }) => {
+      if (!state.data) return false;
+
+      return state.data.served.status === "same" ? POLL_MS : WAIT_MS;
+    },
   });
 
 /** The address of the icon when the browser can show it. */

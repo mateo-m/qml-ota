@@ -69,14 +69,6 @@ const SECURITY_HEADERS = {
 
 type Call = { readonly request: Request; readonly server: AddressReader | null };
 
-const readCaller = ({ request, server }: Call) => {
-  const headers = new Headers(request.headers);
-
-  headers.set(ADDRESS_HEADER, getAddress(request, server));
-
-  return { headers, visitor: readVisitor(headers) };
-};
-
 const setCookies = (cookies: readonly string[]) =>
   new Response(null, { status: 204, headers: cookies.map((cookie): [string, string] => ["set-cookie", cookie]) });
 
@@ -87,9 +79,11 @@ type Options = {
   readonly channels: readonly Channel[];
   /** The folder with the built pages. */
   readonly pages: string;
+  /** Whether a proxy at this address says who the visitor is. */
+  readonly isProxy: (address: string) => boolean;
 };
 
-export const createApp = ({ database, url, secret, channels, pages }: Options) => {
+export const createApp = ({ database, url, secret, channels, pages, isProxy }: Options) => {
   addOrganizations(database, [...new Set(channels.map(({ organization }) => organization))]);
   // A server that stops in the middle of a sign-up leaves an account that can do nothing.
   removeUsersWithoutOrganization(database);
@@ -98,6 +92,14 @@ export const createApp = ({ database, url, secret, channels, pages }: Options) =
   const join = createJoin(auth, database);
   const users = createUsers(auth, database, url);
   const handleAuth = createAuthLog(auth, database);
+
+  const readCaller = ({ request, server }: Call) => {
+    const headers = new Headers(request.headers);
+
+    headers.set(ADDRESS_HEADER, getAddress(request, server, isProxy));
+
+    return { headers, visitor: readVisitor(headers) };
+  };
 
   const findUser = async (request: Request) => {
     const found = await auth.api.getSession({ headers: request.headers });

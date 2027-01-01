@@ -158,6 +158,7 @@ export const createDashboard = (
     secret: "a secret that is only for the tests",
     channels: channels.map((channel) => openChannel({ ...channel, id: ID, address, storage }, database)),
     pages: `${host.folder}/pages`,
+    isProxy: () => false,
   });
   // Better Auth counts the attempts of an address for the whole process, and the tests share it.
   const visitor = `10.0.${dashboards >> 8}.${dashboards++ & 255}`;

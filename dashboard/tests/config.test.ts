@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { readChannels, readUrl } from "../server/config.ts";
+import { readChannels, readProxies, readUrl } from "../server/config.ts";
 
 const channel = {
   name: "clock",
@@ -60,5 +60,28 @@ test.each(["http://dashboard.example.org", "dashboard.example.org", "", "https:/
   "refuses the address %p",
   (text) => {
     expect(() => readUrl(text)).toThrow("DASHBOARD_URL must");
+  },
+);
+
+test("trusts no proxy without the variable", () => {
+  for (const isProxy of [readProxies(undefined), readProxies("")]) {
+    expect(isProxy("127.0.0.1")).toBe(false);
+    expect(isProxy("192.168.1.9")).toBe(false);
+  }
+});
+
+test("reads the addresses and the networks of the proxies", () => {
+  const isProxy = readProxies("172.17.0.1, 10.0.0.0/8,fd12::/16, ::1");
+
+  for (const address of ["172.17.0.1", "10.1.2.3", "fd12::5", "::1"]) expect(isProxy(address)).toBe(true);
+  for (const address of ["172.17.0.2", "11.0.0.1", "fd13::5", "::2", "", "unknown"]) {
+    expect(isProxy(address)).toBe(false);
+  }
+});
+
+test.each(["proxy", "10.0.0.0/33", "10.0.0.0/", "10.0.0.0/8/8", "10.0.0", "::1/129", "10.0.0.0/-1"])(
+  "refuses the proxy %p",
+  (text) => {
+    expect(() => readProxies(text)).toThrow(text);
   },
 );

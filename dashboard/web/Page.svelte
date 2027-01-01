@@ -91,44 +91,47 @@
       place.page ? 0 : channels.length === 1 ? 1 : channels.findIndex(({ name }) => name === place.channel) + 1,
     )}
     {const channel = $derived(channels[number - 1]?.name)}
-    <div class="app">
-      <Navigation {organizations} {organization} {channel} {user} />
-      {const link = $derived(place.page ? channels.length + AFTER_CHANNELS[place.page] : number)}
-      <div class="content">
-        <main id="main" tabindex="-1">
-          {#key `${organization.slug} ${link}`}
-            <div class="page" in:enter out:exit {@attach setSide({ organization: organization.slug, link })}>
-              {#if place.page === "account"}
-                <Account {user} organization={organization.slug} />
-              {:else if place.page === "security"}
-                <SecurityLog organization={organization.slug} email={user.email} />
-              {:else if place.page === "settings"}
-                <Settings {organization} isAdmin={user.isAdmin} />
-              {:else if place.page === "users"}
-                <Users organization={organization.slug} />
-              {:else if place.page === "organizations"}
-                <Organizations organization={organization.slug} />
-              {:else if place.page === "server-log"}
-                <ServerLog organization={organization.slug} />
-              {:else if place.page === "people"}
-                <People {organization} />
-              {:else if place.page === "roles"}
-                <Roles {organization} />
-              {:else if place.page === "log"}
-                <Log {organization} />
-              {:else if channel !== undefined}
-                <Channel name={channel} overview={channels.length > 1 ? getPlace(organization.slug) : null} />
-              {:else if channels.length > 0}
-                <Overview {organization} />
-              {:else}
-                <NoChannels {organization} isAdmin={user.isAdmin} />
-              {/if}
-            </div>
-          {/key}
-        </main>
-        {#if user.impersonator}<Impersonation name={user.name} />{/if}
+    <!-- Another person can sign in from another tab, and must not see what the one before had open. -->
+    {#key user.id}
+      <div class="app">
+        <Navigation {organizations} {organization} {channel} {user} />
+        {const link = $derived(place.page ? channels.length + AFTER_CHANNELS[place.page] : number)}
+        <div class="content">
+          <main id="main" tabindex="-1">
+            {#key `${organization.slug} ${link}`}
+              <div class="page" in:enter out:exit {@attach setSide({ organization: organization.slug, link })}>
+                {#if place.page === "account"}
+                  <Account {user} organization={organization.slug} />
+                {:else if place.page === "security"}
+                  <SecurityLog organization={organization.slug} email={user.email} />
+                {:else if place.page === "settings"}
+                  <Settings {organization} isAdmin={user.isAdmin} />
+                {:else if place.page === "users"}
+                  <Users organization={organization.slug} />
+                {:else if place.page === "organizations"}
+                  <Organizations organization={organization.slug} />
+                {:else if place.page === "server-log"}
+                  <ServerLog organization={organization.slug} />
+                {:else if place.page === "people"}
+                  <People {organization} />
+                {:else if place.page === "roles"}
+                  <Roles {organization} />
+                {:else if place.page === "log"}
+                  <Log {organization} />
+                {:else if channel !== undefined}
+                  <Channel name={channel} overview={channels.length > 1 ? getPlace(organization.slug) : null} />
+                {:else if channels.length > 0}
+                  <Overview {organization} />
+                {:else}
+                  <NoChannels {organization} isAdmin={user.isAdmin} />
+                {/if}
+              </div>
+            {/key}
+          </main>
+          {#if user.impersonator}<Impersonation name={user.name} />{/if}
+        </div>
       </div>
-    </div>
+    {/key}
   {/if}
 {/if}
 

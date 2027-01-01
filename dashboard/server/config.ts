@@ -1,3 +1,5 @@
+import { BlockList, isIP } from "node:net";
+
 import { t } from "elysia";
 import type { Static } from "typebox";
 import { Value } from "typebox/value";
@@ -73,6 +75,31 @@ export const readChannels = (text: string | undefined): readonly ChannelConfig[]
   if (new Set(names).size !== names.length) throw new Error("Two channels in CHANNELS have the same name");
 
   return value;
+};
+
+/** Reads the `TRUSTED_PROXIES` variable: addresses such as `172.17.0.1`, and networks such as `10.0.0.0/8`. */
+export const readProxies = (text = "") => {
+  const proxies = new BlockList();
+  const entries = text.split(",").map((entry) => entry.trim());
+
+  for (const entry of entries.filter((entry) => entry !== "")) {
+    const [address = "", prefix, ...rest] = entry.split("/");
+    const version = isIP(address);
+    const bits = version === 6 ? 128 : 32;
+    const isPrefix = prefix === undefined || (/^\d{1,3}$/.test(prefix) && Number(prefix) <= bits);
+
+    if (version === 0 || !isPrefix || rest.length > 0) {
+      throw new Error(`TRUSTED_PROXIES must have addresses or networks such as 10.0.0.0/8: ${entry}`);
+    }
+
+    proxies.addSubnet(address, Number(prefix ?? bits), version === 6 ? "ipv6" : "ipv4");
+  }
+
+  return (address: string) => {
+    const version = isIP(address);
+
+    return version !== 0 && proxies.check(address, version === 6 ? "ipv6" : "ipv4");
+  };
 };
 
 /** Reads the address of the dashboard itself. A session over plain HTTP could be stolen on the way. */
