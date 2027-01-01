@@ -17,9 +17,12 @@ export type Snapshot = {
 
 export type Storage = {
   readonly open: () => Promise<Snapshot>;
-  /** Nobody can see the last file before all the others are complete. */
-  readonly write: (files: readonly StoredFile[], message: string) => Promise<void>;
-  readonly remove: (path: string, message: string) => Promise<void>;
+  /**
+   * Nobody can see the last file before all the others are complete. The snapshot is the one that led to the change.
+   * GitHub refuses the change when the last file is different by now, and the other two have no way to do that.
+   */
+  readonly write: (files: readonly StoredFile[], message: string, seen: Snapshot) => Promise<void>;
+  readonly remove: (path: string, message: string, seen: Snapshot) => Promise<void>;
 };
 
 const createFolderStorage = (folder: string): Storage => ({

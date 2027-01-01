@@ -2,8 +2,9 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 
 import { eq } from "drizzle-orm";
 
+import { createAuth } from "../server/auth.ts";
 import { organization, session, twoFactor, user } from "../server/schema.ts";
-import { makeAdmin } from "../server/users.ts";
+import { type Admin, createUsers, makeAdmin } from "../server/users.ts";
 import { ACCOUNT, type Browser, createDashboard, createHost, createPicture, type Host, readJson } from "./host.ts";
 
 type Session = {
@@ -49,6 +50,18 @@ const findUser = async (name: string) => {
 
 const send = async (method: string, name: string, action: string, browser: Browser = dashboard.owner) =>
   browser.send(method, `/api/users/${(await findUser(name)).id}${action}`);
+
+const openUsers = () => {
+  const options = { database: dashboard.database, url: "https://dashboard.example.org", secret: "s".repeat(32) };
+
+  return createUsers(createAuth(options), dashboard.database, options.url);
+};
+
+const openAdmin = async (name: string): Promise<Admin> => ({
+  userId: (await findUser(name)).id,
+  actor: { person: name, email: `${name}@example.com`, address: null, browser: null },
+  headers: new Headers(),
+});
 
 const signIn = (browser: Browser, name: string, password = ACCOUNT.password) =>
   browser.send("POST", "/api/auth/sign-in/email", { email: `${name}@example.com`, password });
@@ -154,6 +167,22 @@ describe("a server admin", () => {
 
     expect((await readSession()).user?.isAdmin).toBe(true);
   });
+
+  test.each(["removeAdmin", "block", "remove"] as const)(
+    "stays when two of them use %s on each other",
+    async (action) => {
+      await dashboard.createPerson("member", "ada");
+      await send("PUT", "ada", "/admin");
+
+      // Both requests passed the check of the server before one of them changes something.
+      const [one, other] = [await openAdmin(ACCOUNT.name), await openAdmin("ada")];
+      const users = openUsers();
+
+      users[action](one, other.userId);
+      expect(() => users[action](other, one.userId)).toThrow("Only a server admin can do this.");
+      expect((await readSession()).user?.isAdmin).toBe(true);
+    },
+  );
 
   test("cannot get into the account of another one", async () => {
     await dashboard.createPerson("member", "ada");
@@ -280,6 +309,20 @@ test("a password link from before does not open the account of a new server admi
 
   expect((await ada.send("POST", "/api/auth/reset-password", body)).status).toBe(400);
   expect((await signIn(ada, "ada")).status).toBe(200);
+});
+
+test("a password link does not open the account of a person who becomes a server admin meanwhile", async () => {
+  const ada = await dashboard.createPerson("member", "ada");
+  const admin = await openAdmin(ACCOUNT.name);
+  const { id } = await findUser("ada");
+  const users = openUsers();
+  const created = users.createPasswordLink(admin, id);
+
+  users.makeAdmin(admin, id);
+
+  const body = { token: created.link.split("=")[1], newPassword: "another long password" };
+
+  expect((await ada.send("POST", "/api/auth/reset-password", body)).status).toBe(400);
 });
 
 test("a deleted account is gone at once, and the log keeps its address", async () => {

@@ -470,9 +470,9 @@ describe("upload", () => {
       openDatabase(":memory:"),
       {
         ...storage,
-        write: async (files, message) => {
+        write: async (...change) => {
           await Bun.sleep(20);
-          await storage.write(files, message);
+          await storage.write(...change);
         },
       },
     );

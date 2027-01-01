@@ -270,7 +270,9 @@ export const openChannel = (
 
       await checkHost(snapshot, revision, bytes);
       await runAlone(async () => {
-        if (!isSame(await readCurrent(await storage.open()), before)) {
+        const latest = await storage.open();
+
+        if (!isSame(await readCurrent(latest), before)) {
           throw new Problem(
             409,
             "The live version changed during the check, so this one is not live. Look at the channel, and try again.",
@@ -278,7 +280,7 @@ export const openChannel = (
         }
 
         await checkAccess();
-        await storage.write([{ path: CURRENT, bytes }], `Make ${release.version} live`);
+        await storage.write([{ path: CURRENT, bytes }], `Make ${release.version} live`, latest);
         log({ action: "live", ...actor, ...release });
       });
 
@@ -287,12 +289,13 @@ export const openChannel = (
 
     turnOff: (actor: Actor, checkAccess: CheckAccess) =>
       runAlone(async () => {
-        const live = await readLive(await storage.open());
+        const snapshot = await storage.open();
+        const live = await readLive(snapshot);
 
         if (!live) throw new Problem(409, "Updates are already off.");
 
         await checkAccess();
-        await storage.remove(CURRENT, "Turn updates off");
+        await storage.remove(CURRENT, "Turn updates off", snapshot);
         log({ action: "off", ...actor, version: null, revision: null });
       }),
 
@@ -338,7 +341,7 @@ export const openChannel = (
           }
 
           await checkAccess();
-          await storage.write(stored, `Upload ${version}`);
+          await storage.write(stored, `Upload ${version}`, snapshot);
           log({ action: "uploaded", ...actor, version, revision });
         });
 

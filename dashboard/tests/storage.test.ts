@@ -26,6 +26,9 @@ const text = (value: string) => new TextEncoder().encode(value);
 const readBuffer = async (storage: Storage, path: string) =>
   Buffer.from((await (await storage.open()).read(path)) ?? "missing");
 
+const write = async (storage: Storage, path: string, value: string, message = `Write ${value}`) =>
+  storage.write([{ path, bytes: text(value) }], message, await storage.open());
+
 const IMAGE = new Uint8Array([0x89, 0x50, 0xff, 0x00, 0x0d, 0x0a]);
 
 const stores: Record<string, () => Storage> = {
@@ -57,6 +60,7 @@ describe.each(Object.entries(stores))("the %s storage", (_, create) => {
         { path: "abc.json", bytes: text("\uFEFF{}") },
       ],
       "Upload 1.0.1",
+      await storage.open(),
     );
 
     expect([...(await storage.open()).paths].sort()).toEqual(["abc.json", "abc/Root.qml", "abc/parts/hand.png"]);
@@ -66,11 +70,11 @@ describe.each(Object.entries(stores))("the %s storage", (_, create) => {
   });
 
   test("replaces and removes one file", async () => {
-    await storage.write([{ path: "current.json", bytes: text("first") }], "Make 1.0.1 live");
-    await storage.write([{ path: "current.json", bytes: text("second") }], "Make 1.0.2 live");
+    await write(storage, "current.json", "first");
+    await write(storage, "current.json", "second");
     expect((await readBuffer(storage, "current.json")).toString()).toBe("second");
 
-    await storage.remove("current.json", "Turn updates off");
+    await storage.remove("current.json", "Turn updates off", await storage.open());
     expect([...(await storage.open()).paths].sort()).toEqual(["abc.json", "abc/Root.qml", "abc/parts/hand.png"]);
   });
 });
@@ -78,17 +82,15 @@ describe.each(Object.entries(stores))("the %s storage", (_, create) => {
 describe("the github storage", () => {
   const storage = createStorage({ type: "github", repository: "octocat/updates", path: "updates/clock" });
 
-  const write = (value: string) => storage.write([{ path: "current.json", bytes: text(value) }], `Write ${value}`);
-
   test("keeps the other files of the branch, and says what changed", async () => {
-    await write("one");
+    await write(storage, "current.json", "one");
     expect(github.listPaths()).toContain("README.md");
     expect(github.getMessage()).toBe("Write one");
   });
 
   test("changes nothing for the same file", async () => {
-    await write("same");
-    await storage.write([{ path: "current.json", bytes: text("same") }], "again");
+    await write(storage, "current.json", "same");
+    await write(storage, "current.json", "same", "again");
     expect(github.getMessage()).toBe("Write same");
   });
 
@@ -105,9 +107,28 @@ describe("the github storage", () => {
       github.changeFromOutside();
     });
 
-    expect(await write("two").catch(String)).toContain("Someone else changed the branch");
-    await write("three");
+    expect(await write(storage, "current.json", "two").catch(String)).toContain("Someone else changed the branch");
+    await write(storage, "current.json", "three");
     expect(github.listPaths()).toContain("other.txt");
+  });
+
+  test("does not overwrite a file that changed after someone looked at it", async () => {
+    const seen = await storage.open();
+    const files = [{ path: "current.json", bytes: text("old") }];
+
+    github.changeFromOutside("updates/clock/current.json");
+    expect(await storage.write(files, "Write old", seen).catch(String)).toContain("Someone else changed the branch");
+    expect(await storage.remove("current.json", "Remove", seen).catch(String)).toContain("Someone else changed");
+    expect(String(await readBuffer(storage, "current.json"))).toBe("from outside");
+  });
+
+  test("accepts a change after someone changed another file", async () => {
+    const seen = await storage.open();
+
+    github.changeFromOutside("another.txt");
+    await storage.write([{ path: "current.json", bytes: text("new") }], "Write new", seen);
+    expect(String(await readBuffer(storage, "current.json"))).toBe("new");
+    expect(github.listPaths()).toContain("another.txt");
   });
 
   test("finds a branch with any name", async () => {
@@ -118,7 +139,7 @@ describe("the github storage", () => {
       path: "updates/clock",
     });
 
-    await other.write([{ path: "current.json", bytes: text("four") }], "Write four");
+    await write(other, "current.json", "four");
     expect(String(await readBuffer(other, "current.json"))).toBe("four");
   });
 

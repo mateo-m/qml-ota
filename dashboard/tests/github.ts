@@ -137,8 +137,8 @@ export const createGitHub = (token: string) => {
     requests,
     listPaths: () => [...readTree(head).keys()].sort(),
     getMessage: () => commits.get(head)?.message,
-    changeFromOutside: () => {
-      const tree = addEntries(readTree(head), [{ path: "other.txt", content: "other" }]);
+    changeFromOutside: (path = "other.txt") => {
+      const tree = addEntries(readTree(head), [{ path, content: "from outside" }]);
 
       head = addCommit(tree, [head], "from outside");
     },

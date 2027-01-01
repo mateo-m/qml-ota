@@ -14,6 +14,8 @@ type NewEntry = { readonly path: string; readonly mode: "100644"; readonly type:
   { readonly sha: string | null } | { readonly content: string }
 );
 
+const CONFLICT = "Someone else changed the branch at the same moment. Try again.";
+
 /** `current.json` and its copies have at most this size. */
 const RELEASE_BYTES = 1024;
 
@@ -52,7 +54,7 @@ export const createGitHubStorage = ({ repository, branch = "gh-pages", path: fol
       const { message = response.statusText } = (await response.json().catch(() => ({}))) as { message?: string };
 
       if (init.method === "PATCH" && response.status === 422) {
-        throw new Problem(409, "Someone else changed the branch at the same moment. Try again.");
+        throw new Problem(409, CONFLICT);
       }
 
       throw new Problem(502, `GitHub refused the request for ${repository}: ${message} (${response.status})`);
@@ -91,8 +93,46 @@ export const createGitHubStorage = ({ repository, branch = "gh-pages", path: fol
     return { ...entry, sha: (await post<{ sha: string }>("/git/blobs", blob)).sha };
   };
 
-  const commit = async (entries: readonly NewEntry[], message: string) => {
+  const openAt = async (head: string) => {
+    if (last?.commit === head) return last.snapshot;
+
+    const { tree, truncated } = await get<Tree>(`/git/trees/${head}?recursive=1`);
+
+    if (truncated) throw new Problem(502, `${repository} has too many files for GitHub to list`);
+
+    const blobs = new Map(
+      tree
+        .filter(({ type, path }) => type === "blob" && path.startsWith(prefix))
+        .map(({ path, sha }) => [path.slice(prefix.length), sha]),
+    );
+    const snapshot: Snapshot = {
+      paths: [...blobs.keys()],
+      read: async (path) => {
+        const sha = blobs.get(path);
+
+        return sha ? readBlob(sha) : null;
+      },
+    };
+
+    last = { commit: head, snapshot };
+
+    return snapshot;
+  };
+
+  /** The last path is the one that decides what a launcher gets. */
+  const commit = async (entries: readonly NewEntry[], message: string, lastPath: string, seen: Snapshot) => {
     const parent = await readHead();
+    const now = await openAt(parent);
+
+    // GitHub refuses only a change that comes after this head, and not one between the snapshot and this head.
+    if (now !== seen) {
+      const [before, after] = await Promise.all([seen.read(lastPath), now.read(lastPath)]);
+
+      if (before === null || after === null ? before !== after : !Buffer.from(before).equals(after)) {
+        throw new Problem(409, CONFLICT);
+      }
+    }
+
     const { tree: base } = await get<{ tree: { sha: string } }>(`/git/commits/${parent}`);
     const tree = await post<{ sha: string }>("/git/trees", { base_tree: base.sha, tree: entries });
 
@@ -105,40 +145,19 @@ export const createGitHubStorage = ({ repository, branch = "gh-pages", path: fol
   };
 
   return {
-    open: async () => {
-      const head = await readHead();
+    open: async () => openAt(await readHead()),
+    write: async (files, message, seen) => {
+      const lastPath = files.at(-1)?.path;
 
-      if (last?.commit === head) return last.snapshot;
+      if (lastPath === undefined) return;
 
-      const { tree, truncated } = await get<Tree>(`/git/trees/${head}?recursive=1`);
-
-      if (truncated) throw new Problem(502, `${repository} has too many files for GitHub to list`);
-
-      const blobs = new Map(
-        tree
-          .filter(({ type, path }) => type === "blob" && path.startsWith(prefix))
-          .map(({ path, sha }) => [path.slice(prefix.length), sha]),
-      );
-      const snapshot: Snapshot = {
-        paths: [...blobs.keys()],
-        read: async (path) => {
-          const sha = blobs.get(path);
-
-          return sha ? readBlob(sha) : null;
-        },
-      };
-
-      last = { commit: head, snapshot };
-
-      return snapshot;
-    },
-    write: async (files, message) => {
       const entries: NewEntry[] = [];
 
       for (const file of files) entries.push(await createEntry(file));
 
-      await commit(entries, message);
+      await commit(entries, message, lastPath, seen);
     },
-    remove: (path, message) => commit([{ path: prefix + path, mode: "100644", type: "blob", sha: null }], message),
+    remove: (path, message, seen) =>
+      commit([{ path: prefix + path, mode: "100644", type: "blob", sha: null }], message, path, seen),
   };
 };

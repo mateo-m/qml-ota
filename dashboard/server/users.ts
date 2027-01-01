@@ -34,8 +34,8 @@ export const makeAdmin = (database: Database, userId: string, actor?: Actor) => 
   logServer(database, { userId, action: "admin-added", subject: email ?? null, ...actor });
 };
 
-/** The server admin behind a session in the account of another person, while they still are one. */
-export const findImpersonator = (database: Database, id: string) => {
+/** Gives nothing for a person who is not a server admin any more, or who is blocked. */
+export const findAdmin = (database: Database, id: string) => {
   const found = database
     .select({ name: user.name, email: user.email, role: user.role, isBlocked: user.banned })
     .from(user)
@@ -90,6 +90,9 @@ export const listUsers = (database: Database, viewerId: string) => {
 export const createUsers = (auth: Auth, database: Database, url: string) => {
   /** A server admin can always see what another one did, so nobody gets into the account of one. */
   const readOther = (admin: Admin, id: string, isOpened = false) => {
+    // Two admins who remove each other at the same moment would leave the server without one.
+    if (!findAdmin(database, admin.userId)) throw new Problem(403, "Only a server admin can do this.");
+
     const found = database
       .select({ name: user.name, email: user.email, role: user.role })
       .from(user)
@@ -168,16 +171,20 @@ export const createUsers = (auth: Auth, database: Database, url: string) => {
     },
 
     /** The same link that the server writes in its log for a lost password. */
-    createPasswordLink: async (admin: Admin, id: string) => {
+    createPasswordLink: (admin: Admin, id: string) => {
       const other = readOther(admin, id, true);
       const token = crypto.randomUUID();
-      const { internalAdapter } = await auth.$context;
 
-      await internalAdapter.createVerificationValue({
-        identifier: `reset-password:${token}`,
-        value: id,
-        expiresAt: new Date(Date.now() + LINK_MS),
-      });
+      // Better Auth would write this later, and the person could be a server admin by then.
+      database
+        .insert(verification)
+        .values({
+          id: crypto.randomUUID(),
+          identifier: `reset-password:${token}`,
+          value: id,
+          expiresAt: new Date(Date.now() + LINK_MS),
+        })
+        .run();
       log(admin, id, "password-link-created", other);
 
       return { link: `${url}/?reset=${token}` };

@@ -27,7 +27,7 @@ import {
 import { findPicture, readPicture, removePicture, savePicture } from "./pictures.ts";
 import { Problem } from "./problem.ts";
 import { createRole, deleteRole, updateRole } from "./roles.ts";
-import { type Admin, createUsers, findImpersonator, hasAdmins, listUsers } from "./users.ts";
+import { type Admin, createUsers, findAdmin, hasAdmins, listUsers } from "./users.ts";
 import { session } from "./schema.ts";
 import { ADDRESS_HEADER, type AddressReader, getAddress, readVisitor } from "./visitor.ts";
 
@@ -108,7 +108,7 @@ export const createApp = ({ database, url, secret, channels, pages, isProxy }: O
 
     const { user } = found;
     const { id, impersonatedBy } = found.session;
-    const impersonator = impersonatedBy ? findImpersonator(database, impersonatedBy) : null;
+    const impersonator = impersonatedBy ? findAdmin(database, impersonatedBy) : null;
 
     // The session of the admin ends at once when they are blocked, and this one has to end with it.
     if (impersonatedBy && !impersonator) {
