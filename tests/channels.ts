@@ -1,7 +1,8 @@
-import { cpSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-import { publishUpdate } from "../src/publish.js";
+import { type Update, nameSignedFile, publishUpdate } from "../src/publish.js";
+import { createKeyPair } from "../src/sign.js";
 
 export const REVISION = "0123456789abcdef";
 
@@ -15,13 +16,32 @@ const GONE = Symbol("the server has no such file");
 
 type Answer = string | typeof SILENT | typeof LATE | typeof GONE;
 
+const keys = createKeyPair();
+
+const otherKeys = createKeyPair();
+
+const SIGNED = nameSignedFile(REVISION);
+
+type SignedFile = { name: string; text: string };
+
+type Signed = { signatures: Record<string, string>; files: SignedFile[] };
+
 type Channel = {
   readonly version?: string;
   readonly revision?: string | undefined;
   /** Changes in the published files. */
   readonly files?: Readonly<Record<string, string>>;
   /** Answers of the server in place of the published files. */
-  readonly answers?: Readonly<Record<string, Answer>>;
+  readonly answers?: Readonly<Record<string, Answer | readonly Answer[]>>;
+  /** The folder with the app. */
+  readonly app?: string;
+  /** The private keys that sign the update. */
+  readonly privateKeys?: readonly string[];
+  /** The server of a signed update also has the files for launchers without a key. Other signed channels do not, so that no test passes with them. */
+  readonly hasFiles?: boolean;
+  /** What a hostile host does to the signed copy. */
+  readonly damage?: (signed: Signed) => unknown;
+  readonly update?: Partial<Update>;
 };
 
 const root = (body: string) => `import QtQuick 2.15
@@ -43,7 +63,62 @@ const answer = (current: Answer): Channel => ({ answers: { "current.json": curre
 const answerWith = (changes: Readonly<Record<string, unknown>>) =>
   answer(JSON.stringify({ ...release, ...changes }));
 
+const signed = (changes: Partial<Channel> = {}): Channel => ({ privateKeys: [keys.privateKey], ...changes });
+
+const damaged = (damage: (signed: Signed) => unknown) => signed({ damage });
+
+const findFile = ({ files }: Signed, name: string) => files.find((file) => file.name === name) as SignedFile;
+
+const EVIL = root("Component.onCompleted: { origin = 'evil'; loaded = true }");
+
+const signedChannels: Readonly<Record<string, Channel>> = {
+  signed: signed(),
+  "signed-for-all": signed({ hasFiles: true }),
+  "signed-app": signed({ app: "signed-app" }),
+  "unsigned-app": { app: "signed-app" },
+  "signed-by-another-key": signed({ privateKeys: [otherKeys.privateKey] }),
+  "signed-by-both-keys": signed({ privateKeys: [otherKeys.privateKey, keys.privateKey] }),
+  "signed-late": signed({ answers: { [SIGNED]: LATE } }),
+  "signed-silent": signed({ answers: { [SIGNED]: SILENT } }),
+  "signed-gone": signed({ answers: { [SIGNED]: GONE } }),
+  "signed-page": signed({ answers: { [SIGNED]: "<!doctype html>" } }),
+  "signed-null": signed({ answers: { [SIGNED]: "null" } }),
+  "signed-good-then-bad": signed({ answers: { [SIGNED]: [LATE, "{}"] } }),
+  "signed-bad-then-good": signed({ answers: { [SIGNED]: ["{}", LATE] } }),
+  "signed-evil-folder": signed({ answers: { [`${REVISION}/Root.qml`]: EVIL } }),
+  "no-signatures": damaged((update) => (update.signatures = {})),
+  "wrong-signature": damaged(({ signatures }) => (signatures[keys.publicKey] = "0".repeat(128))),
+  "short-signature": damaged(({ signatures }) => (signatures[keys.publicKey] = signatures[keys.publicKey]?.slice(2) ?? "")),
+  "signature-of-another-key": damaged(({ signatures }) => {
+    signatures[otherKeys.publicKey] = signatures[keys.publicKey] ?? "";
+    delete signatures[keys.publicKey];
+  }),
+  "changed-file": damaged((update) => (findFile(update, "parts/Hand.qml").text += " ")),
+  "changed-entry": damaged((update) => (findFile(update, "Root.qml").text = `,${EVIL}`)),
+  "missing-file": damaged((update) => (update.files = update.files.filter(({ name }) => !name.startsWith("qmldir:")))),
+  "extra-file": damaged((update) => update.files.unshift({ name: "Extra.qml", text: ",Item{}" })),
+  "extra-entry": damaged((update) => update.files.push({ name: "Root.qml", text: `,${EVIL}` })),
+  "other-order": damaged((update) => update.files.reverse()),
+  "other-name": damaged((update) => (findFile(update, "parts/Hand.qml").name = "parts/Foot.qml")),
+  "joined-names": damaged((update) => {
+    const [first, second] = update.files as [SignedFile, SignedFile];
+
+    first.name += `\n${new Bun.CryptoHasher("sha256").update(second.text).digest("hex")} ${second.name}`;
+    update.files.splice(1, 1);
+  }),
+  "text-in-list": damaged((update) => update.files.forEach((file) => Object.assign(file, { text: [file.text] }))),
+  "other-app": signed({ update: { id: "org.example.other" }, answers: { "current.json": JSON.stringify(release) } }),
+  "other-version": signed({ answers: { "current.json": JSON.stringify({ ...release, version: "1.0.2" }) } }),
+  "other-entry": signed({ files: { "Other.qml": EVIL }, update: { entry: "Other.qml" } }),
+  "signed-broken": signed({ files: { "Root.qml": "Item {" } }),
+  "signed-fails": signed({
+    files: { "Root.qml": root("Timer { interval: 20; running: true; onTriggered: root.failed() }") },
+  }),
+  "signed-older": signed({ version: "0.9.9" }),
+};
+
 const channels: Readonly<Record<string, Channel>> = {
+  ...signedChannels,
   newer: {},
   "content-hash": { revision: undefined },
   removed: {},
@@ -105,15 +180,28 @@ const createSource = (from: string, folder: string, files: Readonly<Record<strin
 const publishChannel = (folder: string, name: string, channel: Channel) => {
   const source = join(folder, "source", name);
 
-  createSource("app", source, channel.files ?? {});
-  publishUpdate({
+  createSource(channel.app ?? "app", source, channel.files ?? {});
+
+  const published = publishUpdate({
     id: release.id,
     version: channel.version ?? release.version,
     revision: "revision" in channel ? channel.revision : REVISION,
     entry: "Root.qml",
     source,
     channelFolder: join(folder, "site", name),
+    privateKeys: channel.privateKeys,
+    ...channel.update,
   });
+
+  if (!channel.privateKeys) return;
+  if (!channel.hasFiles) rmSync(published.folder, { recursive: true });
+  if (!channel.damage) return;
+
+  const path = join(folder, "site", name, SIGNED);
+  const signed = JSON.parse(readFileSync(path, "utf8")) as Signed;
+
+  channel.damage(signed);
+  writeFileSync(path, JSON.stringify(signed));
 };
 
 /** The launchers of the first two apps, in front of channels that this publisher writes. */
@@ -134,7 +222,7 @@ const publishForOldLaunchers = (folder: string, address: string) => {
     const source = join(folder, "source", `old-property-${name}`);
 
     createSource("app", source, files);
-    publishUpdate({ ...property, source, channelFolder: join(site, `old-property-${name}`) });
+    publishUpdate({ ...property, privateKeys: [keys.privateKey], source, channelFolder: join(site, `old-property-${name}`) });
   }
 
   for (const [name, files] of Object.entries({ works: {}, broken: { "App.qml": "Item {" } })) {
@@ -144,7 +232,7 @@ const publishForOldLaunchers = (folder: string, address: string) => {
     const channel = `${address}/old-signals-${name}/`;
 
     createSource("old-launchers/signals", source, files);
-    publishUpdate({ ...signals, source, channelFolder });
+    publishUpdate({ ...signals, privateKeys: [keys.privateKey], source, channelFolder });
     // An app with such a launcher writes this file next to current.json.
     writeFileSync(join(channelFolder, "newest.txt"), REVISION);
 
@@ -157,7 +245,7 @@ const publishForOldLaunchers = (folder: string, address: string) => {
 /** Makes the installed apps, the channels, and a server for them. */
 export const createChannels = (folder: string) => {
   const site = join(folder, "site");
-  const answers = new Map<string, Answer>();
+  const answers = new Map<string, Answer | Answer[]>();
   const removed = new Set<string>();
 
   rmSync(folder, { recursive: true, force: true });
@@ -165,7 +253,7 @@ export const createChannels = (folder: string) => {
   for (const [name, channel] of Object.entries(channels)) {
     publishChannel(folder, name, channel);
     for (const [path, value] of Object.entries(channel.answers ?? {})) {
-      answers.set(`/${name}/${path}`, value);
+      answers.set(`/${name}/${path}`, Array.isArray(value) ? [...value] : (value as Answer));
     }
   }
 
@@ -175,7 +263,8 @@ export const createChannels = (folder: string) => {
     fetch: async ({ url }) => {
       const { pathname } = new URL(url);
       const [, channel = "", action] = pathname.split("/");
-      const answer = answers.get(pathname);
+      const known = answers.get(pathname);
+      const answer = Array.isArray(known) ? (known.shift() ?? GONE) : known;
 
       if (action === "remove") {
         removed.add(channel);
@@ -205,7 +294,7 @@ export const createChannels = (folder: string) => {
   cpSync(join(testsFolder, "qml"), join(folder, "tests"), { recursive: true });
   writeFileSync(
     join(folder, "tests", "server.js"),
-    `.pragma library\nvar address = "${server.url.origin}";\nvar revision = "${REVISION}";\n`,
+    `.pragma library\nvar address = "${server.url.origin}";\nvar revision = "${REVISION}";\nvar key = "${keys.publicKey}";\nvar otherKey = "${otherKeys.publicKey}";\n`,
   );
 
   return server;

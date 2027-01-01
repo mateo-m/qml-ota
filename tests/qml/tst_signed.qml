@@ -1,0 +1,204 @@
+import QtQuick 2.15
+import QtTest 1.15
+import "server.js" as Server
+
+TestCase {
+    id: tests
+
+    property var app: null
+    property var phases: []
+
+    readonly property string first: Server.revision + " 1"
+
+    name: "SignedUpdate"
+
+    function open(channel, options) {
+        var given = options || {};
+        var part = Qt.createComponent((given.app || "../installed/app") + "/plain.qml");
+
+        tryVerify(function () { return part.status !== Component.Loading; });
+        compare(part.errorString(), "");
+        tests.app = part.createObject(null);
+        tests.app.saved.otaFailures = given.failures || "";
+        tests.phases = [];
+        tests.app.loader.phaseChanged.connect(function () { tests.phases.push(tests.app.loader.phase); });
+        tests.app.loader.updateProperties = { origin: "update" };
+        tests.app.loader.installedProperties = { origin: "installed" };
+        tests.app.loader.channel = Server.address + "/" + channel + "/";
+        tests.app.loader.publicKeys = "keys" in given ? given.keys : [Server.key];
+        for (var name in given.loader) tests.app.loader[name] = given.loader[name];
+        tests.app.loader.start();
+
+        return tests.app.loader;
+    }
+
+    function expectUpdate(loader) {
+        tryCompare(loader, "ready", true);
+        compare(loader.isUpdate, true);
+        compare(loader.item.version, "1.0.1");
+        compare(loader.item.origin, "update");
+        compare(loader.item.saved, tests.app.saved);
+        compare(tests.app.saved.otaFailures, "");
+        compare(tests.phases, ["checking", "downloading", "starting", "ready"]);
+    }
+
+    function expectInstalled(loader, failures) {
+        tryCompare(loader, "ready", true);
+        compare(loader.isUpdate, false);
+        compare(loader.item.version, "1.0.0");
+        compare(loader.item.origin, "installed");
+        compare(tests.app.saved.otaFailures, failures);
+    }
+
+    function cleanup() {
+        if (tests.app) tests.app.destroy();
+        tests.app = null;
+        wait(0);
+    }
+
+    function test_opens_data() {
+        return [
+            { tag: "signed" },
+            { tag: "signed-late" },
+            { tag: "signed-by-both-keys" },
+            { tag: "signed-for-all" },
+            { tag: "launcher without a key", channel: "signed-for-all", keys: [] },
+            { tag: "signed-evil-folder" },
+            { tag: "signed-good-then-bad" },
+            { tag: "another key", channel: "signed-by-another-key", keys: [Server.key, Server.otherKey] }
+        ];
+    }
+
+    function test_opens(row) {
+        var loader = open(row.channel || row.tag, "keys" in row ? { keys: row.keys } : {});
+
+        expectUpdate(loader);
+        compare(loader.item.title, "Clock 1.0.1");
+    }
+
+    function test_refuses_data() {
+        return [
+            "newer", "signed-gone", "signed-page", "signed-null", "signed-bad-then-good", "signed-by-another-key", "no-signatures",
+            "wrong-signature", "short-signature", "signature-of-another-key", "changed-file", "changed-entry", "missing-file",
+            "extra-file", "extra-entry", "other-order", "other-name", "joined-names", "text-in-list", "other-app", "other-version",
+            "other-entry"
+        ].map(function (channel) { return { tag: channel }; });
+    }
+
+    function test_refuses(row) {
+        expectInstalled(open(row.tag), tests.first);
+        compare(tests.phases, ["checking", "downloading", "installed", "ready"]);
+    }
+
+    function test_refuses_a_wrong_list_of_keys_data() {
+        return [
+            { tag: "undefined", keys: undefined },
+            { tag: "null", keys: null },
+            { tag: "text", keys: Server.key },
+            { tag: "empty text", keys: "" },
+            { tag: "object", keys: {} },
+            { tag: "short key", keys: [Server.key.slice(1)] },
+            { tag: "one wrong key", keys: [Server.key, "a"] },
+            { tag: "key in a list", keys: [[Server.key]] }
+        ];
+    }
+
+    function test_refuses_a_wrong_list_of_keys(row) {
+        expectInstalled(open("newer", { keys: row.keys }), "");
+        compare(tests.phases, ["installed", "ready"]);
+    }
+
+    function test_host_that_stops() {
+        var loader = open("signed-silent", { loader: { downloadTimeout: 300, settingsTimeout: 60000 } });
+
+        expectInstalled(loader, tests.first);
+        cleanup();
+        // The next app has a new worker, also when the old one still waits.
+        expectUpdate(open("signed"));
+    }
+
+    // Qt 5.15 opens the file of a WorkerScript only from the device, so this launcher cannot check anything.
+    function test_launcher_from_a_server() {
+        expectInstalled(open("signed-for-all", { app: Server.address + "/hosted", loader: { downloadTimeout: 300 } }), tests.first);
+    }
+
+    function test_answer_after_the_time_limit() {
+        var loader = open("signed-late", { loader: { downloadTimeout: 100 } });
+
+        expectInstalled(loader, tests.first);
+        wait(600);
+        expectInstalled(loader, tests.first);
+        compare(tests.phases, ["checking", "downloading", "installed", "ready"]);
+    }
+
+    function test_signed_update_that_does_not_start_data() { return [{ tag: "signed-broken" }, { tag: "signed-fails" }]; }
+
+    function test_signed_update_that_does_not_start(row) { expectInstalled(open(row.tag), tests.first); }
+
+    function test_refused_three_times() {
+        expectInstalled(open("changed-file", { failures: Server.revision + " 3" }), Server.revision + " 3");
+        compare(tests.phases, ["checking", "installed", "ready"]);
+    }
+
+    function test_older_signed_update() { expectInstalled(open("signed-older"), ""); }
+
+    // An update without a signature shows what Qt itself does.
+    function test_files_of_the_update_data() { return [{ tag: "signed-app" }, { tag: "unsigned-app", keys: [] }]; }
+
+    function test_files_of_the_update(row) {
+        var loader = open(row.tag, "keys" in row ? { keys: row.keys } : {});
+
+        expectUpdate(loader);
+
+        var item = loader.item;
+
+        compare(item.title, "Signed 1.0.1");
+        compare(item.text, "Text of Qt Quick");
+        compare(String(item.color), "#102030");
+        verify(/^Hello, signed ü 100%\? \/ \d+ \/ 1\.0\.1 \/ 09:05$/.test(item.words), item.words);
+        verify(item.shared > 0);
+        tryCompare(item, "city", "Zürich");
+        tryCompare(item.icon, "status", Image.Ready);
+        tryCompare(item.badge, "status", Image.Ready);
+        tryCompare(item.named, "status", Image.Ready);
+        tryCompare(item.list.itemAt(0), "status", Image.Ready);
+        // The two badges and the root count in one copy of the library.
+        verify(item.badge.counted !== item.named.counted);
+    }
+
+    function test_files_that_load_later_data() { return test_files_of_the_update_data(); }
+
+    function test_files_that_load_later(row) {
+        var loader = open(row.tag, "keys" in row ? { keys: row.keys } : {});
+
+        expectUpdate(loader);
+
+        var opened = loader.item.shared;
+
+        loader.item.openPage("Late");
+        loader.item.openLate();
+        loader.item.make();
+        tryVerify(function () { return loader.item.page.item && loader.item.late.item && loader.item.made; });
+        compare(loader.item.page.item.text, "<page>");
+        compare(loader.item.late.item.text, "<late>");
+        compare(loader.item.made.text, "<made>");
+        compare(loader.item.shared, opened + 3);
+        loader.item.openPage("None");
+        tryCompare(loader.item.page, "status", Loader.Error);
+    }
+
+    function test_screen_goes_on() {
+        var last = Date.now();
+        var longest = 0;
+        var loader = open("signed");
+
+        while (loader.phase === "checking" || loader.phase === "downloading") {
+            wait(1);
+            longest = Math.max(longest, Date.now() - last);
+            last = Date.now();
+        }
+
+        expectUpdate(loader);
+        verify(longest < 200, longest + " ms");
+    }
+}

@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 import { createChannels } from "./channels.js";
 
-const TESTS = ["tst_release", "tst_check", "tst_loader", "tst_plain", "tst_old_launchers"];
+const TESTS = ["tst_release", "tst_check", "tst_loader", "tst_signed", "tst_plain", "tst_old_launchers"];
 
 // QT5_PYTHON is a Python with the PyQt5 wheel, for a computer without the Qt 5.15 tools. QT5_BIN is the folder of those tools.
 const python = process.env.QT5_PYTHON;
