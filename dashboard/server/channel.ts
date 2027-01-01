@@ -9,7 +9,7 @@ import { type Database, getDay, listCounts } from "./database.ts";
 import { readIcon } from "./icon.ts";
 import { type Actor, listActivity, logChannel, readLastLive } from "./log.ts";
 import { Problem } from "./problem.ts";
-import { createQueue } from "./queue.ts";
+import { createQueue, runEach } from "./queue.ts";
 import { type Snapshot, type Storage, type StoredFile, createStorage } from "./storage.ts";
 
 export type Release = { readonly version: string; readonly revision: string };
@@ -22,8 +22,6 @@ const CURRENT = "current.json";
 const ANSWER_MS = 10_000;
 
 const CHECK_MINUTES = 2;
-
-const READS = 8;
 
 const DAYS_SHOWN = 14;
 
@@ -139,8 +137,8 @@ export const openChannel = (
     const revisions = new Set(
       snapshot.paths.map((path) => path.split("/")[0] ?? "").filter((part) => REVISION.test(part)),
     );
-    const releases = await Promise.all(
-      [...revisions].map(async (revision) => parseRelease(await snapshot.read(`${revision}.json`), id)),
+    const releases = await runEach([...revisions], async (revision) =>
+      parseRelease(await snapshot.read(`${revision}.json`), id),
     );
     const versions = releases
       .filter((release) => release !== null)
@@ -153,30 +151,20 @@ export const openChannel = (
     };
   };
 
-  const readFiles = async (snapshot: Snapshot, paths: readonly string[]) => {
-    const files: StoredFile[] = [];
-    const left = [...paths];
+  const readFiles = (snapshot: Snapshot, paths: readonly string[]) =>
+    runEach(paths, async (path) => {
+      const bytes = await snapshot.read(path);
 
-    const readNext = async () => {
-      for (let path = left.pop(); path; path = left.pop()) {
-        const bytes = await snapshot.read(path);
-
-        // A publisher can work in the folder at the same moment.
-        if (!bytes) {
-          throw new Problem(
-            409,
-            `${path} disappeared from the storage during the check. Nothing changed. Look at the storage before you try again.`,
-          );
-        }
-
-        files.push({ path, bytes });
+      // A publisher can work in the folder at the same moment.
+      if (!bytes) {
+        throw new Problem(
+          409,
+          `${path} disappeared from the storage during the check. Nothing changed. Look at the storage before you try again.`,
+        );
       }
-    };
 
-    await Promise.all(Array.from({ length: READS }, readNext));
-
-    return files;
-  };
+      return { path, bytes };
+    });
 
   /** Downloads the whole version from the host, as a launcher would. */
   const checkHost = async (snapshot: Snapshot, revision: string, release: Uint8Array) => {

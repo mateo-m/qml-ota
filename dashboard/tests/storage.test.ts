@@ -248,4 +248,36 @@ describe("the s3 storage", () => {
       await strict.stop(true);
     }
   });
+
+  test("sends only a few files at once, and the last one alone", async () => {
+    const sent: string[] = [];
+    let open = 0;
+    let most = 0;
+    const slow = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: async ({ url }) => {
+        most = Math.max(most, ++open);
+        await Bun.sleep(5);
+        sent.push(`${new URL(url).pathname.split("/").at(-1)} ${open--}`);
+
+        return new Response();
+      },
+    });
+    const files = Array.from({ length: 30 }, (_, index) => ({ path: `${index}.qml`, bytes: text("Item {}") }));
+
+    try {
+      await openStorage(slow.url.origin).write(
+        [...files, { path: "current.json", bytes: text("{}") }],
+        "Write",
+        NOTHING,
+      );
+    } finally {
+      await slow.stop(true);
+    }
+
+    expect(sent).toHaveLength(31);
+    expect(sent.at(-1)).toBe("current.json 1");
+    expect(most).toBe(8);
+  });
 });

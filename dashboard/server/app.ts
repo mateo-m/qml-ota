@@ -67,7 +67,10 @@ const SECURITY_HEADERS = {
   "X-Content-Type-Options": "nosniff",
 };
 
-type Call = { readonly request: Request; readonly server: AddressReader | null };
+type Call = {
+  readonly request: Request;
+  readonly server: (AddressReader & { readonly timeout: (request: Request, seconds: number) => void }) | null;
+};
 
 const setCookies = (cookies: readonly string[]) =>
   new Response(null, { status: 204, headers: cookies.map((cookie): [string, string] => ["set-cookie", cookie]) });
@@ -182,6 +185,9 @@ export const createApp = ({ database, url, secret, channels, pages, isProxy }: O
     const membership = await openMembership(call, channel?.organization, missing, ability);
 
     if (!channel) throw new Problem(404, missing);
+
+    // An answer can wait behind several long changes, and Bun would close the connection in this time.
+    call.server?.timeout(call.request, 0);
 
     return { channel, ...membership };
   };

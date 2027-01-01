@@ -8,7 +8,7 @@ import { openChannel } from "../server/channel.ts";
 import { getDay, openDatabase } from "../server/database.ts";
 import { reports } from "../server/schema.ts";
 import { createStorage } from "../server/storage.ts";
-import { type Host, ID, createDashboard, createFiles, createHost, readJson } from "./host.ts";
+import { type Host, ID, ORIGIN, createDashboard, createFiles, createHost, readJson } from "./host.ts";
 
 let host: Host;
 
@@ -60,6 +60,68 @@ describe("a channel", () => {
     expect(channel.activity).toMatchObject([{ action: "changed", version: "1.0.2", person: null }]);
     expect((await dashboard.read()).activity).toHaveLength(1);
   });
+
+  test("reads only a few versions at once", async () => {
+    for (let patch = 1; patch <= 20; patch++) host.publish(`1.0.${patch}`);
+
+    const config = { type: "folder", path: host.channelFolder } as const;
+    const storage = createStorage(config);
+    let open = 0;
+    let most = 0;
+    const channel = openChannel(
+      { name: "clock", organization: "acme", id: ID, address: host.address, storage: config },
+      openDatabase(":memory:"),
+      {
+        ...storage,
+        open: async () => {
+          const snapshot = await storage.open();
+
+          return {
+            ...snapshot,
+            read: async (path) => {
+              most = Math.max(most, ++open);
+              await Bun.sleep(1);
+              open--;
+
+              return snapshot.read(path);
+            },
+          };
+        },
+      },
+    );
+
+    expect((await channel.read()).versions).toHaveLength(20);
+    expect(most).toBe(8);
+  });
+
+  test("answers a change that waits for longer than an idle connection can", async () => {
+    const storage = createStorage({ type: "folder", path: host.channelFolder });
+    const slow = createDashboard(host, {
+      store: {
+        ...storage,
+        remove: async (...change) => {
+          await Bun.sleep(8000);
+          await storage.remove(...change);
+        },
+      },
+    });
+
+    host.publish("1.0.1");
+    await slow.createAccount();
+
+    const { server } = slow.app.listen({ hostname: "127.0.0.1", port: 0, idleTimeout: 1 });
+
+    try {
+      const answer = await fetch(new URL("/api/channels/clock/live", server?.url), {
+        method: "DELETE",
+        headers: { ...ORIGIN, Cookie: [...slow.owner.cookies].map((pair) => pair.join("=")).join("; ") },
+      });
+
+      expect(answer.status).toBe(204);
+    } finally {
+      await server?.stop(true);
+    }
+  }, 20_000);
 
   test("counts the versions that an older publisher wrote", async () => {
     const revision = host.publish("1.0.1");

@@ -173,6 +173,7 @@ export const createDashboard = (
 
   return {
     ...owner,
+    app,
     owner,
     database,
     getSetupCode,
