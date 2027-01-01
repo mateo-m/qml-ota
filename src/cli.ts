@@ -1,8 +1,9 @@
 #!/usr/bin/env bun
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 
 import { checkChannel } from "./check.js";
+import { openSignedUpdate } from "./open.js";
 import { publishUpdate } from "./publish.js";
 import { createKeyPair, readPublicKey } from "./sign.js";
 
@@ -18,23 +19,45 @@ publish  Writes the files of <source> as a new revision in the <channel> folder,
          variable QML_OTA_PRIVATE_KEY. Repeat --key to sign with more keys.
 check    Downloads the newest update from <url>, and compares each file with
          the <channel> folder. Run it before you upload current.json.
+         With Qt 5.15, it also opens a signed app once. QT5_BIN is its folder.
 key      Makes a private key in a new <key> file, and prints its public key for
          the launcher. For a file that exists, it only prints the public key.`;
+
+// No message has the path, because a person can give the text of the key in its place.
+const readKey = (path: string) => {
+  try {
+    const text = readFileSync(path, "utf8");
+
+    // Windows has no such mode, and gives the file the permissions of its folder.
+    if (process.platform !== "win32" && statSync(path).mode & 0o077) {
+      console.error("Warning: other users of this computer can open the key file. Run chmod 600 on it.");
+    }
+
+    return text;
+  } catch {
+    throw new Error("Cannot read the key file. Give --key the path of a file");
+  }
+};
 
 const readKeys = (paths: readonly string[]) => {
   const text = process.env.QML_OTA_PRIVATE_KEY;
 
-  if (paths.length > 0) return paths.map((path) => readFileSync(path, "utf8"));
+  if (paths.length > 0) return paths.map(readKey);
+  if (text === "") throw new Error("QML_OTA_PRIVATE_KEY is empty. Remove it to publish without a signature");
 
-  return text ? [text] : [];
+  return text === undefined ? [] : [text];
 };
 
 const makeKey = (path: string) => {
-  if (existsSync(path)) return readPublicKey(readFileSync(path, "utf8"));
+  if (existsSync(path)) return readPublicKey(readKey(path));
 
   const { publicKey, privateKey } = createKeyPair();
 
-  writeFileSync(path, privateKey, { flag: "wx", mode: 0o600 });
+  try {
+    writeFileSync(path, privateKey, { flag: "wx", mode: 0o600 });
+  } catch {
+    throw new Error("Cannot write the key file. Give --key a path in a folder that exists");
+  }
 
   return publicKey;
 };
@@ -61,6 +84,7 @@ const readCommand = (args: readonly string[]) => {
       const { revision, isCurrent } = await checkChannel({ channelFolder: channel, channel: address });
 
       console.info(`${revision} ${isCurrent ? "is complete and current" : "is complete, and current.json does not name it yet"}`);
+      for (const line of await openSignedUpdate(channel, revision)) console.error(line);
     };
   }
 
@@ -71,12 +95,17 @@ const readCommand = (args: readonly string[]) => {
     const published = publishUpdate({ ...update, files: files.length > 0 ? files : undefined });
 
     for (const { path, reason } of published.leftOut) console.error(`Not in the signed update: ${path} (${reason})`);
+    for (const warning of published.warnings) console.error(`Warning: ${warning}`);
     console.info(published.revision);
   };
 };
 
 try {
-  const run = readCommand(process.argv.slice(2));
+  const args = process.argv.slice(2);
+
+  if (args.join(" ").includes("PRIVATE KEY-----")) throw new Error("This command has the text of a private key. Give --key the path of its file");
+
+  const run = readCommand(args);
 
   if (run === null) {
     console.error(USAGE);

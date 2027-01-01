@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -33,18 +33,24 @@ const readLinked = (files: Readonly<Record<string, string>>) => link(files).file
 const root = (...lines: string[]) => `import QtQuick 2.15\nItem {\n${lines.join("\n")}\n}\n`;
 
 describe("a linked file", () => {
-  const wrapped = (value: string) => `OtaFiles.resolve("", ${value})`;
+  const wrapped = (value: string) => `OtaFiles.resolve("",${value})`;
+
+  const assigned = (object: string, name: string) => `OtaFiles.set("",${object},"${name}","a.png",(o,v)=>{o.${name}=v})`;
 
   test.each([
     ["an image", 'Image { source: "a.png" }', `source:${wrapped('"a.png"')}`],
-    ["a choice", 'Image { source: on ? "a.png" : "b.png" }', `source:${wrapped('on ? "a.png":"b.png"')}`],
-    ["a choice on two lines", 'Image {\nsource: on\n? "a.png"\n: "b.png"\nwidth: 1 }', `source:${wrapped('on\n? "a.png"\n:"b.png"')}\nwidth:1`],
+    ["a choice", 'Image { source: on ? "a.png" : "b.png" }', `source:${wrapped('on?"a.png":"b.png"')}`],
+    ["a choice on two lines", 'Image {\nsource: on\n? "a.png"\n: "b.png"\nwidth: 1 }', `source:${wrapped('on\n?"a.png":"b.png"')}\nwidth:1`],
     ["an address property", 'property url icon: "a.png"', `property url icon:${wrapped('"a.png"')}`],
-    ["an alias", 'property alias icon: image.source\nfunction set() { root.icon = "a.png" }\nImage { id: image }', `root.icon=${wrapped('"a.png"')}`],
-    ["an assignment", 'function set() { image.source = "a.png"; go() }', `image.source=${wrapped('"a.png"')};go()`],
-    ["resolvedUrl", 'property var icon: Qt.resolvedUrl("a.png")', `property var icon:${wrapped('"a.png"')}`],
+    ["an alias", 'property alias icon: image.source\nfunction set() { root.icon = "a.png" }\nImage { id: image }', assigned("root", "icon")],
+    ["an assignment", 'function set() { image.source = "a.png"; go() }', `${assigned("image", "source")};go()`],
+    ["resolvedUrl", 'property var icon: Qt.resolvedUrl("a.png")', `property var icon:OtaFiles.from("")("a.png")`],
     ["createComponent", 'property var page: Qt.createComponent("Page.qml", item)', `Qt.createComponent(${wrapped('"Page.qml"')},item)`],
     ["setSource", 'function set() { page.setSource("Page.qml", { a: 1 }) }', `page.setSource(${wrapped('"Page.qml"')},{a:1})`],
+    ["a block", 'Image { source: { if (on) return "a.png"; return "b.png" } }', `if(on)return ${wrapped('"a.png"')};return ${wrapped('"b.png"')}`],
+    ["a default property", 'default property url icon: "a.png"', `default property url icon:${wrapped('"a.png"')}`],
+    ["a name in brackets", 'function set() { image["source"] = "a.png" }', "OtaFiles.set("],
+    ["a binding in code", 'function set() { image.source = Qt.binding(function () { return "a.png" }) }', "{o.source=Qt.binding(v)})"],
   ])("gives the address of %s to the launcher", (_, line, expected) => {
     expect(readLinked({ "Root.qml": root(line) })).toContain(expected);
   });
@@ -65,7 +71,18 @@ describe("a linked file", () => {
   test("keeps texts, regular expressions and templates, and loses comments", () => {
     const lines = ['property var all: ["/* a  b", /[/*]  "/g, `a  ${ 1 + 2 }  /* b */`] /* c */', "/* d */ property int b: 8 / 2 / 1"];
 
-    expect(readLinked({ "Root.qml": root(...lines) })).toContain('["/* a  b",/[/*]  "/g,`a  ${ 1 + 2}  /* b */`]\nproperty int b:8 / 2 / 1');
+    expect(readLinked({ "Root.qml": root(...lines) })).toContain('["/* a  b",/[/*]  "/g,`a  ${1+2}  /* b */`]\nproperty int b:8/2/1');
+  });
+
+  test("names itself at the end, because Qt shows the end of an address before the line of an error", () => {
+    expect(readLinked({ "Root.qml": ITEM })).toEndWith("//Root.qml");
+  });
+
+  test.each([
+    ["a text in quotes with two million characters", `property string text: "${"a".repeat(2_000_000)}"`],
+    ["a cast and types", "function grow(item: var, size: int): int { return (item as Item).width + size }"],
+  ])("can have %s", (_, line) => {
+    expect(readLinked({ "Root.qml": root(line) }).length).toBeGreaterThan(line.length / 2);
   });
 
   test("finds the files of its own folder without an import", () => {
@@ -104,6 +121,12 @@ describe("an update that cannot be signed", () => {
     ["Root.qml, line 3: a signed update uses the name OtaFiles itself", { "Root.qml": root("property int a: OtaFiles.b") }],
     ["Root.qml has the control character U+0001", { "Root.qml": root('property string a: "\u0001"') }],
     ["Cannot read Root.qml, line 3", { "Root.qml": root('property string a: "b') }],
+    ["Root.qml, line 1: a signed update cannot import /a.js", { "Root.qml": 'import "/a.js" as A\nItem {}', "a.js": "" }],
+    ["Root.qml, line 3: a signed update cannot find a file or a library from inside the component Icon", { "Root.qml": root('component Icon: Image { source: "a.png" }') }],
+    [
+      "Root.qml, line 3: a signed update cannot use Icon from inside A",
+      { "Root.qml": 'import QtQuick 2.15\nimport "parts"\nA.Icon {}', "parts/A.qml": root("component Icon: Image {}"), "parts/qmldir": "A 1.0 A.qml\n" },
+    ],
   ])("%s", (message, files) => {
     expect(() => link(files)).toThrow(message);
   });
@@ -119,10 +142,33 @@ describe("an update that cannot be signed", () => {
     expect(leftOut).toEqual([{ path: "Late.qml", reason: expect.stringContaining("WorkerScript") }]);
   });
 
-  test("code that is too large for Qt", () => {
-    const files = [{ name: "Root.qml", text: `,${"a".repeat(8_000_000)}` }];
+  test.each([
+    ["too large for Qt", [{ name: "Root.qml", text: `,${"a".repeat(8_000_000)}` }]],
+    ["too large: 16", [{ name: "a.png", text: `image/png;base64,${"a".repeat(16_000_000)}` }]],
+    ["too many files: 5000", Array.from({ length: 5000 }, (_, index) => ({ name: `${index}.qml`, text: "," }))],
+  ])("%s", (message, files) => {
+    expect(() => signRelease({ id: "org.example.clock", api: 1, version: "1.0.1", revision: "0123456789abcdef", files }, [PRIVATE_KEY])).toThrow(message);
+  });
+});
 
-    expect(() => signRelease({ id: "org.example.clock", api: 1, version: "1.0.1", revision: "0123456789abcdef", files }, [PRIVATE_KEY])).toThrow("too large for Qt");
+describe("a warning", () => {
+  const files = { "a.png": "x", "Page.qml": ITEM };
+
+  test.each([
+    ["an animation", 'PropertyAction { property: "source"; value: "a.png" }'],
+    ["a Binding", 'Binding { property: "source"; value: "a.png" }'],
+    ["createObject", 'function make() { part.createObject(root, { source: "a.png" }) }'],
+    ["an argument", 'function make() { open("a.png") }'],
+  ])("names the file, the line and what to write for a file name in %s", (_, line) => {
+    expect(link({ ...files, "Root.qml": root(line) }).warnings).toEqual([expect.stringMatching(/^Root\.qml, line 3: "a\.png" .* write Qt\.resolvedUrl\("a\.png"\)$/)]);
+  });
+
+  test.each([
+    ["an address property", 'Image { source: "a.png" }'],
+    ["Qt.resolvedUrl", 'PropertyAction { property: "source"; value: Qt.resolvedUrl("a.png") }'],
+    ["a text that names no file", 'PropertyAction { property: "text"; value: "b.png" }'],
+  ])("is not there for %s", (_, line) => {
+    expect(link({ ...files, "Root.qml": root(line) }).warnings).toEqual([]);
   });
 });
 
@@ -262,9 +308,10 @@ describe("a published signed update", () => {
     expect(existsSync(channelFolder)).toBe(false);
   });
 
-  test("does not publish a private key", () => {
+  test("does not publish a private key, also without a signature", () => {
     writeFileSync(join(source, "ota.pem"), privateKey);
     expect(() => publish()).toThrow("The files of the update include a private key");
+    expect(() => publish({ privateKeys: undefined })).toThrow("The files of the update include a private key");
     expect(existsSync(channelFolder)).toBe(false);
   });
 
@@ -311,6 +358,47 @@ describe("a published signed update", () => {
     const expected = { exitCode: 1, stdout: "", stderr: "The private key is not an Ed25519 key in the PEM format" };
 
     expect(run(createArgs(), { QML_OTA_PRIVATE_KEY: "secret-text" })).toEqual(expected);
+  });
+
+  test("stops when the variable of the key is empty", () => {
+    const expected = { exitCode: 1, stdout: "", stderr: "QML_OTA_PRIVATE_KEY is empty. Remove it to publish without a signature" };
+
+    expect(run(createArgs(), { QML_OTA_PRIVATE_KEY: "" })).toEqual(expected);
+    expect(existsSync(channelFolder)).toBe(false);
+  });
+
+  const secret = privateKey.split("\n")[1] ?? "";
+
+  test.each([
+    ["the text of the key", () => [...createArgs(), `--key=${privateKey}`]],
+    ["the text of the key on one line", () => [...createArgs(), `--key=${privateKey.replaceAll("\n", " ")}`]],
+    ["the words of the key", () => [...createArgs(), ..."--key=".concat(privateKey).split(/\s/)]],
+    ["the middle of the key", () => [...createArgs(), "--key", secret]],
+    ["the text of the key as an option", () => [...createArgs(), privateKey]],
+    ["a new key with the text of the key", () => ["key", `--key=${privateKey}`]],
+    ["a new key in a folder that is not there", () => ["key", "--key", `${secret}/a`]],
+  ])("does not print %s", (_, createWrongArgs) => {
+    const { exitCode, stdout, stderr } = run(createWrongArgs());
+
+    expect(exitCode).toBe(1);
+    expect(stdout).toBe("");
+    expect(stderr).toMatch(/--key/);
+    expect(stderr).not.toContain(secret.slice(20, 40));
+  });
+
+  test.skipIf(process.platform === "win32")("warns when others can read the key file", () => {
+    const keyFile = join(folder, "a.pem");
+
+    writeFileSync(keyFile, privateKey, { mode: 0o644 });
+    expect(run([...createArgs(), "--key", keyFile]).stderr).toContain("chmod 600");
+    chmodSync(keyFile, 0o600);
+    expect(run([...createArgs(), "--key", keyFile]).stderr).toBe("");
+  });
+
+  test("prints each warning", () => {
+    writeFileSync(join(source, "a.png"), "x");
+    writeFileSync(join(source, "Root.qml"), root('Binding { property: "source"; value: "a.png" }'));
+    expect(run(createArgs(), { QML_OTA_PRIVATE_KEY: privateKey }).stderr).toStartWith('Warning: Root.qml, line 3: "a.png"');
   });
 
   test("names each file that it leaves out", () => {
