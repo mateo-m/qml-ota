@@ -116,6 +116,12 @@ FocusScope {
         }
 
         function load(address) {
+            if (String(address) === "") {
+                console.error("qml-ota: the loader has no entry");
+                internal.phase = "error";
+                return;
+            }
+
             internal.component = Qt.createComponent(address, Component.Asynchronous, loader);
             internal.create();
         }

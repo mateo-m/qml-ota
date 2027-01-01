@@ -9,12 +9,16 @@ TestCase {
 
     name: "PlainQtApp"
 
-    function open(channel) {
+    function create() {
         var part = Qt.createComponent("../installed/app/plain.qml");
 
         tryVerify(function () { return part.status !== Component.Loading; });
         compare(part.errorString(), "");
         tests.app = part.createObject(null);
+    }
+
+    function open(channel) {
+        create();
         tests.app.loader.channel = Server.address + "/" + channel + "/";
         tests.app.loader.start();
         tryCompare(tests.app.loader, "ready", true);
@@ -26,6 +30,13 @@ TestCase {
         if (tests.app) tests.app.destroy();
         tests.app = null;
         wait(0);
+    }
+
+    function test_an_app_without_an_entry_shows_the_error() {
+        create();
+        tests.app.loader.entry = "";
+        tests.app.loader.start();
+        compare(tests.app.loader.phase, "error");
     }
 
     function test_opens_the_update() {
