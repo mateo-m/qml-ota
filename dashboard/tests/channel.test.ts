@@ -8,7 +8,7 @@ import { openChannel } from "../server/channel.ts";
 import { getDay, openDatabase } from "../server/database.ts";
 import { reports } from "../server/schema.ts";
 import { createStorage } from "../server/storage.ts";
-import { type Host, ID, createDashboard, createFiles, createHost } from "./host.ts";
+import { type Host, ID, createDashboard, createFiles, createHost, readJson } from "./host.ts";
 
 let host: Host;
 
@@ -127,6 +127,67 @@ describe("make live", () => {
     }
   });
 
+  describe("with a host that takes long", () => {
+    let slow: Bun.Server<undefined>;
+
+    let asked: PromiseWithResolvers<void>;
+
+    let answers: PromiseWithResolvers<void>;
+
+    beforeEach(async () => {
+      asked = Promise.withResolvers();
+      answers = Promise.withResolvers();
+      slow = Bun.serve({
+        hostname: "127.0.0.1",
+        port: 0,
+        fetch: async ({ url }) => {
+          asked.resolve();
+          await answers.promise;
+
+          return fetch(new URL(new URL(url).pathname, host.address));
+        },
+      });
+      dashboard = await createSignedIn(`${slow.url.origin}/clock/`);
+    });
+
+    afterEach(() => slow.stop(true));
+
+    test("does not undo a change that someone makes during the check", async () => {
+      const first = host.publish("1.0.1");
+
+      host.publish("1.0.2");
+
+      const answer = makeLive(first);
+
+      await asked.promise;
+      expect((await dashboard.send("DELETE", "/api/channels/clock/live")).status).toBe(204);
+      answers.resolve();
+      expect((await answer).status).toBe(409);
+      expect(host.list()).not.toContain("current.json");
+    });
+
+    test("does nothing for a person who loses the role during the check", async () => {
+      const first = host.publish("1.0.1");
+      const ada = await dashboard.createPerson("admin", "ada");
+
+      host.publish("1.0.2");
+
+      const answer = ada.send("PUT", "/api/channels/clock/live", { revision: first });
+
+      await asked.promise;
+
+      const { members } = await readJson<{ members: { id: string; name: string }[] }>(
+        dashboard.send("GET", "/api/organizations/acme/people"),
+      );
+      const path = `/api/organizations/acme/members/${members.find(({ name }) => name === "ada")?.id}/role`;
+
+      expect((await dashboard.send("PUT", path, { role: "member" })).status).toBe(204);
+      answers.resolve();
+      expect((await answer).status).toBe(403);
+      expect(readCurrent()).toMatchObject({ version: "1.0.2" });
+    });
+  });
+
   test("writes nothing outside its folder for a name that someone put in the storage", async () => {
     const revision = host.publish("1.0.1");
     const planted = `qml-ota-planted-${crypto.randomUUID()}`;
@@ -148,7 +209,9 @@ describe("make live", () => {
 
     const actor = { person: "octocat", email: "octocat@example.com", address: null, browser: null };
 
-    expect(String(await channel.makeLive(revision, actor).catch((error: unknown) => error))).toContain(planted);
+    expect(
+      String(await channel.makeLive(revision, actor, async () => undefined).catch((error: unknown) => error)),
+    ).toContain(planted);
     expect(existsSync(join(tmpdir(), planted))).toBe(false);
   });
 
@@ -241,6 +304,33 @@ describe("upload", () => {
   test("refuses the same files again", async () => {
     await dashboard.upload("1.0.1");
     expect((await dashboard.upload("1.0.2", createFiles("1.0.1"))).status).toBe(409);
+  });
+
+  test("refuses one of two uploads of the same files at the same time", async () => {
+    const config = { type: "folder", path: host.channelFolder } as const;
+    const storage = createStorage(config);
+    const channel = openChannel(
+      { name: "clock", organization: "acme", id: ID, address: host.address, storage: config },
+      openDatabase(":memory:"),
+      {
+        ...storage,
+        write: async (files, message) => {
+          await Bun.sleep(20);
+          await storage.write(files, message);
+        },
+      },
+    );
+    const files = Object.entries(createFiles("1.0.1")).map(([path, content]) => ({
+      path,
+      bytes: Buffer.from(content),
+    }));
+    const actor = { person: "octocat", email: "octocat@example.com", address: null, browser: null };
+    const answers = await Promise.allSettled(
+      ["2.0.0", "3.0.0"].map((version) => channel.upload(version, files, actor)),
+    );
+
+    expect(answers.map(({ status }) => status).sort()).toEqual(["fulfilled", "rejected"]);
+    expect((await channel.read()).versions).toHaveLength(1);
   });
 
   test.each([

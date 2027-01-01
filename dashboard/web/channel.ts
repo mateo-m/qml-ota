@@ -96,6 +96,8 @@ export const makeLiveMutation = (name: string) =>
   mutationOptions({
     mutationFn: (revision: string) => readAnswer(api.channels({ name }).live.put({ revision })),
     onSuccess: (_data, _revision, _result, { client }) => refresh(client, name),
+    // Another person can be the reason, and then the page shows an old live version.
+    onError: (_error, _revision, _result, { client }) => void refresh(client, name),
   });
 
 export const turnOffMutation = (name: string) =>

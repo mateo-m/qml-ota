@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 
 import { turnOffTwoSteps } from "../server/accounts.ts";
-import { logAccount } from "../server/log.ts";
+import { logAccount, logChannel } from "../server/log.ts";
 import { activity, passkey, user } from "../server/schema.ts";
 import { describeBrowser } from "../server/visitor.ts";
 import { ACCOUNT, type Browser, createDashboard, createHost, getCode, type Host, readJson } from "./host.ts";
@@ -105,6 +105,18 @@ describe("the log of an organization", () => {
     expect((await readLog()).entries).toHaveLength(2);
   });
 
+  test("stays with the organization when a channel moves to another one", async () => {
+    await dashboard.send("PUT", "/api/channels/clock/live", { revision });
+    dashboard = createDashboard(host, {
+      channels: [{ name: "clock", organization: "globex" }],
+      database: dashboard.database,
+    });
+    await signIn(dashboard.owner);
+    expect((await readLog("globex")).entries.filter(({ channel }) => channel === "clock")).toEqual([]);
+    expect((await dashboard.read()).activity).toEqual([]);
+    expect((await readLog()).entries[0]).toMatchObject({ action: "live", channel: "clock" });
+  });
+
   test("is only for the roles that may read it", async () => {
     const admin = await dashboard.createPerson("admin");
     const member = await dashboard.createPerson("member");
@@ -115,10 +127,7 @@ describe("the log of an organization", () => {
 
   test("comes in pages", async () => {
     for (let index = 0; index < 60; index++) {
-      dashboard.database
-        .insert(activity)
-        .values({ channel: "clock", action: "changed", version: `1.0.${index}` })
-        .run();
+      logChannel(dashboard.database, "acme", { channel: "clock", action: "changed", version: `1.0.${index}` });
     }
 
     const first = await readLog();

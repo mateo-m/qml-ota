@@ -154,6 +154,18 @@ describe("a role", () => {
     expect((await browser.send("PUT", "/api/channels/clock/live", { revision })).status).toBe(200);
   });
 
+  test("takes back the invitations that the new role could not send", async () => {
+    const admin = await dashboard.createPerson("admin");
+
+    await addRole("Host", ["invite", "upload"]);
+    await dashboard.invite("acme", "second@example.com", "admin", admin);
+    await dashboard.invite("acme", "third@example.com", "member", admin);
+    await changeRole(dashboard.owner, "admin", "Host");
+    expect((await readPeople()).invitations).toMatchObject([{ email: "third@example.com" }]);
+    await changeRole(dashboard.owner, "admin", "member");
+    expect((await readPeople()).invitations).toEqual([]);
+  });
+
   test.each(["member", "admin"] as const)("cannot make its own %s an owner", async (role) => {
     const browser = await dashboard.createPerson(role);
 
@@ -374,6 +386,20 @@ describe("a removed person", () => {
     expect((await remove(dashboard.owner, "both")).status).toBe(204);
     expect((await readSession(browser)).organizations).toMatchObject([{ slug: "globex" }]);
     expect((await browser.send("GET", "/api/channels/clock")).status).toBe(404);
+  });
+
+  test("cannot come back through an invitation of their own", async () => {
+    const admin = await dashboard.createPerson("admin", "both", "globex");
+    const { id } = await readJson<{ id: string }>(dashboard.invite("acme", "both@example.com", "admin"));
+
+    await accept(admin, id);
+
+    const sent = await readJson<{ id: string }>(dashboard.invite("acme", "second@example.com", "admin", admin));
+
+    await dashboard.invite("acme", "third@example.com", "member");
+    await remove(dashboard.owner, "both");
+    expect((await dashboard.send("GET", `/api/invitations/${sent.id}`)).status).toBe(404);
+    expect((await readPeople()).invitations).toMatchObject([{ email: "third@example.com" }]);
   });
 
   test("cannot be the last owner", async () => {

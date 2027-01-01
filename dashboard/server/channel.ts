@@ -84,8 +84,16 @@ export const openChannel = (
   // A read between a change and its line in the activity would take the change for one from outside.
   const runAlone = createQueue();
 
+  // A large upload can take minutes, and the page can still read the channel in this time.
+  const uploadAlone = createQueue();
+
+  const readCurrent = async (snapshot: Snapshot) => parseRelease(await snapshot.read(CURRENT), id);
+
+  const log = (entry: Omit<Parameters<typeof logChannel>[2], "channel">) =>
+    logChannel(database, organization, { channel: name, ...entry });
+
   const readLive = async (snapshot: Snapshot) => {
-    const live = parseRelease(await snapshot.read(CURRENT), id);
+    const live = await readCurrent(snapshot);
     const known = readLastLive(database, name);
 
     if (
@@ -94,7 +102,7 @@ export const openChannel = (
     ) {
       const release = { version: live?.version ?? null, revision: live?.revision ?? null };
 
-      logChannel(database, { channel: name, action: "changed", ...release });
+      log({ action: "changed", ...release });
     }
 
     return live;
@@ -208,28 +216,40 @@ export const openChannel = (
             getDay(new Date(Date.now() - (DAYS_SHOWN - 1 - index) * DAY_MS)),
           ),
           counts: listCounts(database, name, getDay(new Date(Date.now() - (DAYS_SHOWN - 1) * DAY_MS))),
-          activity: listActivity(database, name),
+          activity: listActivity(database, organization, name),
         };
       }),
 
     readIcon: async () => {
       const snapshot = await storage.open();
-      const release = parseRelease(await snapshot.read(CURRENT), id) ?? (await readVersions(snapshot)).versions[0];
+      const release = (await readCurrent(snapshot)) ?? (await readVersions(snapshot)).versions[0];
 
       return readIcon(snapshot, release?.revision);
     },
 
-    makeLive: async (revision: string, actor: Actor) => {
+    /** The check of the host can take long. `checkAccess` runs after it, and throws for a person who lost their role. */
+    makeLive: async (revision: string, actor: Actor, checkAccess: () => Promise<unknown>) => {
       const snapshot = await storage.open();
       const bytes = await snapshot.read(`${revision}.json`);
       const release = parseRelease(bytes, id);
 
       if (!bytes || release?.revision !== revision) throw new Problem(404, "This version is not on the host any more.");
 
+      const before = await readCurrent(snapshot);
+
       await checkHost(snapshot, revision, bytes);
       await runAlone(async () => {
+        await checkAccess();
+
+        if ((await readCurrent(await storage.open()))?.revision !== before?.revision) {
+          throw new Problem(
+            409,
+            "The live version changed during the check, so this one is not live. Look at the channel, and try again.",
+          );
+        }
+
         await storage.write([{ path: CURRENT, bytes }], `Make ${release.version} live`);
-        logChannel(database, { channel: name, action: "live", ...actor, ...release });
+        log({ action: "live", ...actor, ...release });
       });
 
       return release;
@@ -242,7 +262,7 @@ export const openChannel = (
         if (!live) throw new Problem(409, "Updates are already off.");
 
         await storage.remove(CURRENT, "Turn updates off");
-        logChannel(database, { channel: name, action: "off", ...actor, version: null, revision: null });
+        log({ action: "off", ...actor, version: null, revision: null });
       }),
 
     upload: async (version: string, files: readonly StoredFile[], actor: Actor) => {
@@ -270,16 +290,18 @@ export const openChannel = (
           }
         })();
         const record = `${revision}.json`;
-        const snapshot = await storage.open();
-        const known = parseRelease(await snapshot.read(record), id);
-
-        if (known) throw new Problem(409, `These files are already here as version ${known.version}.`);
-
         const paths = listFiles(join(channelFolder, revision)).map((path) => `${revision}/${path}`);
         const stored = [...paths, record].map((path) => ({ path, bytes: readFileSync(join(channelFolder, path)) }));
 
-        await storage.write(stored, `Upload ${version}`);
-        logChannel(database, { channel: name, action: "uploaded", ...actor, version, revision });
+        await uploadAlone(async () => {
+          const snapshot = await storage.open();
+          const known = parseRelease(await snapshot.read(record), id);
+
+          if (known) throw new Problem(409, `These files are already here as version ${known.version}.`);
+
+          await storage.write(stored, `Upload ${version}`);
+          log({ action: "uploaded", ...actor, version, revision });
+        });
 
         // The private key stays where the app is built, so a version from here never has a signature.
         return { version, revision, isSigned: false };

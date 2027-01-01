@@ -474,9 +474,8 @@ export const createApp = ({ database, url, secret, channels, pages }: Options) =
     })
     .get("/api/organizations/:slug/log", { query: page }, async ({ params, query, request, server }) => {
       const { organizationId } = await openOrganization({ request, server }, params.slug, "read-log");
-      const own = channels.filter(({ organization }) => organization === params.slug).map(({ name }) => name);
 
-      return listOrganizationLog(database, { id: organizationId, channels: own }, query.before);
+      return listOrganizationLog(database, organizationId, query.before);
     })
     .get("/api/channels/:name", async ({ params, request, server }) => {
       const { channel, role } = await openChannel({ request, server }, params.name);
@@ -499,9 +498,10 @@ export const createApp = ({ database, url, secret, channels, pages }: Options) =
       "/api/channels/:name/live",
       { body: t.Object({ revision: t.String() }) },
       async ({ params, body, request, server }) => {
-        const { channel, actor } = await openChannel({ request, server }, params.name, "make-live");
+        const open = () => openChannel({ request, server }, params.name, "make-live");
+        const { channel, actor } = await open();
 
-        return channel.makeLive(body.revision, actor);
+        return channel.makeLive(body.revision, actor, open);
       },
     )
     .delete("/api/channels/:name/live", async ({ params, request, server, status }) => {

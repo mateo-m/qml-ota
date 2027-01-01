@@ -1,6 +1,6 @@
 import { eq, max } from "drizzle-orm";
 
-import { turnOffTwoSteps } from "./accounts.ts";
+import { endImpersonations, turnOffTwoSteps } from "./accounts.ts";
 import type { Auth } from "./auth.ts";
 import type { Database } from "./database.ts";
 import { type Actor, logServer } from "./log.ts";
@@ -142,6 +142,7 @@ export const createUsers = (auth: Auth, database: Database, url: string) => {
       }
 
       database.update(user).set({ role: "user" }).where(eq(user.id, id)).run();
+      endImpersonations(database, id);
       log(admin, id, "admin-removed", other);
     },
 
@@ -152,6 +153,7 @@ export const createUsers = (auth: Auth, database: Database, url: string) => {
         transaction.update(user).set({ banned: true }).where(eq(user.id, id)).run();
         transaction.delete(session).where(eq(session.userId, id)).run();
       });
+      endImpersonations(database, id);
       log(admin, id, "blocked", other);
     },
 

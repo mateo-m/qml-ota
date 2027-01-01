@@ -21,7 +21,7 @@ export const listPasskeys = (database: Database, userId: string) =>
 export const findUserId = (database: Database, email: string) =>
   database.select({ id: user.id }).from(user).where(eq(user.email, email.toLowerCase())).get()?.id;
 
-/** A new password signs a server admin out everywhere, and that includes the accounts of other people. */
+/** Signs a server admin out of the accounts of other people. */
 export const endImpersonations = (database: Database, adminId: string) =>
   database.delete(session).where(eq(session.impersonatedBy, adminId)).run();
 

@@ -1,5 +1,6 @@
 import { and, count, eq } from "drizzle-orm";
 
+import { canGive, type Role } from "../shared/permissions.ts";
 import type { Database } from "./database.ts";
 import { isOpen, readInvitation } from "./invitations.ts";
 import { logOrganization } from "./log.ts";
@@ -97,6 +98,29 @@ export const cancelInvitation = (database: Database, viewer: Viewer, id: string)
   });
 };
 
+/** Otherwise a person could come back with a link that they made before, or get the old role again. */
+const cancelInvitationsOf = (database: Database, viewer: Viewer, inviterId: string, left?: Role) => {
+  const { organizationId, actor } = viewer;
+  const sent = database
+    .select({ id: invitation.id, email: invitation.email, role: invitation.role })
+    .from(invitation)
+    .where(and(eq(invitation.organizationId, organizationId), eq(invitation.inviterId, inviterId), isOpen()))
+    .all();
+
+  for (const { id, email, role } of sent) {
+    if (left?.abilities.includes("invite") && canGive(left, findRole(database, organizationId, role))) continue;
+
+    database.update(invitation).set({ status: "canceled" }).where(eq(invitation.id, id)).run();
+    logOrganization(database, {
+      organizationId,
+      action: "invitation-canceled",
+      subject: email,
+      detail: role,
+      ...actor,
+    });
+  }
+};
+
 export const changeRole = (database: Database, viewer: Viewer, id: string, role: string) => {
   const { organizationId, actor } = viewer;
   const found = readMember(database, viewer, id);
@@ -115,6 +139,7 @@ export const changeRole = (database: Database, viewer: Viewer, id: string, role:
     detail: role,
     ...actor,
   });
+  cancelInvitationsOf(database, viewer, found.userId, findRole(database, organizationId, role));
 };
 
 export const removeMember = (database: Database, viewer: Viewer, id: string) => {
@@ -123,6 +148,7 @@ export const removeMember = (database: Database, viewer: Viewer, id: string) => 
 
   if (found.role === "owner") checkOtherOwner(database, organizationId);
 
+  cancelInvitationsOf(database, viewer, found.userId);
   database.delete(member).where(eq(member.id, id)).run();
 
   const isGone = removeUsersWithoutOrganization(database, found.userId).length > 0;

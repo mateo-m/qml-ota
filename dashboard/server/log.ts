@@ -45,10 +45,19 @@ const shown = {
   browser: activity.browser,
 };
 
+const findOrganizationId = (database: Database, slug: string) =>
+  database.select({ id: organization.id }).from(organization).where(eq(organization.slug, slug)).get()?.id ?? null;
+
+/** The settings can give a channel to another organization later, which must not read the names in this row. */
 export const logChannel = (
   database: Database,
+  slug: string,
   entry: Pick<Row, "action" | "version" | "revision"> & { readonly channel: string } & Partial<Actor>,
-) => database.insert(activity).values(entry).run();
+) =>
+  database
+    .insert(activity)
+    .values({ ...entry, organizationId: findOrganizationId(database, slug) })
+    .run();
 
 export const logOrganization = (
   database: Database,
@@ -95,11 +104,12 @@ const channelShown = {
   person: activity.person,
 };
 
-export const listActivity = (database: Database, channel: string) =>
+export const listActivity = (database: Database, slug: string, channel: string) =>
   database
     .select(channelShown)
     .from(activity)
-    .where(eq(activity.channel, channel))
+    .innerJoin(organization, eq(organization.id, activity.organizationId))
+    .where(and(eq(activity.channel, channel), eq(organization.slug, slug)))
     .orderBy(desc(activity.id))
     .limit(CHANNEL_ROWS)
     .all();
@@ -122,18 +132,13 @@ const toPage = <Entry extends { readonly id: number }>(rows: readonly Entry[]) =
 
 const isOlder = (before: number | undefined) => (before === undefined ? undefined : lt(activity.id, before));
 
-/** Each channel belongs to one organization in the settings, so its rows do not name the organization. */
-export const listOrganizationLog = (
-  database: Database,
-  { id, channels }: { readonly id: string; readonly channels: readonly string[] },
-  before?: number,
-) =>
+export const listOrganizationLog = (database: Database, id: string, before?: number) =>
   toPage(
     database
       .select(shown)
       .from(activity)
       .leftJoin(organization, eq(organization.id, activity.organizationId))
-      .where(and(or(eq(activity.organizationId, id), inArray(activity.channel, [...channels])), isOlder(before)))
+      .where(and(eq(activity.organizationId, id), isOlder(before)))
       .orderBy(desc(activity.id))
       .limit(LOG_ROWS + 1)
       .all(),

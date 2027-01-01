@@ -314,6 +314,20 @@ describe("the account of another person", () => {
     expect((await readSession(ada)).status).toBe("signed-in");
   });
 
+  test.each([
+    ["is blocked and unblocked", "PUT", "/block", "DELETE", "/block"],
+    ["is no admin for a while", "DELETE", "/admin", "PUT", "/admin"],
+  ] as const)("stays closed for an admin who %s", async (_, method, action, backMethod, backAction) => {
+    const grace = await dashboard.createPerson("member", "grace");
+
+    await send("PUT", "grace", "/admin");
+    await send("POST", "ada", "/session", grace);
+    expect((await readSession(grace)).user?.name).toBe("ada");
+    await send(method, "grace", action);
+    await send(backMethod, "grace", backAction);
+    expect((await readSession(grace)).status).toBe("signed-out");
+  });
+
   test("closes once for two requests at the same time, and the admin stays signed in", async () => {
     await enter();
     await Promise.all([leave(), leave()]);
