@@ -22,13 +22,17 @@
     "package.json#devDependencies",
     "docs"
   ],
-  "internal": [],
+  "internal": [
+    "LinkedApp",
+    "LinkedFile"
+  ],
   "external": {
     "GitHub": [
       "gh-pages"
     ],
     "Qt": [
-      "WorkerScript"
+      "WorkerScript",
+      "Qt.createQmlObject"
     ]
   },
   "examples": {
