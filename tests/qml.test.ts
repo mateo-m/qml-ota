@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -26,6 +26,11 @@ afterAll(async () => {
 test.each(TESTS)(
   "%s",
   async (name) => {
+    // The apps save their settings in the current folder, and no suite may read the failures of another.
+    const cwd = join(folder, "run", name);
+
+    mkdirSync(cwd, { recursive: true });
+
     const run = Bun.spawn(
       [
         ...runner,
@@ -33,7 +38,7 @@ test.each(TESTS)(
         ...["-input", join(folder, "tests", `${name}.qml`)],
       ],
       {
-        cwd: folder,
+        cwd,
         env: { ...process.env, QT_QPA_PLATFORM: "offscreen" },
         stdio: ["ignore", "pipe", "pipe"],
       },
