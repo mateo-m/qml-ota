@@ -39,7 +39,7 @@
     <p class="figure"><Morph text={formatNumber(opened)} /></p>
     {#if hasLive}
       <p class="share quiet">
-        <Morph text={opened > 0 ? `${formatShare(shown.live / opened)} on the live version` : "No device yet"} />
+        <Morph text={opened > 0 ? `${formatShare(shown.live, opened)} on the live version` : "No device yet"} />
       </p>
     {/if}
   </div>

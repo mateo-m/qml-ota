@@ -1,9 +1,9 @@
-import { expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, setSystemTime, test } from "bun:test";
 
 import type { Channel } from "../web/channel.ts";
 import { findProblem, readChosen } from "../web/folder.ts";
 import { describeRole } from "../web/abilities.ts";
-import { formatAgo, formatDevices, getRoleName } from "../web/format.ts";
+import { formatAgo, formatDevices, formatLogDay, formatShare, getRoleName } from "../web/format.ts";
 
 Object.assign(globalThis, { location: { origin: "http://localhost" } });
 
@@ -83,6 +83,48 @@ test("writes times and counts for a person", () => {
   expect(formatAgo(Date.now() - 86_400_000)).toBe("yesterday");
   expect(formatDevices(1)).toBe("1 device");
   expect(formatDevices(1204)).toBe("1,204 devices");
+});
+
+test("rounds a share down", () => {
+  expect(formatShare(29, 100)).toBe("29%");
+  expect(formatShare(999, 1000)).toBe("99%");
+  expect(formatShare(7, 7)).toBe("100%");
+});
+
+describe("a day", () => {
+  const zone = process.env.TZ;
+
+  // In Paris, 29 March 2026 has 23 hours, and 25 October 2026 has 25.
+  beforeAll(() => {
+    process.env.TZ = "Europe/Paris";
+  });
+
+  afterAll(() => {
+    setSystemTime();
+    process.env.TZ = zone ?? "UTC";
+  });
+
+  test.each([
+    ["2026-06-12T08:00", "2026-06-10T10:00", "2 days ago"],
+    ["2026-06-12T08:00", "2026-06-11T07:00", "yesterday"],
+    ["2026-06-12T08:00", "2026-06-11T20:00", "12 hours ago"],
+    ["2026-06-12T08:00", "2026-06-05T09:00", "7 days ago"],
+    ["2026-06-12T08:00", "2026-06-04T09:00", "Jun 4, 2026"],
+    ["2026-03-30T12:00", "2026-03-28T13:00", "2 days ago"],
+  ])("counts by the calendar: at %s, %s is %s", (now, at, text) => {
+    setSystemTime(new Date(now));
+    expect(formatAgo(new Date(at).getTime())).toBe(text);
+  });
+
+  test.each([
+    ["2026-03-30T00:30", "2026-03-29T12:00", "Yesterday"],
+    ["2026-03-30T00:30", "2026-03-28T23:45", "Mar 28, 2026"],
+    ["2026-10-25T23:30", "2026-10-24T12:00", "Yesterday"],
+    ["2026-10-25T23:30", "2026-10-25T00:15", "Today"],
+  ])("has a name when the clock changes: at %s, %s is %s", (now, at, text) => {
+    setSystemTime(new Date(now));
+    expect(formatLogDay(new Date(at).getTime())).toBe(text);
+  });
 });
 
 test("says why a folder cannot be uploaded", () => {

@@ -12,14 +12,14 @@ const time = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "sh
 
 const ago = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
 
-const WEEK = 7 * 86_400_000;
+const DAY = 86_400_000;
 
 const list = new Intl.ListFormat("en");
 
 export const formatNumber = (value: number) => number.format(value);
 
 /** Rounded down, because "100%" must not hide the last devices. */
-export const formatShare = (part: number) => share.format(Math.floor(part * 100) / 100);
+export const formatShare = (part: number, whole: number) => share.format(Math.floor((part * 100) / whole) / 100);
 
 export const formatDevices = (devices: number) => (devices === 1 ? "1 device" : `${formatNumber(devices)} devices`);
 
@@ -44,22 +44,21 @@ const clock = new Intl.DateTimeFormat("en", { timeStyle: "short" });
 
 export const formatTime = (at: number) => time.format(at);
 
-const UNITS = [
-  ["day", 86_400_000],
-  ["hour", 3_600_000],
-  ["minute", 60_000],
-] as const;
+/** The midnights between a time and now. A day can have 23 or 25 hours, so the division leaves a rest. */
+const countDays = (at: number) =>
+  Math.round((new Date().setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / DAY);
 
 /** "2 hours ago", and the date when it is more than a week ago. */
 export const formatAgo = (at: number) => {
-  const passed = Math.max(0, Date.now() - at);
-  const unit = UNITS.find(([, size]) => passed >= size);
+  const minutes = Math.floor((Date.now() - at) / 60_000);
 
-  if (!unit) return "just now";
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return ago.format(-minutes, "minute");
+  if (minutes < 24 * 60) return ago.format(-Math.floor(minutes / 60), "hour");
 
-  const [name, size] = unit;
+  const days = countDays(at);
 
-  return passed > WEEK ? date.format(at) : ago.format(-Math.floor(passed / size), name);
+  return days > 7 ? date.format(at) : ago.format(-days, "day");
 };
 
 export const formatExactTime = (at: number) => exactTime.format(at);
@@ -69,11 +68,11 @@ export const formatClock = (at: number) => clock.format(at);
 
 /** "Today", "Yesterday", or the date. */
 export const formatLogDay = (at: number) => {
-  const text = date.format(at);
+  const days = countDays(at);
 
-  if (text === date.format(Date.now())) return "Today";
+  if (days === 0) return "Today";
 
-  return text === date.format(Date.now() - 86_400_000) ? "Yesterday" : text;
+  return days === 1 ? "Yesterday" : date.format(at);
 };
 
 export const formatList = (items: readonly string[]) => list.format(items);
