@@ -60,8 +60,9 @@
     </p>
   {:else}
     <p class="quiet">
-      No device sent a report in the last {channel.days.length} days. To count your devices, set <code>reports</code> in
-      your <code>UpdateLoader</code> to this address:
+      No device sent a report in the last {channel.days.length} days. To count your devices, add
+      <code translate="no">property string otaReports</code> to the <code>settings</code> of your launcher, and set
+      <code>reports</code> in its <code>UpdateLoader</code> to this address:
     </p>
     <p class="address"><code translate="no">{location.origin}/reports/{channel.name}/</code></p>
   {/if}

@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -110,6 +110,18 @@ describe("the github storage", () => {
     expect(github.listPaths()).toContain("other.txt");
   });
 
+  test("finds a branch with any name", async () => {
+    const other = createStorage({
+      type: "github",
+      repository: "octocat/updates",
+      branch: "feature/release#1",
+      path: "updates/clock",
+    });
+
+    await other.write([{ path: "current.json", bytes: text("four") }], "Write four");
+    expect(String(await readBuffer(other, "current.json"))).toBe("four");
+  });
+
   test("says why GitHub refuses a request", async () => {
     process.env.GITHUB_TOKEN = "wrong";
 
@@ -117,6 +129,38 @@ describe("the github storage", () => {
       expect(await storage.open().catch(String)).toContain("Bad credentials (401)");
     } finally {
       process.env.GITHUB_TOKEN = TOKEN;
+    }
+  });
+});
+
+describe("a host of files that stops in the middle", () => {
+  const ANSWERS = {
+    "before its answer": () => new Promise<Response>(() => undefined),
+    "in its answer": () =>
+      new Response(
+        new ReadableStream({
+          start: (controller) => controller.enqueue(text("{")),
+        }),
+      ),
+  };
+
+  test.each(Object.entries(ANSWERS))("does not hold up the next change (%s)", async (_, fetch) => {
+    const silent = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch });
+    const timeout = AbortSignal.timeout.bind(AbortSignal);
+    const spy = spyOn(AbortSignal, "timeout").mockImplementation((ms) => timeout(ms / 1000));
+    const { GITHUB_API_URL } = process.env;
+
+    process.env.GITHUB_API_URL = silent.url.origin;
+
+    const storage = createStorage({ type: "github", repository: "octocat/updates", path: "updates/clock" });
+
+    process.env.GITHUB_API_URL = GITHUB_API_URL;
+
+    try {
+      expect(await storage.open().catch(String)).toContain("GitHub did not answer within 1 minute. Try again.");
+    } finally {
+      spy.mockRestore();
+      await silent.stop(true);
     }
   });
 });

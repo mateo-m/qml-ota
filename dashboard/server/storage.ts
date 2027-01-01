@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 
 import { listFiles } from "../../src/publish.js";
 import type { StorageConfig } from "./config.ts";
+import { withDeadline } from "./deadline.ts";
 import { createGitHubStorage } from "./github.ts";
 
 export type StoredFile = { readonly path: string; readonly bytes: Uint8Array };
@@ -44,17 +45,19 @@ const createS3Storage = (bucket: string, folder: string): Storage => {
   // Bun reads the keys, the endpoint and the region from the S3_* variables.
   const client = new Bun.S3Client({ bucket });
   const prefix = `${folder}/`;
-  const writeFile = ({ path, bytes }: StoredFile) => client.write(prefix + path, bytes, { type: Bun.file(path).type });
+  const host = "The S3 storage";
+  const writeFile = ({ path, bytes }: StoredFile, changes: number) =>
+    withDeadline({ host, changes }, () => client.write(prefix + path, bytes, { type: Bun.file(path).type }));
 
   const listPaths = async () => {
     const paths: string[] = [];
     let continuationToken: string | undefined;
 
     do {
-      const page: Bun.S3ListObjectsResponse = await client.list({
-        prefix,
-        ...(continuationToken && { continuationToken }),
-      });
+      const token = continuationToken;
+      const page: Bun.S3ListObjectsResponse = await withDeadline({ host }, () =>
+        client.list({ prefix, ...(token && { continuationToken: token }) }),
+      );
 
       for (const { key } of page.contents ?? []) paths.push(key.slice(prefix.length));
       continuationToken = page.isTruncated ? page.nextContinuationToken : undefined;
@@ -68,15 +71,21 @@ const createS3Storage = (bucket: string, folder: string): Storage => {
       const paths = await listPaths();
       const known = new Set(paths);
 
-      return { paths, read: async (path) => (known.has(path) ? client.file(prefix + path).bytes() : null) };
+      return {
+        paths,
+        read: async (path) =>
+          known.has(path) ? withDeadline({ host }, () => client.file(prefix + path).bytes()) : null,
+      };
     },
     write: async (files) => {
       const last = files.at(-1);
+      // The files go out at the same time, so each one can take as long as all of them.
+      const size = files.reduce((sum, { bytes }) => sum + bytes.length, 0);
 
-      await Promise.all(files.slice(0, -1).map(writeFile));
-      if (last) await writeFile(last);
+      await Promise.all(files.slice(0, -1).map((file) => writeFile(file, size)));
+      if (last) await writeFile(last, size);
     },
-    remove: async (path) => client.delete(prefix + path),
+    remove: (path) => withDeadline({ host, changes: 1 }, () => client.delete(prefix + path)),
   };
 };
 

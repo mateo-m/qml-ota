@@ -241,24 +241,52 @@ describe("make live", () => {
       expect(readCurrent()).toMatchObject({ version: "1.0.2" });
     });
 
-    test("does not turn updates off for a person who loses the role while they wait", async () => {
+    test("turns updates off while the page waits for the host", async () => {
       host.publish("1.0.1");
 
-      const ada = await dashboard.createPerson("admin", "ada");
       const read = dashboard.read();
 
       await asked.promise;
-
-      const answer = ada.send("DELETE", "/api/channels/clock/live");
-
-      // The change now waits for the read, and it was allowed when it came.
-      await Bun.sleep(50);
-      await changeRole("ada", "member");
+      expect((await dashboard.send("DELETE", "/api/channels/clock/live")).status).toBe(204);
+      expect(host.list()).not.toContain("current.json");
       answers.resolve();
-      await read;
-      expect((await answer).status).toBe(403);
-      expect(readCurrent()).toMatchObject({ version: "1.0.1" });
+      expect((await read).live).toMatchObject({ version: "1.0.1" });
     });
+  });
+
+  test("does not turn updates off for a person who loses the role while they wait", async () => {
+    const asked = Promise.withResolvers<void>();
+    const answers = Promise.withResolvers<void>();
+    const storage = createStorage({ type: "folder", path: host.channelFolder });
+
+    dashboard = createDashboard(host, {
+      store: {
+        ...storage,
+        open: async () => {
+          asked.resolve();
+          await answers.promise;
+
+          return storage.open();
+        },
+      },
+    });
+    await dashboard.createAccount();
+    host.publish("1.0.1");
+
+    const ada = await dashboard.createPerson("admin", "ada");
+    const read = dashboard.read();
+
+    await asked.promise;
+
+    const answer = ada.send("DELETE", "/api/channels/clock/live");
+
+    // The change now waits for the read, and it was allowed when it came.
+    await Bun.sleep(50);
+    await changeRole("ada", "member");
+    answers.resolve();
+    await read;
+    expect((await answer).status).toBe(403);
+    expect(readCurrent()).toMatchObject({ version: "1.0.1" });
   });
 
   test("writes nothing outside its folder for a name that someone put in the storage", async () => {

@@ -227,26 +227,30 @@ export const openChannel = (
     organization,
     id,
 
-    read: () =>
-      runAlone(async () => {
+    read: async () => {
+      const { snapshot, live, activity } = await runAlone(async () => {
         const snapshot = await storage.open();
         const live = await readLive(snapshot);
-        const [served, versions] = await Promise.all([readServed(live), readVersions(snapshot)]);
 
-        return {
-          name,
-          id,
-          address,
-          live,
-          served,
-          ...versions,
-          days: Array.from({ length: DAYS_SHOWN }, (_, index) =>
-            getDay(new Date(Date.now() - (DAYS_SHOWN - 1 - index) * DAY_MS)),
-          ),
-          counts: listCounts(database, name, getDay(new Date(Date.now() - (DAYS_SHOWN - 1) * DAY_MS))),
-          activity: listActivity(database, organization, name),
-        };
-      }),
+        return { snapshot, live, activity: listActivity(database, organization, name) };
+      });
+      // A host that takes long must not hold up a person who turns updates off.
+      const [served, versions] = await Promise.all([readServed(live), readVersions(snapshot)]);
+
+      return {
+        name,
+        id,
+        address,
+        live,
+        served,
+        ...versions,
+        days: Array.from({ length: DAYS_SHOWN }, (_, index) =>
+          getDay(new Date(Date.now() - (DAYS_SHOWN - 1 - index) * DAY_MS)),
+        ),
+        counts: listCounts(database, name, getDay(new Date(Date.now() - (DAYS_SHOWN - 1) * DAY_MS))),
+        activity,
+      };
+    },
 
     readIcon: async () => {
       const snapshot = await storage.open();

@@ -1,4 +1,5 @@
 import type { StorageConfig } from "./config.ts";
+import { withDeadline } from "./deadline.ts";
 import { Problem } from "./problem.ts";
 import type { Snapshot, Storage, StoredFile } from "./storage.ts";
 
@@ -31,42 +32,47 @@ export const createGitHubStorage = ({ repository, branch = "gh-pages", path: fol
   const releases = new Map<string, Uint8Array>();
   let last: { readonly commit: string; readonly snapshot: Snapshot } | null = null;
 
-  const send = async (path: string, init: RequestInit = {}, accept = "application/vnd.github+json") => {
-    const response = await fetch(root + path, {
-      ...init,
-      headers: {
-        Accept: accept,
-        Authorization: `Bearer ${process.env.GITHUB_TOKEN ?? ""}`,
-        "User-Agent": "qml-ota-dashboard",
-        "X-GitHub-Api-Version": "2022-11-28",
-      },
+  const ref = `heads/${branch.split("/").map(encodeURIComponent).join("/")}`;
+
+  const send = (path: string, init: { method?: string; body?: string } = {}, accept = "application/vnd.github+json") =>
+    withDeadline({ host: "GitHub", changes: init.body?.length ?? 0 }, async (signal) => {
+      const response = await fetch(root + path, {
+        ...init,
+        signal,
+        headers: {
+          Accept: accept,
+          Authorization: `Bearer ${process.env.GITHUB_TOKEN ?? ""}`,
+          "User-Agent": "qml-ota-dashboard",
+          "X-GitHub-Api-Version": "2022-11-28",
+        },
+      });
+
+      if (response.ok) return response.bytes();
+
+      const { message = response.statusText } = (await response.json().catch(() => ({}))) as { message?: string };
+
+      if (init.method === "PATCH" && response.status === 422) {
+        throw new Problem(409, "Someone else changed the branch at the same moment. Try again.");
+      }
+
+      throw new Problem(502, `GitHub refused the request for ${repository}: ${message} (${response.status})`);
     });
 
-    if (response.ok) return response;
+  const parse = <Answer>(bytes: Uint8Array) => JSON.parse(new TextDecoder().decode(bytes)) as Answer;
 
-    const { message = response.statusText } = (await response.json().catch(() => ({}))) as { message?: string };
-
-    if (init.method === "PATCH" && response.status === 422) {
-      throw new Problem(409, "Someone else changed the branch at the same moment. Try again.");
-    }
-
-    throw new Problem(502, `GitHub refused the request for ${repository}: ${message} (${response.status})`);
-  };
-
-  const get = async <Answer>(path: string) => (await send(path)).json() as Promise<Answer>;
+  const get = async <Answer>(path: string) => parse<Answer>(await send(path));
 
   const post = async <Answer>(path: string, body: unknown, method = "POST") =>
-    (await send(path, { method, body: JSON.stringify(body) })).json() as Promise<Answer>;
+    parse<Answer>(await send(path, { method, body: JSON.stringify(body) }));
 
-  const readHead = async () =>
-    (await get<{ object: { sha: string } }>(`/git/ref/heads/${encodeURI(branch)}`)).object.sha;
+  const readHead = async () => (await get<{ object: { sha: string } }>(`/git/ref/${ref}`)).object.sha;
 
   const readBlob = async (sha: string) => {
     const known = releases.get(sha);
 
     if (known) return known;
 
-    const bytes = await (await send(`/git/blobs/${sha}`, {}, "application/vnd.github.raw+json")).bytes();
+    const bytes = await send(`/git/blobs/${sha}`, {}, "application/vnd.github.raw+json");
 
     if (bytes.length <= RELEASE_BYTES) releases.set(sha, bytes);
 
@@ -95,7 +101,7 @@ export const createGitHubStorage = ({ repository, branch = "gh-pages", path: fol
 
     const created = await post<{ sha: string }>("/git/commits", { message, tree: tree.sha, parents: [parent] });
 
-    await post(`/git/refs/heads/${encodeURI(branch)}`, { sha: created.sha }, "PATCH");
+    await post(`/git/refs/${ref}`, { sha: created.sha }, "PATCH");
   };
 
   return {

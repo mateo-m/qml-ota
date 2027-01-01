@@ -10,6 +10,9 @@ const hash = (content: string | Uint8Array) => createHash("sha1").update(content
 
 const encode = (text: string) => new TextEncoder().encode(text);
 
+/** The second one has a character that an address uses for something else. */
+const BRANCHES = ["gh-pages", "feature/release#1"];
+
 /** The part of the GitHub API that the dashboard uses, with one repository in memory. */
 export const createGitHub = (token: string) => {
   const blobs = new Map<string, Uint8Array<ArrayBuffer>>();
@@ -69,6 +72,10 @@ export const createGitHub = (token: string) => {
 
     if (request.headers.get("authorization") !== `Bearer ${token}`) {
       return Response.json({ message: "Bad credentials" }, { status: 401 });
+    }
+
+    if (kind?.startsWith("ref") && !BRANCHES.includes(decodeURIComponent(path.split("/heads/")[1] ?? ""))) {
+      return Response.json({ message: "Not Found" }, { status: 404 });
     }
 
     if (request.method === "GET") {

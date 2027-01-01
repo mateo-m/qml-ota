@@ -92,7 +92,7 @@
   }
 
   @container (inline-size < 30rem) {
-    .action {
+    .action .button {
       display: none;
     }
   }
