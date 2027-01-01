@@ -49,3 +49,43 @@ jobs:
           path: |
             qml-ota-*.tgz
             qml-ota-*.zip
+
+  # The checks above use Qt 5.15. The last row takes the newest Qt, so a change in a later version fails here first.
+  qt6:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { qt: "6.0", package: PySide6==6.0.*, python: "3.9" }
+          - { qt: "6.1", package: PySide6==6.1.*, python: "3.9" }
+          - { qt: "6.2", package: PySide6==6.2.*, python: "3.10" }
+          - { qt: "6.3", package: PySide6-Essentials==6.3.*, python: "3.10" }
+          - { qt: "6.4", package: PySide6-Essentials==6.4.*, python: "3.10" }
+          - { qt: "6.5", package: PySide6-Essentials==6.5.*, python: "3.10" }
+          - { qt: "6.6", package: PySide6-Essentials==6.6.*, python: "3.12" }
+          - { qt: "6.7", package: PySide6-Essentials==6.7.*, python: "3.12" }
+          - { qt: "6.8", package: PySide6-Essentials==6.8.*, python: "3.12" }
+          - { qt: "6.9", package: PySide6-Essentials==6.9.*, python: "3.12" }
+          - { qt: "6.10", package: PySide6-Essentials==6.10.*, python: "3.12" }
+          - { qt: "6.11", package: PySide6-Essentials==6.11.*, python: "3.12" }
+          - { qt: newest, package: PySide6-Essentials, python: "3.14" }
+    name: Qt ${{ matrix.qt }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - uses: astral-sh/setup-uv@v7
+      - name: Install the libraries that Qt opens
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -qq --no-install-recommends libdbus-1-3 libegl1 libfontconfig1 libgl1 libglib2.0-0t64 libopengl0 libxkbcommon0
+      - name: Install Qt
+        run: |
+          uv venv --python ${{ matrix.python }} "$RUNNER_TEMP/qt"
+          uv pip install --python "$RUNNER_TEMP/qt" "${{ matrix.package }}"
+          echo "QT_PYTHON=$RUNNER_TEMP/qt/bin/python" >> "$GITHUB_ENV"
+      - run: bun ci --ignore-scripts
+      - run: bun test tests/qml.test.ts tests/open.test.ts

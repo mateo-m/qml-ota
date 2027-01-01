@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 
 import { type AppFile, type LinkedApp, linkApp } from "./link.js";
 import { signRelease } from "./sign.js";
@@ -53,6 +53,15 @@ export const listFiles = (folder: string) =>
 const readFiles = (folder: string, paths: readonly string[]): AppFile[] =>
   [...new Set(paths)].sort().map((path) => ({ path, bytes: readFileSync(join(folder, path)) }));
 
+// The start of a key in the PEM format, also in the quotes of some code.
+const PRIVATE_KEY = /PRIVATE KEY-----(?:\\[nr]|[\s"'`+,\\])*[A-Za-z0-9+/]{16}/;
+
+// CMake writes this line. With it, Qt 6 takes the types of the folder from the installed app and not from the update.
+const removePrefer = ({ path, bytes }: AppFile): AppFile =>
+  basename(path) === "qmldir"
+    ? { path, bytes: Buffer.from(Buffer.from(bytes).toString("latin1").replace(/^[ \t]*prefer[ \t].*$/gm, ""), "latin1") }
+    : { path, bytes };
+
 const hashFiles = (files: readonly AppFile[]) => {
   const hash = createHash("sha256");
 
@@ -85,13 +94,13 @@ export const publishUpdate = (update: Update): PublishedUpdate => {
 
   if (!paths.includes(entry)) throw new Error(`The files do not include the entry ${entry}`);
 
-  const files = readFiles(source, paths);
+  const files = readFiles(source, paths).map(removePrefer);
   const contentHash = hashFiles(files);
   const revision = update.revision ?? contentHash.slice(0, 24);
 
   check("revision", revision, REVISION);
 
-  if (files.some(({ bytes }) => Buffer.from(bytes).includes("PRIVATE KEY-----"))) {
+  if (files.some(({ bytes }) => PRIVATE_KEY.test(Buffer.from(bytes).toString("latin1")))) {
     throw new Error("The files of the update include a private key");
   }
 

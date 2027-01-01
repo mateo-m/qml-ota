@@ -7,12 +7,12 @@ import { createChannels } from "./channels.js";
 
 const TESTS = ["tst_release", "tst_check", "tst_loader", "tst_signed", "tst_plain", "tst_old_launchers"];
 
-// QT5_PYTHON is a Python with the PyQt5 wheel, for a computer without the Qt 5.15 tools. QT5_BIN is the folder of those tools.
-const python = process.env.QT5_PYTHON;
+// QT_PYTHON is a Python with the PyQt5 or the PySide6 wheel, for a computer without the Qt tools. QT_BIN is the folder of those tools.
+const python = process.env.QT_PYTHON;
 
 const runner = python
   ? [python, join(import.meta.dir, "qmltestrunner.py")]
-  : [join(process.env.QT5_BIN ?? "/usr/lib/qt5/bin", "qmltestrunner")];
+  : [join(process.env.QT_BIN ?? "/usr/lib/qt5/bin", "qmltestrunner")];
 
 const folder = mkdtempSync(join(tmpdir(), "qml-ota-"));
 
@@ -39,7 +39,7 @@ test.each(TESTS)(
       ],
       {
         cwd,
-        env: { ...process.env, QT_QPA_PLATFORM: "offscreen" },
+        env: { ...process.env, QT_QPA_PLATFORM: "offscreen", QT_QUICK_BACKEND: "software" },
         stdio: ["ignore", "pipe", "pipe"],
       },
     );

@@ -41,5 +41,8 @@ export const createAddresses = (files, launcher) => {
 export const wrapPage = (address) => {
   const folder = "data:," + encode("Page 1.0 ") + nest(address) + encode("\n#");
 
-  return "data:," + encode('import "') + nest(folder) + encode('" as Ota\nOta.Page {}');
+  const page = "data:," + encode('import\t"') + nest(folder) + encode('"as\tOta\nOta.Page{}');
+
+  // Qt writes these characters in this form, so a comparison with an address property finds the same text.
+  return page.replace(/[{}<>|^`]/g, encodeURIComponent);
 };

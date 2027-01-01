@@ -32,6 +32,10 @@ FocusScope {
 
     function openPage(name) { root.pageAddress = "pages/" + name + ".qml"; }
 
+    function openWholePage(name) { page.source = Qt.resolvedUrl("pages/" + name + ".qml"); }
+
+    function isOpen(name) { return page.source == Qt.resolvedUrl("pages/" + name + ".qml"); }
+
     function openLate() { late.setSource("pages/Late.qml", { label: "late" }); }
 
     function make() {

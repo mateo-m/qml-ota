@@ -20,9 +20,9 @@ afterAll(async () => {
 
 /** The folder of Qt. With only a Python that has Qt, it is a folder with a script of the same name. */
 const findQt = () => {
-  const python = process.env.QT5_PYTHON;
+  const python = process.env.QT_PYTHON;
 
-  if (!python) return process.env.QT5_BIN ?? "/usr/lib/qt5/bin";
+  if (!python) return process.env.QT_BIN ?? "/usr/lib/qt5/bin";
 
   const bin = join(folder, "bin");
   const tool = join(import.meta.dir, "qmltestrunner.py");
@@ -48,7 +48,7 @@ const check = async (name: string, body: string, options: { readonly qt?: string
 
   const command = ["check", "--channel", channelFolder, "--address", `${server.url.origin}/${name}/`];
   const run = Bun.spawn([process.execPath, join(import.meta.dir, "../src/cli.ts"), ...command], {
-    env: { ...process.env, QT5_BIN: options.qt ?? findQt() },
+    env: { ...process.env, QT_BIN: options.qt ?? findQt() },
     stdio: ["ignore", "pipe", "pipe"],
   });
   const [stdout, stderr] = await Promise.all([new Response(run.stdout).text(), new Response(run.stderr).text()]);
@@ -61,7 +61,7 @@ const check = async (name: string, body: string, options: { readonly qt?: string
 const START = "Component.onCompleted: loaded = true";
 
 test("opens a signed app that works", async () => {
-  expect(await check("works", START)).toEqual({ exitCode: 0, stderr: "The signed app opens." });
+  expect(await check("works", START)).toEqual({ exitCode: 0, stderr: expect.stringMatching(/^The signed app opens in Qt \d+\.\d+\.\d+\.$/) });
 }, 60_000);
 
 // The address of a request is a documented limit: its status is 0 in a signed app.
@@ -90,18 +90,18 @@ test("shows the messages that only the signed app has", async () => {
   const { exitCode, stderr } = await check("warns", `${START}\nLoader { id: part }\nBinding { target: part; property: "source"; value: "gone.qml" }\nImage { source: "data.json" }`);
 
   expect(exitCode).toBe(0);
-  expect(stderr).toStartWith("Warning: only the signed app reports this:\n");
+  expect(stderr).toMatch(/^Warning: only the signed app reports this in Qt \d+\.\d+\.\d+:\n/);
   expect(stderr).not.toMatch(/data:|%22/);
 }, 60_000);
 
 test("says when it cannot know", async () => {
-  expect((await check("needs-more", `${START}\nrequired property int size`)).stderr).toStartWith("The app does not open on this computer, also without a signature.");
+  expect((await check("needs-more", `${START}\nrequired property int size`)).stderr).toMatch(/^The app does not open in Qt \d+\.\d+\.\d+ on this computer, also without a signature\./);
 }, 60_000);
 
 test("goes on without Qt", async () => {
   expect(await check("no-qt", START, { qt: folder })).toEqual({
     exitCode: 0,
-    stderr: "The signed app was not opened, because qmltestrunner of Qt 5.15 is not here. Set QT5_BIN to its folder.",
+    stderr: "The signed app was not opened, because qmltestrunner of Qt is not here. Set QT_BIN to its folder.",
   });
 });
 

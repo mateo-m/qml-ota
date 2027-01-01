@@ -33,7 +33,7 @@ Item {
         channel: check.channel
         applicationId: check.applicationId
         timeout: check.timeout
-        onAnswered: {
+        onAnswered: function (release) {
             var isAvailable = release !== null && Release.isNewer(release, check.version, check.revision);
 
             internal.newestVersion = isAvailable ? release.version : "";

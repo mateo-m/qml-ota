@@ -72,6 +72,8 @@ type Core = {
   parseExprOp(left: AnyNode, start: number, location: unknown, precedence: number, isInFor: boolean): AnyNode;
   skipLineComment(size: number): void;
   pos: number;
+  getTokenFromCode(code: number): void;
+  readWord1(): string;
   readEscapedChar(isInTemplate: boolean): string;
   finishToken(type: TokenType, value: unknown): void;
   readString(quote: number): void;
@@ -91,6 +93,12 @@ const LIST = new RegExp(`\\[${SPACE}${OBJECT.source}`, "y");
 const QUOTED_KEY = new RegExp(String.raw`\{${SPACE}(?:"[^"\n]*"|'[^'\n]*'|[\d.]+)${SPACE}:`, "y");
 
 const IS_BINDING = new RegExp(`${SPACE}[:.{]`, "y");
+
+const MODIFIER = "property|readonly|default|required|virtual|override|final";
+
+const IS_MODIFIER = new RegExp(`^(?:${MODIFIER})$`);
+
+const REQUIRED_NAME = new RegExp(String.raw`required\b${SPACE}(?!(?:${MODIFIER})\b|[:.{])${NAME}`, "y");
 
 const DIRECTIVE = new RegExp(`${SPACE}(\\.(pragma|import)\\b[^\\n\\r]*)`, "y");
 
@@ -140,6 +148,13 @@ class Reader extends Base {
   override skipLineComment(size: number) {
     if (size !== 2) this.raise(this.start, "write a space in <!-- and in -->");
     super.skipLineComment(size);
+  }
+
+  // A name such as `@Deprecated` starts an annotation.
+  override getTokenFromCode(code: number) {
+    if (code !== 64) return super.getTokenFromCode(code);
+    this.pos++;
+    this.finishToken(tokTypes.name, `@${this.readWord1()}`);
   }
 
   // A text in quotes can go on after the end of a line in Qt.
@@ -197,6 +212,13 @@ class Reader extends Base {
 
       if (!isImport) {
         this.#readName();
+
+        // `pragma ComponentBehavior: Bound` is of Qt 6.
+        if (this.eat(tokTypes.colon)) {
+          do this.#readName();
+          while (this.eat(tokTypes.comma));
+        }
+
         this.eat(tokTypes.semi);
         continue;
       }
@@ -218,6 +240,8 @@ class Reader extends Base {
     }
 
     first ??= this.start;
+
+    this.#skipAnnotations();
 
     const root = this.#readObject();
 
@@ -284,12 +308,32 @@ class Reader extends Base {
     return { name, type, start, end: this.lastTokEnd, members };
   }
 
+  #skipAnnotations() {
+    while (this.type === tokTypes.name && `${this.value}`.startsWith("@")) {
+      const { start } = this;
+
+      this.#readPath();
+      if (this.type === tokTypes.braceL) this.#readMembers("", "", start);
+    }
+  }
+
   #readMember(): Member[] {
+    this.#skipAnnotations();
+
+    // `required width` is about a property of the type.
+    if (isAt(REQUIRED_NAME, this.input, this.start)) {
+      this.next();
+      this.#readName();
+      this.eat(tokTypes.semi);
+
+      return [];
+    }
+
     if (this.type === tokTypes._function) return [{ kind: "function", node: this.parseStatement(null) }];
 
     // All these words are also good names of properties.
     if (!isAt(IS_BINDING, this.input, this.end)) {
-      if (/^(?:property|readonly|default|required)$/.test(`${this.value}`)) return [this.#readProperty()];
+      if (IS_MODIFIER.test(`${this.value}`)) return [this.#readProperty()];
       if (this.value === "signal") return this.#readSignal();
       if (this.value === "enum") return this.#readEnum();
 
@@ -368,7 +412,13 @@ class Reader extends Base {
   }
 
   #readValue(): Value {
-    if (isAt(OBJECT, this.input, this.start)) return { objects: [this.#readObject()] };
+    if (this.type !== tokTypes._try && isAt(OBJECT, this.input, this.start)) {
+      const objects = [this.#readObject()];
+
+      this.eat(tokTypes.semi);
+
+      return { objects };
+    }
 
     if (isAt(LIST, this.input, this.start)) {
       const objects: QmlObject[] = [];
@@ -379,6 +429,8 @@ class Reader extends Base {
         objects.push(this.#readObject());
         if (this.type !== tokTypes.bracketR) this.expect(tokTypes.comma);
       }
+
+      this.eat(tokTypes.semi);
 
       return { objects };
     }

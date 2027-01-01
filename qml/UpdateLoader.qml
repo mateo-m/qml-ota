@@ -49,12 +49,18 @@ FocusScope {
             internal.openInstalled();
         } else {
             internal.phase = "checking";
-            if (loader.settingsReady) internal.check();
+            internal.isSigned = !Release.isUnsigned(loader.publicKeys);
+            if (!internal.isSigned) request.start();
+            else if (loader.settingsReady) internal.check();
             else internal.waitAtMost(loader.settingsTimeout);
         }
     }
 
-    onSettingsReadyChanged: if (settingsReady && internal.phase === "checking" && !internal.isExposed) internal.check()
+    onSettingsReadyChanged: {
+        if (!settingsReady || internal.phase !== "checking") return;
+        if (internal.offered) internal.openUpdate();
+        else if (internal.isSigned && !internal.isExposed) internal.check();
+    }
 
     QtObject {
         id: internal
@@ -70,31 +76,45 @@ FocusScope {
         // While the host can send an answer that stops the app.
         property bool isExposed: false
         property string record
-        readonly property string kept: (internal.isExposed || request.isOpen ? Release.MARK : "") + internal.record
+        readonly property string kept: (internal.isSigned && (internal.isExposed || request.isOpen) ? Release.MARK : "") + internal.record
 
-        onKeptChanged: loader.settings[loader.failuresProperty] = internal.kept
+        onKeptChanged: internal.save(internal.kept)
+
+        function save(record) {
+            loader.settings[loader.failuresProperty] = record;
+            // Settings of Qt writes after 500 ms, and a hostile answer can stop the app before that.
+            if (!internal.isSigned || typeof loader.settings.sync !== "function") return;
+            loader.settings.setValue(loader.failuresProperty, record);
+            loader.settings.sync();
+        }
 
         function waitAtMost(milliseconds) {
             limit.interval = milliseconds;
             limit.restart();
         }
 
-        function check() {
+        function readRecord() {
             var record = loader.settings ? loader.settings[loader.failuresProperty] : undefined;
-
-            limit.stop();
 
             if (typeof record !== "string") {
                 console.error("qml-ota: the settings have no text property " + loader.failuresProperty);
                 internal.openInstalled();
-                return;
+                return null;
             }
 
+            return record;
+        }
+
+        function check() {
+            var record = internal.readRecord();
+
+            limit.stop();
+            if (record === null) return;
             internal.record = Release.removeMark(record);
 
             if (internal.record !== record) {
                 console.warn("qml-ota: the last start ended during its check, so this start does not check for an update");
-                loader.settings[loader.failuresProperty] = internal.record;
+                internal.save(internal.record);
                 internal.openInstalled();
                 return;
             }
@@ -110,11 +130,19 @@ FocusScope {
                 internal.openInstalled();
             } else {
                 internal.offered = release;
-                internal.openUpdate();
+                if (loader.settingsReady) internal.openUpdate();
+                else internal.waitAtMost(loader.settingsTimeout);
             }
         }
 
         function openUpdate() {
+            if (!internal.isSigned) {
+                var record = internal.readRecord();
+
+                if (record === null) return;
+                internal.record = record;
+            }
+
             internal.failures = Release.countFailures(internal.record, internal.offered.revision);
 
             if (internal.failures >= Release.MOST_FAILURES) {
@@ -125,7 +153,6 @@ FocusScope {
             internal.waitAtMost(loader.downloadTimeout);
             internal.isUpdate = true;
             internal.phase = "downloading";
-            internal.isSigned = !Release.isUnsigned(loader.publicKeys);
             if (!internal.isSigned) internal.run(loader.channel + internal.offered.revision + "/" + internal.nameEntry());
         }
 
@@ -206,7 +233,7 @@ FocusScope {
         channel: loader.channel
         applicationId: loader.applicationId
         timeout: loader.checkTimeout
-        onAnswered: internal.choose(release)
+        onAnswered: function (release) { internal.choose(release); }
     }
 
     Timer {

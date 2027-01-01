@@ -4,9 +4,9 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { type Update, checkChannel, createKeyPair, publishUpdate, readPublicKey } from "../src/index.js";
+import { type Update, checkChannel, createKeyPair, publishUpdate } from "../src/index.js";
 import { linkApp } from "../src/link.js";
-import { signRelease } from "../src/sign.js";
+import { readPublicKey, signRelease } from "../src/sign.js";
 
 const ITEM = "import QtQuick 2.15\nItem {}\n";
 
@@ -85,10 +85,50 @@ describe("a linked file", () => {
     expect(readLinked({ "Root.qml": root(line) }).length).toBeGreaterThan(line.length / 2);
   });
 
+  test("can have the words of Qt 6", () => {
+    const text = [
+      "pragma ComponentBehavior: Bound",
+      "pragma ValueTypeBehavior: Addressable, Inaddressable",
+      "import QtQuick",
+      '@Deprecated { reason: "old" }',
+      "Item {",
+      '@Since { version: "2" } property int a',
+      "final property int b: 1",
+      "virtual readonly property int c: 2",
+      "required property int d",
+      "component Part: Item {}",
+      "}",
+    ].join("\n");
+
+    expect(readLinked({ "Root.qml": text })).toContain("final property int b:1\nvirtual readonly property int c:2\nrequired property int d\n");
+  });
+
   test("finds the files of its own folder without an import", () => {
     const text = readLinked({ "Root.qml": "import QtQuick 2.15\nTitle {}\n", "Title.qml": ITEM, qmldir: "Title 1.0 Title.qml\n" });
 
     expect(text.replace(/\|\d+\|/g, "|0|")).toStartWith(",/* x\nTitle 1.0 |0|\n#|/|*/");
+  });
+
+  test.each([
+    ["a property of its type that is required", "required width; required property int a", "required width;required property int a"],
+    ["a semicolon after an object", "property var a: QtObject {};", "property var a:QtObject{};"],
+    ["a binding with try", "property int a: try { 1 } catch (e) { 2 }", "property int a:try{1}catch(e){2}"],
+  ])("can have %s", (_, line, expected) => {
+    expect(readLinked({ "Root.qml": root(line) })).toContain(expected);
+  });
+
+  test("finds a type that the qmldir of a named import leaves out, as Qt does", () => {
+    const { files, warnings } = link({
+      "Root.qml": 'import QtQuick 2.15\nimport "shared" as Shared\nShared.Label { icon: "a.png" }\n',
+      "shared/Label.qml": root("property url icon"),
+      "shared/qmldir": "Button 1.0 Button.qml\n",
+      "shared/Button.qml": ITEM,
+      "a.png": "x",
+    });
+
+    expect(files.map(({ name }) => name)).toContain("shared/Label.qml");
+    expect(files.at(-1)?.text).toContain('OtaFiles.resolve("","a.png")');
+    expect(warnings).toEqual([]);
   });
 
   test("comes after the files that it uses, and the entry is the last", () => {
@@ -164,11 +204,28 @@ describe("a warning", () => {
   });
 
   test.each([
+    ["an address property", 'Image { source: "b.png" }'],
+    ["a choice", 'Image { source: on ? "a.png" : "b.png" }'],
+    ["createComponent", 'property var part: Qt.createComponent("b.png")'],
+  ])("names a file that is not there in %s", (_, line) => {
+    expect(link({ ...files, "Root.qml": root(line) }).warnings).toEqual([expect.stringMatching(/^Root\.qml, line 3: "b\.png" is not a file of the update\. /)]);
+  });
+
+  test.each([
+    ["an empty address", 'Image { source: "" }'],
+    ["a whole address", 'Image { source: "qrc:/b.png" }'],
+    ["a folder", 'property url folder: "parts/"'],
     ["an address property", 'Image { source: "a.png" }'],
     ["Qt.resolvedUrl", 'PropertyAction { property: "source"; value: Qt.resolvedUrl("a.png") }'],
     ["a text that names no file", 'PropertyAction { property: "text"; value: "b.png" }'],
   ])("is not there for %s", (_, line) => {
     expect(link({ ...files, "Root.qml": root(line) }).warnings).toEqual([]);
+  });
+
+  test("is not there for the import of a module", () => {
+    const modules = { "a.mjs": 'import { b } from "./b.mjs";\nexport const a = b;\n', "b.mjs": "export const b = 1;\n", "c.mjs": 'export { b } from "./b.mjs";\nexport * from "./a.mjs";\n' };
+
+    expect(link({ ...modules, "Root.qml": 'import QtQuick 2.15\nimport "c.mjs" as C\nItem { width: C.a }\n' }).warnings).toEqual([]);
   });
 });
 
@@ -313,6 +370,10 @@ describe("a published signed update", () => {
     expect(() => publish()).toThrow("The files of the update include a private key");
     expect(() => publish({ privateKeys: undefined })).toThrow("The files of the update include a private key");
     expect(existsSync(channelFolder)).toBe(false);
+    writeFileSync(join(source, "ota.pem"), `var key = ${JSON.stringify(privateKey)};`);
+    expect(() => publish()).toThrow("The files of the update include a private key");
+    writeFileSync(join(source, "ota.pem"), 'var start = "-----BEGIN PRIVATE KEY-----", end = "-----END PRIVATE KEY-----";');
+    expect(publish().revision).toBeString();
   });
 
   test("is part of the check of the host", async () => {

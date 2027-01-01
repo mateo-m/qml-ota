@@ -1,6 +1,6 @@
 # qml-ota
 
-Over-the-air updates for QML apps in Qt 5.15.
+Over-the-air updates for QML apps in Qt 5.15 and every later version.
 
 An installed app often cannot replace its own package, and a new package can take a long time to come through a store. With qml-ota, you put the new QML files on a static web host. The app opens them at its next start.
 
@@ -10,7 +10,7 @@ An installed app often cannot replace its own package, and a new package can tak
 - **Always starts.** When the network, the host or the update fails, the app opens its installed copy.
 - **Goes back by itself.** An update that fails three times is not tried again.
 - **Only QML in your app.** It needs no C++. A small command publishes the updates from your computer or from CI.
-- **Made on a TV.** It comes from two apps for the Freebox Player, and it works in any app for Qt 5.15.
+- **Made on a TV.** It comes from two apps for the Freebox Player, and it works in any QML app. Each change is tested in Qt 5.15 and in all versions of Qt 6.
 
 ```qml
 import QtQuick 2.15

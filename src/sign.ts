@@ -3,7 +3,7 @@ import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, sig
 import { MOST_STATEMENT, MOST_TEXT, createAddresses, createStatement, measureList } from "../qml/signed/format.mjs";
 import type { LinkedFile } from "./link.js";
 
-// Qt 5.15 takes about 30 bytes of memory for each character of an address.
+// Qt 5.15 takes 40 to 60 bytes of memory for each character of an address.
 const MOST_CHARACTERS = 8_000_000;
 
 export type KeyPair = {

@@ -53,9 +53,9 @@ const SCRIPT = /\.m?js$/;
 
 const SCHEME = /^[a-z][a-z0-9+.-]+:/i;
 
-// The address properties in the type descriptions (`plugins.qmltypes`) of Qt 5.15 that can name one file.
+// The address properties in the type descriptions (`plugins.qmltypes`) of Qt 5.15 and Qt 6.12 that can name one file.
 const QT_ADDRESSES =
-  /^(?:source|iconSource|imageSource|colorTable|opacityTable|sizeTable|noiseSource|nmeaSource|url)$/;
+  /^(?:source|iconSource|imageSource|colorTable|opacityTable|sizeTable|noiseSource|nmeaSource|keyframeSource|url)$/;
 
 const readLink = (link: string) => Number(link.replaceAll(LINK, ""));
 
@@ -155,6 +155,16 @@ const findResults = (node: AnyNode): AnyNode[] => {
   });
 
   return results;
+};
+
+/** The texts that an expression can give as they are. */
+const findTexts = (node: AnyNode): { readonly start: number; readonly text: string }[] => {
+  if (node.type === "ConditionalExpression") return [node.consequent, node.alternate].flatMap(findTexts);
+  if (node.type === "LogicalExpression") return [node.left, node.right].flatMap(findTexts);
+
+  const text = readText(node);
+
+  return text === undefined ? [] : [{ start: node.start, text }];
 };
 
 const getObjects = (object: QmlObject): QmlObject[] => [
@@ -264,7 +274,8 @@ class Linker {
 
       const bytes = this.#contents.get(path) as Uint8Array;
 
-      this.#linked.push({ name: path, text: `;base64,${Buffer.from(bytes).toString("base64")}` });
+      // Since Qt 6.10, an XMLHttpRequest reads an address without a type as US-ASCII.
+      this.#linked.push({ name: path, text: `;charset=utf-8;base64,${Buffer.from(bytes).toString("base64")}` });
     }
 
     for (const path of paths) {
@@ -419,8 +430,11 @@ class Linker {
     });
   }
 
-  /** The types of a folder for this version. Qt takes the newest one that fits, and the last of two equal ones. */
-  #readFolder(folder: string, version?: string): FolderType[] {
+  /**
+   * The types of a folder for this version. Qt takes the newest one that fits, and the last of two equal ones.
+   * With a qualifier, it also finds the `unlisted` names by their files.
+   */
+  #readFolder(folder: string, version?: string, unlisted: readonly string[] = []): FolderType[] {
     const path = posix.join(folder, "qmldir");
 
     if (!this.#contents.has(path)) return [];
@@ -443,6 +457,12 @@ class Linker {
       if (major > lastMajor || (major === lastMajor && minor >= lastMinor)) found.set(name, type);
     }
 
+    for (const name of unlisted) {
+      const target = posix.join(folder, `${name}.qml`);
+
+      if (!found.has(name) && this.#contents.has(target)) found.set(name, { name, target, version: undefined, words: [name] });
+    }
+
     return [...found.values()];
   }
 
@@ -456,7 +476,7 @@ class Linker {
     const [last = "", qualifier] = name.split(".").reverse();
     const folders = this.#findImports(new Draft(path, this.#readText(path)), imports)
       .filter((line) => line.qualifier === qualifier && !SCRIPT.test(line.target))
-      .map(({ target, version }) => this.#readFolder(target, version))
+      .map(({ target, version }) => this.#readFolder(target, version, qualifier ? [last] : []))
       .reverse();
     const own = qualifier ? [] : [this.#readFolder(posix.dirname(path))];
     const found = [...folders, ...own].flat().find((type) => type.name === last && type.target.endsWith(".qml") && type.target !== path);
@@ -520,7 +540,7 @@ class Linker {
     walk(root, (node, parent, isLocal) => {
       const text = readText(node);
 
-      if (text !== undefined && !/^(?:BinaryExpression|SwitchCase)$/.test(parent?.type ?? "")) texts.push({ node, text });
+      if (text !== undefined && !/^(?:BinaryExpression|SwitchCase|ImportDeclaration|Export(?:All|Named)Declaration)$/.test(parent?.type ?? "")) texts.push({ node, text });
 
       if (node.type === "Identifier" && isTypeName(node.name) && !isLocal(node.name)) {
         const isShort = parent?.type === "Property" && parent.shorthand;
@@ -598,6 +618,11 @@ class Linker {
 
   #wrap(draft: Draft, node: AnyNode) {
     const isList = node.type === "SequenceExpression";
+
+    for (const { start, text } of findTexts(node)) {
+      if (text === "" || /^[/#?]|\/$/.test(text) || SCHEME.test(text) || this.#isFile(draft, text)) continue;
+      this.#warn(draft, start, `${JSON.stringify(text)} is not a file of the update. Write its path from the folder of this file in Qt.resolvedUrl()`);
+    }
 
     draft.wrap(node, `${SHARED}.resolve(${JSON.stringify(joinFolder(draft.path))},${isList ? "(" : ""}`, isList ? "))" : ")");
     draft.know(node);
@@ -711,6 +736,9 @@ class Linker {
       const types = qml.types.flatMap(({ name }) => name.split(".").map((_, index, names) => names.slice(0, index + 1).join(".")));
       const used = new Set([...types, ...guestUses, ...draft.uses.map(({ name }) => name)]);
 
+      const findNames = (qualifier?: string) =>
+        [...used].flatMap((name) => (qualifier && name.startsWith(`${qualifier}.`) ? [name.split(".")[1] as string] : []));
+
       /** Reads a library from the shared script. A copy of its text in each file that uses it makes a large update. */
       const shareLibrary = (target: string, name: string) => {
         if (!this.#readScript(target).isLibrary) return false;
@@ -746,7 +774,7 @@ class Linker {
           ? []
           : SCRIPT.test(target)
             ? [this.#linkScript(target)]
-            : linkFolder(this.#readFolder(target, version), qualifier).map((line) =>
+            : linkFolder(this.#readFolder(target, version, findNames(qualifier)), qualifier).map((line) =>
                 this.#add(`qmldir: ${line.replaceAll(LINK, "")}`, () => `${line}\n#`),
               );
 

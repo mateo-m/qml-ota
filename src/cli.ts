@@ -19,7 +19,7 @@ publish  Writes the files of <source> as a new revision in the <channel> folder,
          variable QML_OTA_PRIVATE_KEY. Repeat --key to sign with more keys.
 check    Downloads the newest update from <url>, and compares each file with
          the <channel> folder. Run it before you upload current.json.
-         With Qt 5.15, it also opens a signed app once. QT5_BIN is its folder.
+         With Qt, it also opens a signed app once. QT_BIN is the folder of Qt.
 key      Makes a private key in a new <key> file, and prints its public key for
          the launcher. For a file that exists, it only prints the public key.`;
 

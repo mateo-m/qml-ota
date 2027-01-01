@@ -10,6 +10,11 @@ TestCase {
 
     readonly property string first: Server.revision + " 1"
 
+    property url own: "server.js"
+
+    // Qt 5.15 completes an address when a property gets it, and Qt 6 when a type opens it. So it can start from another folder.
+    readonly property bool isQt5: String(own) !== "server.js"
+
     name: "SignedUpdate"
 
     function open(channel, options) {
@@ -109,6 +114,58 @@ TestCase {
         compare(tests.phases, ["installed", "ready"]);
     }
 
+    function readFile() {
+        var file = Qt.createQmlObject("import Qt.labs.settings 1.0; Settings { property string otaFailures; fileName: 'plain.ini' }", tests);
+        var failures = file.otaFailures;
+
+        file.destroy();
+
+        return failures;
+    }
+
+    function close() {
+        var failures = tests.app.saved.otaFailures;
+
+        cleanup();
+
+        return { failures: failures };
+    }
+
+    // The host can still send an answer that stops the app, so the next start does without a check.
+    function test_host_that_does_not_answer_the_check() {
+        expectInstalled(open("silent", { loader: { checkTimeout: 200 } }), "checking ");
+        expectInstalled(open("signed", tests.close()), "");
+        expectUpdate(open("signed", tests.close()));
+    }
+
+    function test_late_answer_to_the_check() {
+        expectInstalled(open("late", { loader: { checkTimeout: 100 } }), "checking ");
+        tryCompare(tests.app.saved, "otaFailures", "");
+    }
+
+    function test_app_that_ends_during_the_check_data() { return [{ tag: "no failures", failures: "" }, { tag: "failures", failures: Server.revision + " 2" }]; }
+
+    function test_app_that_ends_during_the_check(row) {
+        open("silent", { failures: row.failures });
+        // Settings writes its file after 500 ms, and a hostile answer can stop the app before that.
+        compare(readFile(), "checking " + row.failures);
+        expectInstalled(open("signed", tests.close()), row.failures);
+        compare(readFile(), row.failures);
+        compare(tests.phases, ["checking", "installed", "ready"]);
+        expectUpdate(open("signed", tests.close()));
+    }
+
+    // After the time limit, the mark stays for as long as Qt reads the answer. Here Qt must stop, because the host does not.
+    function test_check_without_an_end_data() { return [{ tag: "endless" }, { tag: "late-endless" }]; }
+
+    function test_check_without_an_end(row) {
+        var loader = open(row.tag, { loader: { checkTimeout: 300 } });
+
+        tryCompare(loader, "ready", true);
+        compare(loader.isUpdate, false);
+        tryCompare(tests.app.saved, "otaFailures", "");
+    }
+
     function test_host_that_stops() {
         var loader = open("signed-silent", { loader: { downloadTimeout: 300, settingsTimeout: 60000 } });
 
@@ -136,7 +193,7 @@ TestCase {
         expectUpdate(open("signed", { failures: failures }));
     }
 
-    // Qt 5.15 opens the file of a WorkerScript only from the device, so this launcher cannot check anything.
+    // Qt opens the file of a WorkerScript only from the device, so this launcher cannot check anything.
     function test_launcher_from_a_server() {
         expectInstalled(open("signed-for-all", { app: Server.address + "/hosted", loader: { downloadTimeout: 300 } }), tests.first);
     }
@@ -161,7 +218,7 @@ TestCase {
 
     function test_older_signed_update() { expectInstalled(open("signed-older"), ""); }
 
-    // An update without a signature shows what Qt itself does.
+    // An update without a signature shows what Qt itself does. A signed one does what Qt 5.15 does, in every version.
     function test_files_of_the_update_data() { return [{ tag: "signed-app" }, { tag: "unsigned-app", keys: [] }]; }
 
     function test_files_of_the_update(row) {
@@ -178,7 +235,7 @@ TestCase {
         verify(item.shared > 0);
         tryCompare(item, "city", "Zürich");
         tryCompare(item.icon, "status", Image.Ready);
-        tryCompare(item.badge, "status", Image.Ready);
+        tryCompare(item.badge, "status", row.keys && !tests.isQt5 ? Image.Error : Image.Ready);
         tryCompare(item.named, "status", Image.Ready);
         tryCompare(item.list.itemAt(0), "status", Image.Ready);
         // The two badges and the root count in one copy of the library.
@@ -194,7 +251,8 @@ TestCase {
 
         var app = loader.item;
         var widths = {
-            block: 2, blockOfProperty: 2, binding: 2, defaultProperty: 1, index: 1, query: 2, argument: 1, nextLine: 2, takenFunction: 1, textOfAPart: 3
+            block: 2, blockOfProperty: 2, binding: 2, defaultProperty: 1, index: 1, query: 2, argument: 1, nextLine: 2, takenFunction: 1,
+            textOfAPart: row.keys && !tests.isQt5 ? 1 : 3
         };
 
         for (var name in widths) tryVerify(function () { return app.getWidths()[name] === widths[name]; }, 2000, name);
@@ -223,6 +281,9 @@ TestCase {
         compare(loader.item.late.item.text, "<late>");
         compare(loader.item.made.text, "<made>");
         compare(loader.item.shared, opened + 3);
+        loader.item.openWholePage("Late");
+        compare(loader.item.isOpen("Late"), true);
+        compare(loader.item.isOpen("None"), false);
         loader.item.openPage("None");
         tryCompare(loader.item.page, "status", Loader.Error);
     }

@@ -16,7 +16,7 @@ WorkerScript {
     }
 
     source: "worker.mjs"
-    onMessage: {
+    onMessage: function (messageObject) {
         if (messageObject.problem) {
             console.error("qml-ota: refused the signed update: " + messageObject.problem);
             update.checked("");

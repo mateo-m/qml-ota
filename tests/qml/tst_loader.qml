@@ -206,6 +206,7 @@ TestCase {
 
     function test_no_answer_data() {
         return [
+            { tag: "silent", loader: { checkTimeout: 200 } },
             { tag: "gone" },
             { tag: "page" },
             { tag: "wrong-id" },
@@ -219,16 +220,25 @@ TestCase {
         compare(tests.phases, ["checking", "installed", "ready"]);
     }
 
-    // The host can still send an answer that stops the app, so the next start does without a check.
-    function test_host_that_is_silent() {
-        expectInstalled(open("silent", { loader: { checkTimeout: 200 } }), "checking ");
-        expectInstalled(open("newer", { saved: tests.close() }), "");
+    function test_late_answer() {
+        expectInstalled(open("late", { loader: { checkTimeout: 100 } }), "");
+        wait(600);
+        expectInstalled(tests.app.loader, "");
+    }
+
+    // Only an app with keys does not trust its host, so without keys each start checks for an update.
+    function test_app_that_ends_during_the_check() {
+        open("silent");
+        wait(100);
+        compare(tests.app.saved.otaFailures, "");
         expectUpdate(open("newer", { saved: tests.close() }));
     }
 
-    function test_late_answer() {
-        expectInstalled(open("late", { loader: { checkTimeout: 100 } }), "checking ");
-        tryCompare(tests.app.saved, "otaFailures", "");
+    function test_up_to_date_before_the_settings_are_ready() {
+        var loader = open("same", { readyAfterMs: 60000 });
+
+        tryCompare(loader, "ready", true, 2000);
+        compare(loader.isUpToDate, true);
     }
 
     function test_up_to_date_data() {
@@ -271,32 +281,6 @@ TestCase {
         cleanup();
 
         return saved;
-    }
-
-    function test_app_that_ends_during_the_check_data() { return [{ tag: "no failures", failures: "" }, { tag: "failures", failures: Server.revision + " 2" }]; }
-
-    function test_app_that_ends_during_the_check(row) {
-        var loader = open("silent", { saved: { otaFailures: row.failures } });
-
-        tryCompare(tests.app.saved, "otaFailures", "checking " + row.failures);
-
-        var saved = tests.close();
-
-        // The host possibly stopped the app, so one start does without it. A person who closed the app gets the update one start later.
-        expectInstalled(open("newer", { saved: saved }), row.failures);
-        compare(tests.phases, ["checking", "installed", "ready"]);
-        expectUpdate(open("newer", { saved: tests.close() }));
-    }
-
-    // After the time limit, the mark stays for as long as Qt reads the answer. Here Qt must stop, because the host does not.
-    function test_host_that_sends_without_an_end_data() { return [{ tag: "endless" }, { tag: "late-endless" }]; }
-
-    function test_host_that_sends_without_an_end(row) {
-        var loader = open(row.tag, { loader: { checkTimeout: 300 } });
-
-        tryCompare(loader, "ready", true);
-        compare(loader.isUpdate, false);
-        tryCompare(tests.app.saved, "otaFailures", "");
     }
 
     function test_server_that_goes_away() {
