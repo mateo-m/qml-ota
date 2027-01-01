@@ -1,5 +1,5 @@
 {
- "wiki": "cfd3c9e997bf5616787e856edc6cd660febec6c1",
+ "wiki": "238c684614ac98e0d363552aabf5e8caa95cf8b2",
  "files": {
   ".github/workflows/ci.yml": "ee80cf35a883",
   ".github/workflows/release.yml": "4354b1f971d9",
@@ -108,8 +108,6 @@
   "Getting-started#example": {
    "text": "eda548182c1f",
    "code": {
-    "qml/ReleaseRequest.qml#applicationId": "7f2b66db9737",
-    "qml/ReleaseRequest.qml#channel": "c02eb160c46c",
     "qml/ReleaseRequest.qml#start": "1b93e4940c78",
     "qml/UpdateLoader.qml": "003762474a1c",
     "qml/UpdateLoader.qml#applicationId": "7f2b66db9737",
@@ -125,6 +123,7 @@
     "qml/UpdateLoader.qml#settingsReady": "170064268395",
     "qml/UpdateLoader.qml#start": "46e0be3d296a",
     "qml/UpdateLoader.qml#version": "dbe7ef9bb77b",
+    "qml/release.js": "77ffd13de724",
     "src/cli.ts": "c7c8df3a19b5",
     "src/cli.ts#USAGE": "e3d522ce4de7",
     "src/cli.ts#readCommand": "448c45f6966e"
@@ -334,7 +333,6 @@
     "qml/UpdateLoader.qml#startTimeout": "24fe8157bb13",
     "qml/UpdateLoader.qml#updateProperties": "baa823ac88b9",
     "qml/UpdateLoader.qml#version": "dbe7ef9bb77b",
-    "qml/release.js": "77ffd13de724",
     "qml/release.js#parse": "dd459c3080b5",
     "src/cli.ts#readCommand": "448c45f6966e",
     "src/publish.ts#API": "ebed181b4225",
@@ -361,11 +359,9 @@
   "Protocol#currentjson": {
    "text": "f30e3ce01cc2",
    "code": {
-    "qml/ReleaseRequest.qml#applicationId": "7f2b66db9737",
     "qml/ReleaseRequest.qml#start": "1b93e4940c78",
     "qml/UpdateCheck.qml#applicationId": "7f2b66db9737",
     "qml/UpdateLoader.qml#applicationId": "7f2b66db9737",
-    "qml/release.js": "77ffd13de724",
     "qml/release.js#isRevision": "45b4b5856abc",
     "qml/release.js#isVersion": "22e74a9ec54d",
     "qml/release.js#parse": "dd459c3080b5",
@@ -374,8 +370,8 @@
     "src/publish.ts#Update": "53a6133bb953"
    }
   },
-  "Protocol#requests": {
-   "text": "511da50e96f5",
+  "Protocol#launcher-requests": {
+   "text": "c595ee56c327",
    "code": {
     "qml/ReleaseRequest.qml": "9ea3847b06e4",
     "qml/ReleaseRequest.qml#answered": "a087cf19daa3",
@@ -389,8 +385,6 @@
     "qml/ReleaseRequest.qml#start": "1b93e4940c78",
     "qml/ReleaseRequest.qml#timeout": "c7e8057b2211",
     "qml/qmldir": "3c014aa6de7a",
-    "src/check.ts#CheckedUpdate": "587f1df42566",
-    "src/check.ts#REQUESTS": "4489f81c7105",
     "src/cli.ts#readCommand": "448c45f6966e",
     "src/publish.ts#PublishedUpdate": "52a63d68a7d2",
     "src/publish.ts#Update": "53a6133bb953",
@@ -431,7 +425,6 @@
    "text": "893d8e857d47",
    "code": {
     "qml/qmldir": "3c014aa6de7a",
-    "qml/release.js": "77ffd13de724",
     "qml/release.js#isNewer": "909f6734f860",
     "src/publish.ts#PublishedUpdate": "52a63d68a7d2",
     "src/publish.ts#SERVABLE_NAME": "0b6452bfb3cb",
@@ -466,7 +459,6 @@
   "Publishing#go-back-to-an-older-version": {
    "text": "08fc97e2c2a8",
    "code": {
-    "qml/release.js": "77ffd13de724",
     "qml/release.js#isNewer": "909f6734f860",
     "src/cli.ts#readCommand": "448c45f6966e",
     "src/publish.ts#API": "ebed181b4225",
@@ -511,48 +503,19 @@
   "QML-types#methods": {
    "text": "2c05f511e8e3",
    "code": {
-    "qml/ReleaseRequest.qml#channel": "c02eb160c46c",
     "qml/ReleaseRequest.qml#start": "1b93e4940c78",
     "qml/UpdateLoader.qml": "003762474a1c",
-    "qml/UpdateLoader.qml#Connections": "6ae2dccb95be",
-    "qml/UpdateLoader.qml#Connections.onStatusChanged": "60a08dda7834",
-    "qml/UpdateLoader.qml#Connections.target": "471e451741eb",
-    "qml/UpdateLoader.qml#Connections:2": "c19ce69b6c5b",
-    "qml/UpdateLoader.qml#Connections:2.ignoreUnknownSignals": "6564fc82e3c2",
-    "qml/UpdateLoader.qml#Connections:2.onLoadedChanged": "df9b5f886cfb",
-    "qml/UpdateLoader.qml#Connections:2.target": "69e9c3e9863f",
     "qml/UpdateLoader.qml#internal": "a432c651b0e4",
-    "qml/UpdateLoader.qml#internal.accept": "d105cca07281",
-    "qml/UpdateLoader.qml#internal.choose": "160d672b27e9",
-    "qml/UpdateLoader.qml#internal.create": "24375f38ca71",
-    "qml/UpdateLoader.qml#internal.failures": "7083582e8de4",
-    "qml/UpdateLoader.qml#internal.load": "268da9161b00",
-    "qml/UpdateLoader.qml#internal.offered": "52b70cc1a240",
     "qml/UpdateLoader.qml#internal.openInstalled": "57c9199c73c1",
-    "qml/UpdateLoader.qml#internal.openUpdate": "9ff86e607b8c",
     "qml/UpdateLoader.qml#internal.phase": "2348a955c56d",
-    "qml/UpdateLoader.qml#internal.waitAtMost": "7d02084f9df9",
-    "qml/UpdateLoader.qml#limit": "03bd0b9bc902",
-    "qml/UpdateLoader.qml#limit.onTriggered": "c29e9334420f",
-    "qml/UpdateLoader.qml#onSettingsReadyChanged": "6da469153f94",
     "qml/UpdateLoader.qml#request": "b7ec6c73864f",
-    "qml/UpdateLoader.qml#request.applicationId": "dbbce452b88e",
-    "qml/UpdateLoader.qml#request.channel": "3ac7e8dc1f4e",
-    "qml/UpdateLoader.qml#request.onAnswered": "7fadd9fa6716",
-    "qml/UpdateLoader.qml#request.timeout": "10e8306ea2bb",
-    "qml/UpdateLoader.qml#slot.anchors.fill": "a9455e549c6b",
-    "qml/UpdateLoader.qml#slot.asynchronous": "1d33920fe3bf",
-    "qml/UpdateLoader.qml#slot.focus": "d9417a553de4",
-    "qml/UpdateLoader.qml#slot.onLoaded": "4251b160c362",
-    "qml/UpdateLoader.qml#slot.onStatusChanged": "e3efe7d47bef",
-    "qml/UpdateLoader.qml#start": "46e0be3d296a"
+    "qml/UpdateLoader.qml#start": "46e0be3d296a",
+    "qml/release.js": "77ffd13de724"
    }
   },
   "QML-types#on-a-freebox-player": {
    "text": "5f4d40e07e6f",
    "code": {
-    "qml/ReleaseRequest.qml#applicationId": "7f2b66db9737",
-    "qml/ReleaseRequest.qml#channel": "c02eb160c46c",
     "qml/ReleaseRequest.qml#start": "1b93e4940c78",
     "qml/UpdateLoader.qml": "003762474a1c",
     "qml/UpdateLoader.qml#Connections:2.onFailed": "c8186292d5fd",
@@ -568,72 +531,39 @@
     "qml/UpdateLoader.qml#settingsReady": "170064268395",
     "qml/UpdateLoader.qml#slot.onStatusChanged": "e3efe7d47bef",
     "qml/UpdateLoader.qml#start": "46e0be3d296a",
-    "qml/UpdateLoader.qml#version": "dbe7ef9bb77b"
+    "qml/UpdateLoader.qml#version": "dbe7ef9bb77b",
+    "qml/release.js": "77ffd13de724"
    }
   },
   "QML-types#properties-to-read": {
    "text": "fb91ade0312a",
    "code": {
-    "qml/ReleaseRequest.qml#channel": "c02eb160c46c",
     "qml/ReleaseRequest.qml#start": "1b93e4940c78",
     "qml/UpdateLoader.qml": "003762474a1c",
-    "qml/UpdateLoader.qml#Connections": "6ae2dccb95be",
-    "qml/UpdateLoader.qml#Connections.onStatusChanged": "60a08dda7834",
-    "qml/UpdateLoader.qml#Connections.target": "471e451741eb",
-    "qml/UpdateLoader.qml#Connections:2": "c19ce69b6c5b",
-    "qml/UpdateLoader.qml#Connections:2.ignoreUnknownSignals": "6564fc82e3c2",
-    "qml/UpdateLoader.qml#Connections:2.onLoadedChanged": "df9b5f886cfb",
-    "qml/UpdateLoader.qml#Connections:2.target": "69e9c3e9863f",
     "qml/UpdateLoader.qml#internal": "a432c651b0e4",
     "qml/UpdateLoader.qml#internal.accept": "d105cca07281",
-    "qml/UpdateLoader.qml#internal.choose": "160d672b27e9",
     "qml/UpdateLoader.qml#internal.component": "69a92efeaccc",
     "qml/UpdateLoader.qml#internal.create": "24375f38ca71",
-    "qml/UpdateLoader.qml#internal.failures": "7083582e8de4",
     "qml/UpdateLoader.qml#internal.isUpToDate": "415d7b6559ed",
     "qml/UpdateLoader.qml#internal.isUpdate": "154ce5715a23",
-    "qml/UpdateLoader.qml#internal.load": "268da9161b00",
-    "qml/UpdateLoader.qml#internal.offered": "52b70cc1a240",
     "qml/UpdateLoader.qml#internal.openInstalled": "57c9199c73c1",
-    "qml/UpdateLoader.qml#internal.openUpdate": "9ff86e607b8c",
     "qml/UpdateLoader.qml#internal.phase": "2348a955c56d",
-    "qml/UpdateLoader.qml#internal.waitAtMost": "7d02084f9df9",
     "qml/UpdateLoader.qml#isUpToDate": "8289c59664f4",
     "qml/UpdateLoader.qml#isUpdate": "03f9761055b2",
     "qml/UpdateLoader.qml#item": "38e04b79b7fe",
-    "qml/UpdateLoader.qml#limit": "03bd0b9bc902",
-    "qml/UpdateLoader.qml#limit.onTriggered": "c29e9334420f",
-    "qml/UpdateLoader.qml#onSettingsReadyChanged": "6da469153f94",
     "qml/UpdateLoader.qml#phase": "3d300ae85918",
     "qml/UpdateLoader.qml#progress": "475f767df6cc",
     "qml/UpdateLoader.qml#ready": "811e27dd6765",
     "qml/UpdateLoader.qml#request": "b7ec6c73864f",
-    "qml/UpdateLoader.qml#request.applicationId": "dbbce452b88e",
-    "qml/UpdateLoader.qml#request.channel": "3ac7e8dc1f4e",
-    "qml/UpdateLoader.qml#request.onAnswered": "7fadd9fa6716",
-    "qml/UpdateLoader.qml#request.timeout": "10e8306ea2bb",
     "qml/UpdateLoader.qml#slot": "2b22d65a5ce0",
-    "qml/UpdateLoader.qml#slot.anchors.fill": "a9455e549c6b",
-    "qml/UpdateLoader.qml#slot.asynchronous": "1d33920fe3bf",
-    "qml/UpdateLoader.qml#slot.focus": "d9417a553de4",
-    "qml/UpdateLoader.qml#slot.onLoaded": "4251b160c362",
-    "qml/UpdateLoader.qml#slot.onStatusChanged": "e3efe7d47bef",
-    "qml/UpdateLoader.qml#start": "46e0be3d296a"
+    "qml/UpdateLoader.qml#start": "46e0be3d296a",
+    "qml/release.js": "77ffd13de724"
    }
   },
   "QML-types#properties-to-set": {
    "text": "9ad10c9a269f",
    "code": {
-    "qml/ReleaseRequest.qml#applicationId": "7f2b66db9737",
-    "qml/ReleaseRequest.qml#channel": "c02eb160c46c",
     "qml/UpdateLoader.qml": "003762474a1c",
-    "qml/UpdateLoader.qml#Connections": "6ae2dccb95be",
-    "qml/UpdateLoader.qml#Connections.onStatusChanged": "60a08dda7834",
-    "qml/UpdateLoader.qml#Connections.target": "471e451741eb",
-    "qml/UpdateLoader.qml#Connections:2": "c19ce69b6c5b",
-    "qml/UpdateLoader.qml#Connections:2.ignoreUnknownSignals": "6564fc82e3c2",
-    "qml/UpdateLoader.qml#Connections:2.onLoadedChanged": "df9b5f886cfb",
-    "qml/UpdateLoader.qml#Connections:2.target": "69e9c3e9863f",
     "qml/UpdateLoader.qml#applicationId": "7f2b66db9737",
     "qml/UpdateLoader.qml#asynchronous": "5f33a7469221",
     "qml/UpdateLoader.qml#channel": "c02eb160c46c",
@@ -642,30 +572,10 @@
     "qml/UpdateLoader.qml#entry": "7b582f2cebb7",
     "qml/UpdateLoader.qml#failuresProperty": "1121c5b71311",
     "qml/UpdateLoader.qml#installedProperties": "2012faf2ffcd",
-    "qml/UpdateLoader.qml#internal.accept": "d105cca07281",
-    "qml/UpdateLoader.qml#internal.choose": "160d672b27e9",
-    "qml/UpdateLoader.qml#internal.create": "24375f38ca71",
-    "qml/UpdateLoader.qml#internal.failures": "7083582e8de4",
-    "qml/UpdateLoader.qml#internal.load": "268da9161b00",
-    "qml/UpdateLoader.qml#internal.offered": "52b70cc1a240",
-    "qml/UpdateLoader.qml#internal.openUpdate": "9ff86e607b8c",
-    "qml/UpdateLoader.qml#internal.waitAtMost": "7d02084f9df9",
-    "qml/UpdateLoader.qml#limit": "03bd0b9bc902",
-    "qml/UpdateLoader.qml#limit.onTriggered": "c29e9334420f",
-    "qml/UpdateLoader.qml#onSettingsReadyChanged": "6da469153f94",
-    "qml/UpdateLoader.qml#request.applicationId": "dbbce452b88e",
-    "qml/UpdateLoader.qml#request.channel": "3ac7e8dc1f4e",
-    "qml/UpdateLoader.qml#request.onAnswered": "7fadd9fa6716",
-    "qml/UpdateLoader.qml#request.timeout": "10e8306ea2bb",
     "qml/UpdateLoader.qml#revision": "6e525ab2a4d1",
     "qml/UpdateLoader.qml#settings": "921e2ddad14d",
     "qml/UpdateLoader.qml#settingsReady": "170064268395",
     "qml/UpdateLoader.qml#settingsTimeout": "6c8934174134",
-    "qml/UpdateLoader.qml#slot.anchors.fill": "a9455e549c6b",
-    "qml/UpdateLoader.qml#slot.asynchronous": "1d33920fe3bf",
-    "qml/UpdateLoader.qml#slot.focus": "d9417a553de4",
-    "qml/UpdateLoader.qml#slot.onLoaded": "4251b160c362",
-    "qml/UpdateLoader.qml#slot.onStatusChanged": "e3efe7d47bef",
     "qml/UpdateLoader.qml#startTimeout": "24fe8157bb13",
     "qml/UpdateLoader.qml#updateProperties": "baa823ac88b9",
     "qml/UpdateLoader.qml#version": "dbe7ef9bb77b",
@@ -702,10 +612,7 @@
    "text": "ee26c54b651a",
    "code": {
     "qml/ReleaseRequest.qml": "9ea3847b06e4",
-    "qml/ReleaseRequest.qml#applicationId": "7f2b66db9737",
-    "qml/ReleaseRequest.qml#channel": "c02eb160c46c",
     "qml/ReleaseRequest.qml#start": "1b93e4940c78",
-    "qml/ReleaseRequest.qml#timeout": "c7e8057b2211",
     "qml/UpdateCheck.qml": "a5e254e6750b",
     "qml/UpdateCheck.qml#applicationId": "7f2b66db9737",
     "qml/UpdateCheck.qml#channel": "c02eb160c46c",
@@ -727,9 +634,10 @@
    }
   },
   "QML-types#updateloader": {
-   "text": "9bc8aa8790ad",
+   "text": "35c5ee587a5f",
    "code": {
-    "qml/UpdateLoader.qml": "003762474a1c"
+    "qml/UpdateLoader.qml": "003762474a1c",
+    "qml/UpdateLoader.qml#slot.focus": "d9417a553de4"
    }
   },
   "README#documentation": {
@@ -746,8 +654,6 @@
    "text": "7b016d9e9eee",
    "code": {
     "docs/update.webp": "1c6553f15bb0",
-    "qml/ReleaseRequest.qml#applicationId": "7f2b66db9737",
-    "qml/ReleaseRequest.qml#channel": "c02eb160c46c",
     "qml/ReleaseRequest.qml#start": "1b93e4940c78",
     "qml/UpdateLoader.qml": "003762474a1c",
     "qml/UpdateLoader.qml#applicationId": "7f2b66db9737",
@@ -760,7 +666,8 @@
     "qml/UpdateLoader.qml#settings": "921e2ddad14d",
     "qml/UpdateLoader.qml#settingsReady": "170064268395",
     "qml/UpdateLoader.qml#start": "46e0be3d296a",
-    "qml/UpdateLoader.qml#version": "dbe7ef9bb77b"
+    "qml/UpdateLoader.qml#version": "dbe7ef9bb77b",
+    "qml/release.js": "77ffd13de724"
    }
   },
   "The-publisher#checkchannel": {
