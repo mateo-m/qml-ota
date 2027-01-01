@@ -30,8 +30,9 @@ jobs:
           echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           docker buildx create --use
           tags=(-t "$IMAGE:${GITHUB_REF_NAME#v}")
-          # A version such as 1.0.0-beta.1 is not for everyone.
-          if [[ "$GITHUB_REF_NAME" != *-* ]]; then tags+=(-t "$IMAGE:latest"); fi
+          # Neither a version such as 1.0.0-beta.1 nor a fix for an older version is the latest one.
+          newest=$(git ls-remote --tags --refs origin 'v*' | sed 's|.*/v||' | grep -v - | sort -V | tail -n 1)
+          if [ "$GITHUB_REF_NAME" = "v$newest" ]; then tags+=(-t "$IMAGE:latest"); fi
           docker buildx build --push --platform linux/amd64,linux/arm64 -f dashboard/Dockerfile "${tags[@]}" .
 
   release:
