@@ -8,6 +8,8 @@ Item {
     property string applicationId
     property int timeout
     property var pending: null
+    // Also after the time limit, because the host can still answer.
+    property bool isOpen: false
 
     // Each start() gives one answer. It is null when the channel has no valid release.
     signal answered(var release)
@@ -22,6 +24,9 @@ Item {
 
         request.pending = xhr;
         xhr.onreadystatechange = function () {
+            request.isOpen = xhr.readyState !== XMLHttpRequest.DONE;
+            // In Qt 5.15, abort() in the event of the headers stops the app.
+            if (request.pending !== xhr) Qt.callLater(request.stop, xhr);
             if (xhr.readyState !== XMLHttpRequest.DONE || request.pending !== xhr) return;
             request.finish(xhr.status === 200 ? Release.parse(xhr.responseText, request.applicationId) : null);
         };
@@ -30,9 +35,16 @@ Item {
         xhr.send();
     }
 
+    // A silent request goes on without a reader. In Qt 5.15, abort() while the HTTP/2 connection opens blocks every later request to that host.
+    function stop(xhr) {
+        if (xhr.readyState === XMLHttpRequest.HEADERS_RECEIVED || xhr.readyState === XMLHttpRequest.LOADING) xhr.abort();
+    }
+
     function finish(release) {
-        // A late request goes on without a reader. In Qt 5.15, abort() while the HTTP/2 connection opens blocks every later request to that host.
+        var xhr = request.pending;
+
         request.pending = null;
+        if (xhr) request.stop(xhr);
         limit.stop();
         if (!release) console.warn("qml-ota: no valid release at " + (request.channel || "an empty address"));
         request.answered(release);

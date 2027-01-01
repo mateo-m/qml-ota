@@ -2,6 +2,19 @@
 
 var MOST_FAILURES = 3;
 
+var MARK = "checking ";
+
+// Everyone can sign for these keys. The list is that of ge25519_has_small_order() in libsodium 1.0.20, which also ignores the highest bit.
+var WEAK_KEYS = [
+    "0000000000000000000000000000000000000000000000000000000000000000",
+    "0100000000000000000000000000000000000000000000000000000000000000",
+    "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
+    "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
+    "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+    "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+    "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"
+];
+
 function isChannel(address) {
     return /^(https:\/\/([a-z0-9.-]+|\[[0-9a-f:.]+\])|http:\/\/(127\.0\.0\.1|localhost|\[::1\]))(:\d{1,5})?\/([a-z0-9_~-][a-z0-9_.~-]*\/)+$/i.test(address);
 }
@@ -36,11 +49,17 @@ function isUnsigned(keys) {
     return !!keys && typeof keys === "object" && keys.length === 0;
 }
 
+function isWeak(key) {
+    var highest = parseInt(key.slice(62), 16) % 128;
+
+    return WEAK_KEYS.indexOf(key.slice(0, 62) + (highest < 16 ? "0" : "") + highest.toString(16)) !== -1;
+}
+
 function areKeys(keys) {
     if (!keys || typeof keys !== "object" || !(keys.length > 0)) return false;
 
     for (var index = 0; index < keys.length; index++) {
-        if (typeof keys[index] !== "string" || !/^[a-f0-9]{64}$/.test(keys[index])) return false;
+        if (typeof keys[index] !== "string" || !/^[a-f0-9]{64}$/.test(keys[index]) || isWeak(keys[index])) return false;
     }
 
     return true;
@@ -55,6 +74,10 @@ function isNewer(release, version, revision) {
     }
 
     return revision !== "" && release.revision !== revision;
+}
+
+function removeMark(record) {
+    return record.indexOf(MARK) === 0 ? record.slice(MARK.length) : record;
 }
 
 function countFailures(record, revision) {

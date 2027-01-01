@@ -45,15 +45,16 @@ FocusScope {
             console.error("qml-ota: the version is not three numbers: " + loader.version);
             internal.openInstalled();
         } else if (!Release.isUnsigned(loader.publicKeys) && !Release.areKeys(loader.publicKeys)) {
-            console.error("qml-ota: publicKeys is not a list of keys with 64 hexadecimal characters");
+            console.error("qml-ota: publicKeys is not a list of public keys that \"qml-ota key\" printed");
             internal.openInstalled();
         } else {
             internal.phase = "checking";
-            request.start();
+            if (loader.settingsReady) internal.check();
+            else internal.waitAtMost(loader.settingsTimeout);
         }
     }
 
-    onSettingsReadyChanged: if (settingsReady && internal.offered) internal.openUpdate()
+    onSettingsReadyChanged: if (settingsReady && internal.phase === "checking" && !internal.isExposed) internal.check()
 
     QtObject {
         id: internal
@@ -66,10 +67,40 @@ FocusScope {
         property var offered: null
         property var component: null
         property bool isSigned: false
+        // While the host can send an answer that stops the app.
+        property bool isExposed: false
+        property string record
+        readonly property string kept: (internal.isExposed || request.isOpen ? Release.MARK : "") + internal.record
+
+        onKeptChanged: loader.settings[loader.failuresProperty] = internal.kept
 
         function waitAtMost(milliseconds) {
             limit.interval = milliseconds;
             limit.restart();
+        }
+
+        function check() {
+            var record = loader.settings ? loader.settings[loader.failuresProperty] : undefined;
+
+            limit.stop();
+
+            if (typeof record !== "string") {
+                console.error("qml-ota: the settings have no text property " + loader.failuresProperty);
+                internal.openInstalled();
+                return;
+            }
+
+            internal.record = Release.removeMark(record);
+
+            if (internal.record !== record) {
+                console.warn("qml-ota: the last start ended during its check, so this start does not check for an update");
+                loader.settings[loader.failuresProperty] = internal.record;
+                internal.openInstalled();
+                return;
+            }
+
+            internal.isExposed = true;
+            request.start();
         }
 
         function choose(release) {
@@ -79,23 +110,12 @@ FocusScope {
                 internal.openInstalled();
             } else {
                 internal.offered = release;
-                if (loader.settingsReady) internal.openUpdate();
-                else internal.waitAtMost(loader.settingsTimeout);
+                internal.openUpdate();
             }
         }
 
         function openUpdate() {
-            if (internal.phase !== "checking") return;
-
-            var record = loader.settings ? loader.settings[loader.failuresProperty] : undefined;
-
-            if (typeof record !== "string") {
-                console.error("qml-ota: the settings have no text property " + loader.failuresProperty);
-                internal.openInstalled();
-                return;
-            }
-
-            internal.failures = Release.countFailures(record, internal.offered.revision);
+            internal.failures = Release.countFailures(internal.record, internal.offered.revision);
 
             if (internal.failures >= Release.MOST_FAILURES) {
                 internal.openInstalled();
@@ -105,25 +125,32 @@ FocusScope {
             internal.waitAtMost(loader.downloadTimeout);
             internal.isUpdate = true;
             internal.phase = "downloading";
-            // A version that stops the app cannot report it, so the start counts as a failure until the version reports that it is ready.
-            internal.keepFailure();
-            if (Release.isUnsigned(loader.publicKeys)) internal.load(loader.channel + internal.offered.revision + "/" + internal.nameEntry());
-            else internal.isSigned = true;
+            internal.isSigned = !Release.isUnsigned(loader.publicKeys);
+            if (!internal.isSigned) internal.run(loader.channel + internal.offered.revision + "/" + internal.nameEntry());
         }
 
         function nameEntry() { return String(loader.entry).split("/").pop(); }
 
         function openChecked(address) {
-            if (address !== "") internal.load(address);
+            if (address !== "") internal.run(address);
             // The check is still in its own signal here, and Qt deletes its context at once.
             else Qt.callLater(internal.openInstalled);
         }
 
-        function keepFailure() { loader.settings[loader.failuresProperty] = internal.offered.revision + " " + (internal.failures + 1); }
+        function run(address) {
+            // A version that stops the app cannot report it, so the start counts as a failure until the version reports that it is ready.
+            internal.keepFailure();
+            internal.isExposed = false;
+            internal.load(address);
+        }
+
+        function keepFailure() { internal.record = internal.offered.revision + " " + (internal.failures + 1); }
 
         function openInstalled() {
             if (internal.phase === "installed" || internal.phase === "error" || (internal.phase === "ready" && !internal.isUpdate)) return;
             slot.setSource("");
+            if (internal.isUpdate && internal.isExposed) internal.keepFailure();
+            internal.isExposed = false;
             internal.isUpdate = false;
             internal.phase = "installed";
             internal.load(loader.entry);
@@ -169,7 +196,7 @@ FocusScope {
             limit.stop();
             internal.phase = "ready";
             slot.forceActiveFocus();
-            if (internal.isUpdate) loader.settings[loader.failuresProperty] = "";
+            if (internal.isUpdate) internal.record = "";
         }
     }
 

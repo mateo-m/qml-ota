@@ -9,6 +9,9 @@ declare module "*/qml/signed/format.mjs" {
     readonly files: readonly SignedFile[];
   };
 
+  export const MOST_TEXT: number;
+  export const MOST_STATEMENT: number;
+  export const measureList: (files: readonly SignedFile[]) => number;
   export const createStatement: (update: SignedUpdate, hashes: readonly string[]) => string;
   export const createAddresses: (files: readonly SignedFile[], launcher: string) => string[];
 }

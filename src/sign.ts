@@ -1,6 +1,6 @@
 import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, sign } from "node:crypto";
 
-import { createAddresses, createStatement } from "../qml/signed/format.mjs";
+import { MOST_STATEMENT, MOST_TEXT, createAddresses, createStatement, measureList } from "../qml/signed/format.mjs";
 import type { LinkedFile } from "./link.js";
 
 // Qt 5.15 takes about 30 bytes of memory for each character of an address.
@@ -53,12 +53,20 @@ export const signRelease = (release: Release, privateKeys: readonly string[]) =>
     throw new Error(`The signed update is too large for Qt: ${length} characters in the addresses of its code, and the limit is ${MOST_CHARACTERS}`);
   }
 
+  if (measureList(release.files) > MOST_STATEMENT) {
+    throw new Error(`The signed update has too many files: ${release.files.length} with ${measureList(release.files)} characters in their list, and the limit is ${MOST_STATEMENT}`);
+  }
+
   const hashes = release.files.map(({ text }) => createHash("sha256").update(text).digest("hex"));
   const statement = Buffer.from(createStatement(release, hashes));
   const signatures = privateKeys.map((key) => [readPublicKey(key), sign(null, statement, readPrivateKey(key)).toString("hex")]);
 
-  return `${JSON.stringify({ signatures: Object.fromEntries(signatures), files: release.files }).replace(
+  const text = `${JSON.stringify({ signatures: Object.fromEntries(signatures), files: release.files }).replace(
     /[^\0-~]/g,
     (character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`,
   )}\n`;
+
+  if (text.length > MOST_TEXT) throw new Error(`The signed update is too large: ${text.length} characters, and the limit is ${MOST_TEXT}`);
+
+  return text;
 };

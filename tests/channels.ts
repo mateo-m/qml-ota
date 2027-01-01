@@ -1,5 +1,6 @@
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { gzipSync } from "node:zlib";
 
 import { type Update, nameSignedFile, publishUpdate } from "../src/publish.js";
 import { createKeyPair } from "../src/sign.js";
@@ -14,7 +15,13 @@ const LATE_MS = 400;
 
 const GONE = Symbol("the server has no such file");
 
-type Answer = string | typeof SILENT | typeof LATE | typeof GONE;
+const ENDLESS = Symbol("the server never stops to send");
+
+const LATE_ENDLESS = Symbol("the server starts after LATE_MS, and never stops to send");
+
+const COMPRESSED = Symbol("the server sends a small file that is large after Qt opens it");
+
+type Answer = string | typeof SILENT | typeof LATE | typeof GONE | typeof ENDLESS | typeof LATE_ENDLESS | typeof COMPRESSED;
 
 const keys = createKeyPair();
 
@@ -69,6 +76,8 @@ const damaged = (damage: (signed: Signed) => unknown) => signed({ damage });
 
 const findFile = ({ files }: Signed, name: string) => files.find((file) => file.name === name) as SignedFile;
 
+const BROKEN = "import QtQuick 2.15\nItem { gone: 1 }\n";
+
 const EVIL = root("Component.onCompleted: { origin = 'evil'; loaded = true }");
 
 const signedChannels: Readonly<Record<string, Channel>> = {
@@ -76,6 +85,8 @@ const signedChannels: Readonly<Record<string, Channel>> = {
   "signed-for-all": signed({ hasFiles: true }),
   "signed-app": signed({ app: "signed-app" }),
   "unsigned-app": { app: "signed-app" },
+  "signed-cases": signed({ app: "cases" }),
+  "unsigned-cases": { app: "cases" },
   "signed-by-another-key": signed({ privateKeys: [otherKeys.privateKey] }),
   "signed-by-both-keys": signed({ privateKeys: [otherKeys.privateKey, keys.privateKey] }),
   "signed-late": signed({ answers: { [SIGNED]: LATE } }),
@@ -107,10 +118,14 @@ const signedChannels: Readonly<Record<string, Channel>> = {
     update.files.splice(1, 1);
   }),
   "text-in-list": damaged((update) => update.files.forEach((file) => Object.assign(file, { text: [file.text] }))),
+  "signed-compressed": signed({ answers: { [SIGNED]: COMPRESSED } }),
+  "signed-many-files": damaged((update) => {
+    for (let index = 0; index < 5000; index++) update.files.unshift({ name: `${index}.qml`, text: "," });
+  }),
   "other-app": signed({ update: { id: "org.example.other" }, answers: { "current.json": JSON.stringify(release) } }),
   "other-version": signed({ answers: { "current.json": JSON.stringify({ ...release, version: "1.0.2" }) } }),
   "other-entry": signed({ files: { "Other.qml": EVIL }, update: { entry: "Other.qml" } }),
-  "signed-broken": signed({ files: { "Root.qml": "Item {" } }),
+  "signed-broken": signed({ files: { "Root.qml": BROKEN } }),
   "signed-fails": signed({
     files: { "Root.qml": root("Timer { interval: 20; running: true; onTriggered: root.failed() }") },
   }),
@@ -150,6 +165,8 @@ const channels: Readonly<Record<string, Channel>> = {
     },
   },
   silent: answer(SILENT),
+  endless: answer(ENDLESS),
+  "late-endless": answer(LATE_ENDLESS),
   late: answer(LATE),
   gone: answer(GONE),
   empty: answer(""),
@@ -218,14 +235,14 @@ const publishForOldLaunchers = (folder: string, address: string) => {
     filter: (path) => !path.endsWith("main.qml"),
   });
 
-  for (const [name, files] of Object.entries({ works: {}, broken: { "Root.qml": "Item {" } })) {
+  for (const [name, files] of Object.entries({ works: {}, broken: { "Root.qml": BROKEN } })) {
     const source = join(folder, "source", `old-property-${name}`);
 
     createSource("app", source, files);
     publishUpdate({ ...property, privateKeys: [keys.privateKey], source, channelFolder: join(site, `old-property-${name}`) });
   }
 
-  for (const [name, files] of Object.entries({ works: {}, broken: { "App.qml": "Item {" } })) {
+  for (const [name, files] of Object.entries({ works: {}, broken: { "App.qml": BROKEN } })) {
     const channelFolder = join(site, `old-signals-${name}`);
     const source = join(folder, "source", `old-signals-${name}`);
     const installed = join(folder, "installed", `old-signals-${name}`);
@@ -247,6 +264,15 @@ export const createChannels = (folder: string) => {
   const site = join(folder, "site");
   const answers = new Map<string, Answer | Answer[]>();
   const removed = new Set<string>();
+
+  const sendWithoutEnd = () => {
+    let timer: Timer;
+    const start = (controller: ReadableStreamDefaultController) => {
+      timer = setInterval(() => controller.enqueue(" ".repeat(1000)), 10);
+    };
+
+    return new Response(new ReadableStream({ start, cancel: () => clearInterval(timer) }));
+  };
 
   rmSync(folder, { recursive: true, force: true });
 
@@ -272,6 +298,9 @@ export const createChannels = (folder: string) => {
         return new Response("Removed");
       }
 
+      if (answer === COMPRESSED) return new Response(gzipSync(Buffer.alloc(17_000_000, " ")), { headers: { "Content-Encoding": "gzip" } });
+      if (answer === LATE_ENDLESS) await Bun.sleep(LATE_MS);
+      if (answer === ENDLESS || answer === LATE_ENDLESS) return sendWithoutEnd();
       if (answer === SILENT) return await Promise.withResolvers<Response>().promise;
       if (answer === LATE) await Bun.sleep(LATE_MS);
 

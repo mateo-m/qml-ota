@@ -1,6 +1,15 @@
 // The publisher and the launcher both use this file. An installed launcher keeps its copy, so a change here needs a new domain line.
 export const DOMAIN = "qml-ota signed update 1";
 
+/** The most characters in a signed file. A larger one from a hostile host would keep the launcher busy for too long. */
+export const MOST_TEXT = 16000000;
+
+/** The most characters in the text that the key signs. */
+export const MOST_STATEMENT = 200000;
+
+/** Counts the characters that the list of files adds to the signed text, before there is a hash. */
+export const measureList = (files) => files.reduce((sum, { name }) => sum + 66 + name.length, 0);
+
 /** The text that the key signs. `hashes` are the SHA-256 hashes of the texts of the files, in the same order. */
 export const createStatement = ({ id, api, version, revision, files }, hashes) =>
   [DOMAIN, id, api, version, revision, ...files.map(({ name }, index) => `${hashes[index]} ${name}`)].join("\n") + "\n";

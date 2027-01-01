@@ -61,6 +61,32 @@ TestCase {
         compare(Release.parse(text, "org.example.clock"), row.isRight ? { version: answer.version, revision: answer.revision } : null);
     }
 
+    // The signature of a key of small order says nothing, because everyone can make one.
+    function test_keys_of_small_order_data() {
+        var eight = ["26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc", "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03"];
+        var middle = "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff";
+        var zeros = middle.replace(/f/g, "0");
+
+        return [
+            "00" + zeros + "00", "00" + zeros + "80",
+            "01" + zeros + "00", "01" + zeros + "80",
+            eight[0] + "05", eight[0] + "85",
+            eight[1] + "7a", eight[1] + "fa",
+            "ec" + middle + "7f", "ec" + middle + "ff",
+            "ed" + middle + "7f", "ed" + middle + "ff",
+            "ee" + middle + "7f", "ee" + middle + "ff"
+        ].map(function (key) { return { tag: key }; });
+    }
+
+    function test_keys_of_small_order(row) {
+        // The first test key of RFC 8032.
+        var key = "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a";
+
+        compare(Release.areKeys([key]), true);
+        compare(Release.areKeys([row.tag]), false);
+        compare(Release.areKeys([key, row.tag]), false);
+    }
+
     function test_newer_data() {
         return [
             { tag: "higher", published: "1.0.1", revision: "", isNewer: true },

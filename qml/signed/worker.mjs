@@ -1,4 +1,4 @@
-import { createAddresses, createStatement } from "./format.mjs";
+import { MOST_STATEMENT, MOST_TEXT, createAddresses, createStatement, measureList } from "./format.mjs";
 import nacl from "./nacl.mjs";
 import sha256 from "./sha256.mjs";
 
@@ -28,9 +28,12 @@ const isSignedBy = (key, signatures, statement) => {
 const isFile = ({ name, text }) => typeof text === "string" && typeof name === "string" && !/[\r\n]/.test(name);
 
 const readUpdate = (text, { id, version, revision, keys, entry, launcher }) => {
+  if (text.length > MOST_TEXT) throw new Error("the answer is too long");
+
   const { signatures, files } = JSON.parse(text);
 
   if (!files.every(isFile)) throw new Error("the list of files is damaged");
+  if (measureList(files) > MOST_STATEMENT) throw new Error("the list of files is too long");
 
   const hashes = files.map((file) => toHex(sha256(toBytes(file.text))));
   const statement = toBytes(createStatement({ id, api: 1, version, revision, files }, hashes));
