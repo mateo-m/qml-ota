@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -182,6 +182,70 @@ describe("a host of files that stops in the middle", () => {
     } finally {
       spy.mockRestore();
       await silent.stop(true);
+    }
+  });
+});
+
+describe("the s3 storage", () => {
+  const { S3Client } = Bun;
+
+  const keys = { accessKeyId: "test", secretAccessKey: "a-secret-for-the-test", region: "us-east-1" };
+
+  // Bun reads the S3_* variables only when it starts.
+  const openStorage = (endpoint: string) => {
+    const open = (options: Bun.S3Options) => new S3Client({ ...options, ...keys, endpoint });
+
+    // The types of the spy do not know a class.
+    spyOn(Bun, "S3Client").mockImplementation(open as never);
+
+    return createStorage({ type: "s3", bucket: "updates", path: "updates/clock" });
+  };
+
+  const NOTHING = { paths: [], read: async () => null };
+
+  const changes: Record<string, (storage: Storage) => Promise<void>> = {
+    write: (storage) => storage.write([{ path: "current.json", bytes: text("{}") }], "Write", NOTHING),
+    remove: (storage) => storage.remove("current.json", "Remove", NOTHING),
+  };
+
+  afterEach(() => mock.restore());
+
+  test.each(Object.entries(changes))("stops a change that takes too long (%s)", async (_, change) => {
+    const stopped = Promise.withResolvers<string>();
+    const silent = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: ({ signal }) => {
+        signal.addEventListener("abort", () => stopped.resolve("stopped"));
+
+        return new Promise<Response>(() => undefined);
+      },
+    });
+    const timeout = AbortSignal.timeout.bind(AbortSignal);
+
+    spyOn(AbortSignal, "timeout").mockImplementation((ms) => timeout(ms / 300));
+
+    try {
+      expect(await change(openStorage(silent.url.origin)).catch(String)).toContain("did not answer within 1 minute");
+      expect(await Promise.race([stopped.promise, Bun.sleep(1000)])).toBe("stopped");
+    } finally {
+      await silent.stop(true);
+    }
+  });
+
+  test.each(Object.entries(changes))("says why the host refuses a change (%s)", async (_, change) => {
+    const strict = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: () => new Response("<Error><Code>AccessDenied</Code></Error>", { status: 403 }),
+    });
+
+    try {
+      expect(await change(openStorage(strict.url.origin)).catch(String)).toContain(
+        "The S3 storage refused the change: AccessDenied (403)",
+      );
+    } finally {
+      await strict.stop(true);
     }
   });
 });

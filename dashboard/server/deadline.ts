@@ -17,7 +17,7 @@ export const withDeadline = <Result>(
   const signal = AbortSignal.timeout(minutes * 60_000);
   const late = Promise.withResolvers<never>();
 
-  // The S3 client of Bun takes no signal, so the end of the signal has to end the wait too.
+  // The S3 client of Bun takes no signal for a question, so the end of the signal has to end the wait too.
   signal.addEventListener("abort", () => {
     const time = minutes === 1 ? "1 minute" : `${minutes} minutes`;
     const next =

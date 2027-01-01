@@ -5,6 +5,10 @@ import { listFiles } from "../../src/publish.js";
 import type { StorageConfig } from "./config.ts";
 import { withDeadline } from "./deadline.ts";
 import { createGitHubStorage } from "./github.ts";
+import { Problem } from "./problem.ts";
+
+/** An address for one change works for as long as the change can take. */
+const LINK_SECONDS = 5 * 60;
 
 export type StoredFile = { readonly path: string; readonly bytes: Uint8Array };
 
@@ -49,8 +53,23 @@ const createS3Storage = (bucket: string, folder: string): Storage => {
   const client = new Bun.S3Client({ bucket });
   const prefix = `${folder}/`;
   const host = "The S3 storage";
+
+  // Nothing can stop a change of the client of Bun, and a late one would undo what someone does after it.
+  const send = (path: string, changes: number, init: { method: "PUT" | "DELETE"; body?: Uint8Array<ArrayBuffer> }) =>
+    withDeadline({ host, changes }, async (signal) => {
+      const address = client.presign(prefix + path, { method: init.method, expiresIn: LINK_SECONDS });
+      const response = await fetch(address, { ...init, signal, headers: { "content-type": Bun.file(path).type } });
+      const answer = await response.text();
+
+      if (response.ok) return;
+
+      const reason = /<Code>([^<]+)/.exec(answer)?.[1] ?? response.statusText;
+
+      throw new Problem(502, `${host} refused the change: ${reason} (${response.status})`);
+    });
+
   const writeFile = ({ path, bytes }: StoredFile, changes: number) =>
-    withDeadline({ host, changes }, () => client.write(prefix + path, bytes, { type: Bun.file(path).type }));
+    send(path, changes, { method: "PUT", body: new Uint8Array(bytes) });
 
   const listPaths = async () => {
     const paths: string[] = [];
@@ -88,7 +107,7 @@ const createS3Storage = (bucket: string, folder: string): Storage => {
       await Promise.all(files.slice(0, -1).map((file) => writeFile(file, size)));
       if (last) await writeFile(last, size);
     },
-    remove: (path) => withDeadline({ host, changes: 1 }, () => client.delete(prefix + path)),
+    remove: (path) => send(path, 1, { method: "DELETE" }),
   };
 };
 
