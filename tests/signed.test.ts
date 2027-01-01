@@ -1,0 +1,330 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { createHash, generateKeyPairSync, sign } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { type Update, checkChannel, createKeyPair, publishUpdate, readPublicKey } from "../src/index.js";
+import { linkApp } from "../src/link.js";
+import { signRelease } from "../src/sign.js";
+
+const ITEM = "import QtQuick 2.15\nItem {}\n";
+
+// The first test key of RFC 8032, section 7.1. Everyone knows it.
+const TEST_SEED = "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60";
+
+const PUBLIC_KEY = "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a";
+
+const PKCS8_START = "302e020100300506032b657004220420";
+
+const PRIVATE_KEY = `-----BEGIN ${"PRIVATE KEY"}-----\n${Buffer.from(PKCS8_START + TEST_SEED, "hex").toString("base64")}\n-----END ${"PRIVATE KEY"}-----\n`;
+
+const importSigned = (name: string) => import(join(import.meta.dir, "../qml/signed", name));
+
+const link = (files: Readonly<Record<string, string>>) => {
+  const bytes = Object.entries(files).map(([path, text]) => ({ path, bytes: new TextEncoder().encode(text) }));
+
+  return linkApp(bytes, "Root.qml");
+};
+
+const readLinked = (files: Readonly<Record<string, string>>) => link(files).files.at(-1)?.text.replaceAll("\u0001", "|") ?? "";
+
+/** A root file with these lines in its object. */
+const root = (...lines: string[]) => `import QtQuick 2.15\nItem {\n${lines.join("\n")}\n}\n`;
+
+describe("a linked file", () => {
+  const wrapped = (value: string) => `OtaFiles.resolve("", ${value})`;
+
+  test.each([
+    ["an image", 'Image { source: "a.png" }', `source:${wrapped('"a.png"')}`],
+    ["a choice", 'Image { source: on ? "a.png" : "b.png" }', `source:${wrapped('on ? "a.png":"b.png"')}`],
+    ["a choice on two lines", 'Image {\nsource: on\n? "a.png"\n: "b.png"\nwidth: 1 }', `source:${wrapped('on\n? "a.png"\n:"b.png"')}\nwidth:1`],
+    ["an address property", 'property url icon: "a.png"', `property url icon:${wrapped('"a.png"')}`],
+    ["an alias", 'property alias icon: image.source\nfunction set() { root.icon = "a.png" }\nImage { id: image }', `root.icon=${wrapped('"a.png"')}`],
+    ["an assignment", 'function set() { image.source = "a.png"; go() }', `image.source=${wrapped('"a.png"')};go()`],
+    ["resolvedUrl", 'property var icon: Qt.resolvedUrl("a.png")', `property var icon:${wrapped('"a.png"')}`],
+    ["createComponent", 'property var page: Qt.createComponent("Page.qml", item)', `Qt.createComponent(${wrapped('"Page.qml"')},item)`],
+    ["setSource", 'function set() { page.setSource("Page.qml", { a: 1 }) }', `page.setSource(${wrapped('"Page.qml"')},{a:1})`],
+  ])("gives the address of %s to the launcher", (_, line, expected) => {
+    expect(readLinked({ "Root.qml": root(line) })).toContain(expected);
+  });
+
+  test.each([
+    ["a comparison", 'property var all: list.filter(function (a) { return a.source == "a.png" })'],
+    ["a strict comparison", 'property bool on: image.source === "a.png"'],
+    ["an inequality", 'property bool on: image.source !== "a.png"'],
+    ["a list element", 'ListModel { ListElement { source: "a.png" } }'],
+    ["a key of an object", 'property var all: ({ source: "a.png" })'],
+    ["a text", 'property string text: "source: a.png"'],
+    ["an alias", "property alias source: image.source"],
+    ["a group", "source { width: 1 }"],
+  ])("does not change %s", (_, line) => {
+    expect(readLinked({ "Root.qml": root(line) })).not.toContain("resolve(");
+  });
+
+  test("keeps texts, regular expressions and templates, and loses comments", () => {
+    const lines = ['property var all: ["/* a  b", /[/*]  "/g, `a  ${ 1 + 2 }  /* b */`] /* c */', "/* d */ property int b: 8 / 2 / 1"];
+
+    expect(readLinked({ "Root.qml": root(...lines) })).toContain('["/* a  b",/[/*]  "/g,`a  ${ 1 + 2}  /* b */`]\nproperty int b:8 / 2 / 1');
+  });
+
+  test("finds the files of its own folder without an import", () => {
+    const text = readLinked({ "Root.qml": "import QtQuick 2.15\nTitle {}\n", "Title.qml": ITEM, qmldir: "Title 1.0 Title.qml\n" });
+
+    expect(text.replace(/\|\d+\|/g, "|0|")).toStartWith(",/* x\nTitle 1.0 |0|\n#|/|*/");
+  });
+
+  test("comes after the files that it uses, and the entry is the last", () => {
+    const { files } = link({
+      "Root.qml": 'import QtQuick 2.15\nimport "parts"\nHand {}\n',
+      "parts/Hand.qml": ITEM,
+      "parts/qmldir": "Hand 1.0 Hand.qml\n",
+      "zebra.png": "x",
+    });
+
+    expect(files.at(-1)?.name).toBe("Root.qml");
+    expect(files.map(({ name }) => name)).toContain("zebra.png");
+    files.forEach(({ text }, position) => {
+      for (const [, next] of text.matchAll(/\u0001(\d+)\u0001/g)) expect(Number(next)).toBeLessThan(position);
+    });
+  });
+});
+
+describe("an update that cannot be signed", () => {
+  const qmldir = "A 1.0 A.qml\nB 1.0 B.qml\n";
+
+  test.each<[string, Record<string, string>]>([
+    ["files that use each other: A.qml, B.qml, A.qml", { "Root.qml": "A {}", "A.qml": "B {}", "B.qml": "A {}", qmldir }],
+    ["Root.qml, line 1: a signed update cannot import https://example.org/a.js", { "Root.qml": 'import "https://example.org/a.js" as A\nItem {}' }],
+    ["Root.qml, line 2: parts/qmldir is not in the update", { "Root.qml": 'import QtQuick 2.15\nimport "parts"\nItem {}' }],
+    ["Root.qml, line 1: a.js is not in the update", { "Root.qml": 'import "a.js" as A\nItem {}' }],
+    ["Root.qml, line 1: the import of a.js has no name", { "Root.qml": 'import "a.js"\nItem {}', "a.js": "" }],
+    ["Root.qml, line 3: a signed update cannot use Qt.include()", { "Root.qml": root('property var a: Qt.include("a.js")') }],
+    ["Root.qml, line 3: a signed update cannot have a WorkerScript", { "Root.qml": root('WorkerScript { source: "a.js" }') }],
+    ["Root.qml, line 3: a signed update uses the name OtaFiles itself", { "Root.qml": root("property int a: OtaFiles.b") }],
+    ["Root.qml has the control character U+0001", { "Root.qml": root('property string a: "\u0001"') }],
+    ["Cannot read Root.qml, line 3", { "Root.qml": root('property string a: "b') }],
+  ])("%s", (message, files) => {
+    expect(() => link(files)).toThrow(message);
+  });
+
+  test("text that is not UTF-8", () => {
+    expect(() => linkApp([{ path: "Root.qml", bytes: Uint8Array.of(0xff) }], "Root.qml")).toThrow("Root.qml is not UTF-8 text");
+  });
+
+  test("names a file that the entry does not use, and goes on", () => {
+    const { files, leftOut } = link({ "Root.qml": ITEM, "Late.qml": root('WorkerScript { source: "a.js" }') });
+
+    expect(files.map(({ name }) => name)).not.toContain("Late.qml");
+    expect(leftOut).toEqual([{ path: "Late.qml", reason: expect.stringContaining("WorkerScript") }]);
+  });
+
+  test("code that is too large for Qt", () => {
+    const files = [{ name: "Root.qml", text: `,${"a".repeat(8_000_000)}` }];
+
+    expect(() => signRelease({ id: "org.example.clock", api: 1, version: "1.0.1", revision: "0123456789abcdef", files }, [PRIVATE_KEY])).toThrow("too large for Qt");
+  });
+});
+
+describe("the signature", () => {
+  const files = [
+    { name: "a.qml", text: ",é" },
+    { name: "Root.qml", text: ",b" },
+  ];
+  const release = { id: "org.example.clock", api: 1, version: "1.0.1", revision: "0123456789abcdef", files };
+
+  // The hashes come from sha256sum. Installed launchers build the same text, so it can never change.
+  const statement = `qml-ota signed update 1
+org.example.clock
+1
+1.0.1
+0123456789abcdef
+aa9ade697df449bf5d8ef1572c8c78adadfa40f8b474a689aed3030c7c20e1fc a.qml
+9019dc6e33b1575523470be2d38ac90594439ba705352b50ac02abbc0b4bfbab Root.qml
+`;
+
+  test("covers the app, the protocol, the version, the revision, and each name and hash", () => {
+    const signed = JSON.parse(signRelease(release, [PRIVATE_KEY]));
+
+    expect(signed).toEqual({ signatures: { [PUBLIC_KEY]: sign(null, Buffer.from(statement), PRIVATE_KEY).toString("hex") }, files });
+  });
+
+  test("is in an ASCII file", () => {
+    expect(signRelease(release, [PRIVATE_KEY])).toMatch(/^[\n -~]+$/);
+  });
+
+  test("can come from more than one key", () => {
+    const other = createKeyPair();
+    const { signatures } = JSON.parse(signRelease(release, [PRIVATE_KEY, other.privateKey]));
+
+    expect(Object.keys(signatures).sort()).toEqual([PUBLIC_KEY, other.publicKey].sort());
+  });
+
+  test("has the public key of RFC 8032", () => expect(readPublicKey(PRIVATE_KEY)).toBe(PUBLIC_KEY));
+
+  test("does not show a wrong key", () => {
+    const wrong = generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey.export({ format: "pem", type: "pkcs8" }).toString();
+
+    for (const text of ["secret-text", "", wrong, PRIVATE_KEY.replace("MC4C", "AAAA")]) {
+      expect(() => readPublicKey(text)).toThrow(/^The private key is not an Ed25519 key in the PEM format$/);
+    }
+  });
+});
+
+describe("the code from other authors", () => {
+  // The hashes of the files in the npm packages.
+  test.each([
+    ["nacl.mjs", "6bcd37a3b20dce913f82d4b23e4e2b661058b4b953df8a3f8c45d56ac4f72447"],
+    ["sha256.mjs", "08abbd6528bcc26760f49399b9064b87199b9245ad22eea283f30fcffd79c8b3"],
+  ])("%s has no change but its first and last line", (name, hash) => {
+    const text = readFileSync(join(import.meta.dir, "../qml/signed", name), "utf8");
+    const original = text.slice(text.indexOf("\n") + 1, text.lastIndexOf("export default"));
+
+    expect(createHash("sha256").update(original).digest("hex")).toBe(hash);
+  });
+
+  test("agrees with Node.js", async () => {
+    const { default: nacl } = await importSigned("nacl.mjs");
+    const { default: sha256 } = await importSigned("sha256.mjs");
+    const key = new Uint8Array(Buffer.from(PUBLIC_KEY, "hex"));
+
+    for (let size = 0; size < 200; size += 7) {
+      const message = new Uint8Array(size).fill(size);
+      const signature = new Uint8Array(sign(null, message, PRIVATE_KEY));
+
+      expect(Buffer.from(sha256(message)).toString("hex")).toBe(createHash("sha256").update(message).digest("hex"));
+      expect(nacl.sign.detached.verify(message, signature, key)).toBe(true);
+      signature[size % 64] = (signature[size % 64] as number) ^ 1;
+      expect(nacl.sign.detached.verify(message, signature, key)).toBe(false);
+    }
+  });
+});
+
+describe("a published signed update", () => {
+  const { publicKey, privateKey } = createKeyPair();
+
+  let folder: string;
+
+  let source: string;
+
+  let channelFolder: string;
+
+  const publish = (changes: Partial<Update> = {}) =>
+    publishUpdate({
+      ...{ id: "org.example.clock", version: "1.0.1", entry: "Root.qml", source, channelFolder, privateKeys: [privateKey] },
+      ...changes,
+    });
+
+  const list = () =>
+    readdirSync(channelFolder, { recursive: true })
+      .map((path) => `${path}`.replaceAll("\\", "/"))
+      .sort();
+
+  const run = (args: readonly string[], env: Readonly<Record<string, string>> = {}) => {
+    const command = [process.execPath, join(import.meta.dir, "../src/cli.ts"), ...args];
+    const { exitCode, stdout, stderr } = Bun.spawnSync(command, { env: { ...process.env, ...env } });
+
+    return { exitCode, stdout: stdout.toString().trim(), stderr: stderr.toString().trim() };
+  };
+
+  const createArgs = () => [
+    ...["publish", "--id", "org.example.clock", "--version", "1.0.1", "--entry", "Root.qml"],
+    ...["--source", source, "--channel", channelFolder],
+  ];
+
+  const readSigners = (revision: string) =>
+    Object.keys(JSON.parse(readFileSync(join(channelFolder, `${revision}.signed.json`), "utf8")).signatures);
+
+  beforeEach(() => {
+    folder = mkdtempSync(join(tmpdir(), "qml-ota-signed-"));
+    source = join(folder, "app");
+    channelFolder = join(folder, "site");
+    mkdirSync(source);
+    writeFileSync(join(source, "Root.qml"), ITEM);
+  });
+
+  afterEach(() => rmSync(folder, { recursive: true, force: true }));
+
+  test("only adds one file for launchers without a key", () => {
+    const { revision } = publish({ privateKeys: undefined });
+    const current = readFileSync(join(channelFolder, "current.json"), "utf8");
+    const before = list();
+
+    expect(publish().revision).toBe(revision);
+    expect(readFileSync(join(channelFolder, "current.json"), "utf8")).toBe(current);
+    expect(list()).toEqual([...before, `${revision}.signed.json`].sort());
+  });
+
+  test("writes nothing when the link fails or the key is wrong", () => {
+    expect(() => publish({ privateKeys: ["a"] })).toThrow("The private key is not");
+    writeFileSync(join(source, "Root.qml"), 'import "gone.js" as Gone\nItem {}');
+    expect(() => publish()).toThrow("gone.js is not in the update");
+    expect(existsSync(channelFolder)).toBe(false);
+  });
+
+  test("does not publish a private key", () => {
+    writeFileSync(join(source, "ota.pem"), privateKey);
+    expect(() => publish()).toThrow("The files of the update include a private key");
+    expect(existsSync(channelFolder)).toBe(false);
+  });
+
+  test("is part of the check of the host", async () => {
+    const { revision } = publish();
+    const gone = new Set<string>();
+
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: ({ url }) => {
+        const path = new URL(url).pathname.replace("/clock/", "");
+
+        return gone.has(path) ? new Response("", { status: 404 }) : new Response(Bun.file(join(channelFolder, path)));
+      },
+    });
+    const check = () => checkChannel({ channelFolder, channel: `${server.url.origin}/clock/` });
+
+    try {
+      expect(await check()).toEqual({ revision, isCurrent: true });
+      gone.add(`${revision}.signed.json`);
+      await expect(check()).rejects.toThrow(`${revision}.signed.json: status 404`);
+    } finally {
+      await server.stop(true);
+    }
+  });
+
+  test("gets its key from files or from the environment", () => {
+    const other = createKeyPair();
+    const keyFile = join(folder, "a.pem");
+    const otherFile = join(folder, "b.pem");
+
+    writeFileSync(keyFile, privateKey);
+    writeFileSync(otherFile, other.privateKey);
+
+    const revision = run([...createArgs(), "--key", keyFile, "--key", otherFile]).stdout;
+
+    expect(readSigners(revision).sort()).toEqual([publicKey, other.publicKey].sort());
+    expect(run(createArgs(), { QML_OTA_PRIVATE_KEY: other.privateKey }).exitCode).toBe(0);
+    expect(readSigners(revision)).toEqual([other.publicKey]);
+  });
+
+  test("does not print a wrong key", () => {
+    const expected = { exitCode: 1, stdout: "", stderr: "The private key is not an Ed25519 key in the PEM format" };
+
+    expect(run(createArgs(), { QML_OTA_PRIVATE_KEY: "secret-text" })).toEqual(expected);
+  });
+
+  test("names each file that it leaves out", () => {
+    writeFileSync(join(source, "Late.qml"), root('WorkerScript { source: "a.js" }'));
+    expect(run(createArgs(), { QML_OTA_PRIVATE_KEY: privateKey }).stderr).toStartWith("Not in the signed update: Late.qml (Late.qml, line 3:");
+  });
+
+  test("starts with a new key file", () => {
+    const keyFile = join(folder, "ota.pem");
+    const made = run(["key", "--key", keyFile]);
+    const text = readFileSync(keyFile, "utf8");
+
+    expect(made).toEqual({ exitCode: 0, stdout: readPublicKey(text), stderr: "" });
+    expect(run(["key", "--key", keyFile])).toEqual(made);
+    expect(readFileSync(keyFile, "utf8")).toBe(text);
+  });
+});

@@ -2,6 +2,9 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
+import { type AppFile, type LinkedApp, linkApp } from "./link.js";
+import { signRelease } from "./sign.js";
+
 const API = 1;
 
 const ID = /^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$/;
@@ -30,15 +33,17 @@ export type Update = {
   readonly revision?: string | undefined;
   /** The local folder that the host serves at the `channel` address of the launcher. */
   readonly channelFolder: string;
+  /** The texts of the private keys that sign the update. Without one, the update has no signature. */
+  readonly privateKeys?: readonly string[] | undefined;
 };
 
 export type PublishedUpdate = {
   readonly revision: string;
   /** The folder with the files of this revision. */
   readonly folder: string;
+  /** The files that a launcher with a public key cannot open, and why. */
+  readonly leftOut: LinkedApp["leftOut"];
 };
-
-type AppFile = { readonly path: string; readonly bytes: Uint8Array };
 
 export const listFiles = (folder: string) =>
   [...new Bun.Glob("**/*").scanSync(folder)].map((path) => path.replaceAll("\\", "/"));
@@ -60,9 +65,12 @@ const check = (name: string, value: string, pattern: RegExp) => {
   if (!pattern.test(value)) throw new Error(`Invalid ${name}: ${JSON.stringify(value)}`);
 };
 
+/** The signed copy of a revision, next to its folder. */
+export const nameSignedFile = (revision: string) => `${revision}.signed.json`;
+
 /** Writes a new revision, and then names it in `current.json`. It keeps the older revisions. */
 export const publishUpdate = (update: Update): PublishedUpdate => {
-  const { id, version, entry, source, channelFolder } = update;
+  const { id, version, entry, source, channelFolder, privateKeys = [] } = update;
   const paths = update.files ?? listFiles(source);
 
   check("id", id, ID);
@@ -81,6 +89,14 @@ export const publishUpdate = (update: Update): PublishedUpdate => {
 
   check("revision", revision, REVISION);
 
+  const isSigned = privateKeys.length > 0;
+
+  if (isSigned && files.some(({ bytes }) => Buffer.from(bytes).includes("PRIVATE KEY-----"))) {
+    throw new Error("The files of the update include a private key");
+  }
+
+  const linked = isSigned ? linkApp(files, entry) : undefined;
+  const signed = linked && signRelease({ id, api: API, version, revision, files: linked.files }, privateKeys);
   const folder = join(channelFolder, revision);
 
   if (!existsSync(folder)) {
@@ -103,10 +119,12 @@ export const publishUpdate = (update: Update): PublishedUpdate => {
     throw new Error(`Revision ${revision} is already published with other files`);
   }
 
+  if (signed) writeFileSync(join(channelFolder, nameSignedFile(revision)), signed);
+
   writeFileSync(
     join(channelFolder, "current.json"),
     `${JSON.stringify({ id, api: API, version, revision })}\n`,
   );
 
-  return { revision, folder };
+  return { revision, folder, leftOut: linked?.leftOut ?? [] };
 };

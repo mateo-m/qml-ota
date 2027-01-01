@@ -10,7 +10,7 @@ const run = (...args: string[]) => {
 test("the command knows each option of its help", () => {
   const options = new Set(run().match(/--[\w-]+/g));
 
-  expect(options.size).toBe(7);
+  expect(options.size).toBe(8);
   for (const option of options) expect(run(option, "a")).toStartWith("Usage:");
   expect(run("--typo", "a")).toContain("Unknown option '--typo'");
 });

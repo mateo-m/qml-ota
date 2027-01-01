@@ -1,8 +1,8 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { isChannel } from "./channel.js";
-import { listFiles } from "./publish.js";
+import { listFiles, nameSignedFile } from "./publish.js";
 
 const REQUESTS = 8;
 
@@ -43,6 +43,8 @@ export const checkChannel = async ({ channelFolder, channel }: Channel): Promise
   const { revision } = JSON.parse(current.toString()) as { revision: string };
   const paths = listFiles(join(channelFolder, revision)).map((path) => `${revision}/${path}`);
   const problems: string[] = [];
+
+  if (existsSync(join(channelFolder, nameSignedFile(revision)))) paths.push(nameSignedFile(revision));
 
   const checkNext = async () => {
     for (let path = paths.pop(); path; path = paths.pop()) {
