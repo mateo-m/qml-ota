@@ -284,6 +284,30 @@ describe("make live", () => {
     expect(existsSync(join(tmpdir(), planted))).toBe(false);
   });
 
+  test("keeps the live version when a file disappears from the storage", async () => {
+    const first = host.publish("1.0.1");
+    const config = { type: "folder", path: host.channelFolder } as const;
+    const storage = createStorage(config);
+    const channel = openChannel(
+      { name: "clock", organization: "acme", id: ID, address: host.address, storage: config },
+      openDatabase(":memory:"),
+      {
+        ...storage,
+        open: async () => {
+          const { paths, read } = await storage.open();
+
+          return { paths, read: async (name) => (name === `${first}/parts/Hand.qml` ? null : read(name)) };
+        },
+      },
+    );
+
+    host.publish("1.0.2");
+    expect(String(await channel.makeLive(first, ACTOR, allow).catch((error: unknown) => error))).toContain(
+      "parts/Hand.qml disappeared",
+    );
+    expect(readCurrent()).toMatchObject({ version: "1.0.2" });
+  });
+
   test.each(["0123456789abcdef", "../../secret", "current", ""])(
     "refuses an unknown revision (%s)",
     async (revision) => {
@@ -308,6 +332,14 @@ describe("a signed version", () => {
       { version: "1.0.2", isSigned: false },
       { version: "1.0.1", isSigned: true },
     ]);
+  });
+
+  test("keeps its number when its record is gone", async () => {
+    const revision = publishSigned("1.0.1");
+
+    rmSync(join(host.channelFolder, `${revision}.json`));
+    expect((await dashboard.upload("1.0.2", FILES)).status).toBe(409);
+    expect(host.list()).not.toContain(`${revision}.json`);
   });
 
   test("becomes live only when the host serves its signed file", async () => {
@@ -373,6 +405,16 @@ describe("upload", () => {
   test("refuses the same files again", async () => {
     await dashboard.upload("1.0.1");
     expect((await dashboard.upload("1.0.2", createFiles("1.0.1"))).status).toBe(409);
+  });
+
+  test("completes an upload that stopped halfway", async () => {
+    const { revision } = await readJson<{ revision: string }>(dashboard.upload("1.0.1"));
+
+    rmSync(join(host.channelFolder, `${revision}.json`));
+    rmSync(join(host.channelFolder, revision, "parts"), { recursive: true });
+    expect((await dashboard.upload("1.0.1")).status).toBe(200);
+    expect(existsSync(join(host.channelFolder, revision, "parts/Hand.qml"))).toBe(true);
+    expect((await dashboard.read()).versions).toMatchObject([{ version: "1.0.1" }]);
   });
 
   test("stores nothing for a person who loses the role while the files arrive", async () => {

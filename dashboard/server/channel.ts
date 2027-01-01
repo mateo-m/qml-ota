@@ -161,7 +161,15 @@ export const openChannel = (
       for (let path = left.pop(); path; path = left.pop()) {
         const bytes = await snapshot.read(path);
 
-        if (bytes) files.push({ path, bytes });
+        // A publisher can work in the folder at the same moment.
+        if (!bytes) {
+          throw new Problem(
+            409,
+            `${path} disappeared from the storage during the check. Nothing changed. Look at the storage before you try again.`,
+          );
+        }
+
+        files.push({ path, bytes });
       }
     };
 
@@ -317,6 +325,13 @@ export const openChannel = (
           const known = parseRelease(await snapshot.read(record), id);
 
           if (known) throw new Problem(409, `These files are already here as version ${known.version}.`);
+          // The signature is for the version number that these files had, so a launcher would refuse another one.
+          if (snapshot.paths.includes(nameSignedFile(revision))) {
+            throw new Problem(
+              409,
+              "These files are already here with a signature for their old version number. Publish them again from the computer that has the key.",
+            );
+          }
 
           await checkAccess();
           await storage.write(stored, `Upload ${version}`);
