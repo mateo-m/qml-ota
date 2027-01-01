@@ -3,6 +3,7 @@
 
   import AppIcon from "./AppIcon.svelte";
   import Avatar from "./Avatar.svelte";
+  import { bars } from "./bars.svelte.ts";
   import { channelQuery } from "./channel.ts";
   import icon from "./icon.svg";
   import Icon from "./Icon.svelte";
@@ -66,6 +67,8 @@
   <span class="name" translate="no">{organization.name}</span>
 {/snippet}
 
+<svelte:window onscroll={bars.follow} />
+
 <a class="skip button primary" href="#main">Skip to the content</a>
 
 <div class="side">
@@ -89,7 +92,7 @@
     {/if}
   </header>
 
-  <nav aria-label="Pages">
+  <nav aria-label="Pages" class={{ joined: bars.isSmall, away: bars.isAlone }}>
     <ul>
       {#if channels.length > 1}
         <li>
@@ -199,35 +202,26 @@
     }
   }
 
+  /* On a narrow page its parts are in the grid of the page, so the first row scrolls away, and the tabs stay. */
   .side {
-    position: sticky;
-    z-index: var(--layer-bar);
-    /* The first row scrolls away, and the tabs stay. */
-    inset-block-start: calc(-2.75rem + env(safe-area-inset-top));
-    display: grid;
-    grid-template: 2.75rem auto / minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 0 1rem;
-    margin: calc(0.5rem + env(safe-area-inset-top)) 0.5rem 0;
-    padding-block-start: 0.25rem;
-    border: 1px solid var(--glass-edge);
-    border-radius: var(--radius-card);
-    background: var(--glass) padding-box;
-    backdrop-filter: var(--frost);
-    box-shadow: var(--shadow-near);
-    overflow: clip;
+    display: contents;
+  }
+
+  header,
+  .account {
+    align-self: end;
+    margin-block: calc(0.5rem + env(safe-area-inset-top)) 0.25rem;
+    margin-inline: 0.5rem;
   }
 
   header {
     justify-self: start;
     max-inline-size: 100%;
-    padding-inline-start: 0.25rem;
     font-weight: 600;
   }
 
   .account {
     grid-area: 1 / 2;
-    padding-inline-end: 0.25rem;
   }
 
   img {
@@ -269,8 +263,29 @@
 
   nav {
     anchor-scope: --link;
+    position: sticky;
+    z-index: var(--layer-bar);
+    inset-block-start: calc(0.5rem + env(safe-area-inset-top));
     grid-area: 2 / 1 / auto / -1;
     min-inline-size: 0;
+    margin: 0 0.5rem 0.5rem;
+
+    /* Its own glass goes when the glass of the title is under both. */
+    &::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border: 1px solid var(--glass-edge);
+      border-radius: var(--radius-card);
+      background: var(--glass) padding-box;
+      backdrop-filter: var(--frost);
+      box-shadow: var(--shadow-near);
+      transition: opacity 200ms ease;
+    }
+
+    &.joined::before {
+      opacity: 0;
+    }
   }
 
   /* On a narrow page the links are tabs, with a line under the one that is open. */
@@ -278,6 +293,7 @@
     position: relative;
     display: flex;
     padding-inline: 0.25rem;
+    border-radius: var(--radius-card);
     overflow: auto hidden;
     overscroll-behavior: contain;
     scrollbar-width: none;
@@ -351,6 +367,20 @@
     }
   }
 
+  /* With reduced motion the tabs always stay. */
+  @media (width < 56rem) and (prefers-reduced-motion: no-preference) {
+    nav {
+      transition:
+        opacity 200ms ease,
+        translate 360ms var(--spring);
+
+      &.away {
+        opacity: 0;
+        translate: 0 calc(-3.25rem - env(safe-area-inset-top));
+      }
+    }
+  }
+
   @media (prefers-reduced-motion: no-preference) {
     ul::before {
       transition:
@@ -361,22 +391,35 @@
 
   @media (width >= 56rem) {
     .side {
+      position: sticky;
+      z-index: var(--layer-bar);
       inset-block-start: 0.75rem;
+      display: grid;
       grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
+      align-items: center;
       gap: 0.75rem;
       block-size: calc(100dvb - 1.5rem);
-      margin: 0;
       padding: 0.5rem;
+      border: 1px solid var(--glass-edge);
+      border-radius: var(--radius-card);
+      background: var(--glass) padding-box;
+      backdrop-filter: var(--frost);
+      box-shadow: var(--shadow-near);
+      overflow: clip;
+    }
+
+    header,
+    .account {
+      align-self: auto;
+      margin: 0;
     }
 
     header {
       justify-self: stretch;
-      padding: 0;
     }
 
     .account {
       grid-area: 3 / 1;
-      padding: 0;
     }
 
     .account .name {
@@ -391,15 +434,22 @@
     }
 
     nav {
+      position: static;
       grid-area: 2 / 1;
       align-self: stretch;
+      margin: 0;
       overflow: hidden auto;
+
+      &::before {
+        content: none;
+      }
     }
 
     ul {
       flex-direction: column;
       gap: 1px;
       padding: 0;
+      border-radius: 0;
       overflow: visible;
 
       &::before {

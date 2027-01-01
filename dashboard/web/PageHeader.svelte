@@ -1,8 +1,8 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import { scrollY } from "svelte/reactivity/window";
 
   import AppIcon from "./AppIcon.svelte";
+  import { bars } from "./bars.svelte.ts";
   import Breadcrumbs from "./Breadcrumbs.svelte";
 
   type Props = {
@@ -16,13 +16,9 @@
   };
 
   const { title, parents = [], isChannel = false, children }: Props = $props();
-
-  const SCROLLED_PX = 12;
-
-  const isSmall = $derived((scrollY.current ?? 0) > SCROLLED_PX);
 </script>
 
-<div class={["bar", { small: isSmall }]}>
+<div class={["bar", { small: bars.isSmall, alone: bars.isAlone }]}>
   <div class="glass"></div>
   {#if parents.length > 0}<Breadcrumbs {parents} />{/if}
   <div class="title">
@@ -81,6 +77,12 @@
     position: relative;
   }
 
+  /* It is always on the screen, so the page does not move when the focus comes to it. */
+  .bar,
+  .bar :global(*) {
+    scroll-margin-block-start: 0;
+  }
+
   .title {
     display: flex;
     flex: 1;
@@ -119,6 +121,13 @@
     padding-inline-start: 0.75rem;
   }
 
+  /* On a narrow page the tabs stand on the same glass, so there is only one card at the top. */
+  @media (width < 56rem) {
+    .glass {
+      inset-block-start: -2.875rem;
+    }
+  }
+
   @media (width >= 56rem) {
     .glass {
       inset-inline: -0.75rem;
@@ -139,6 +148,29 @@
 
     .title {
       transition: scale 360ms var(--spring);
+    }
+
+    /* Without the tabs, the title goes up to their place, and the glass gets as high as the title. A scale would change
+       its round corners. */
+    @media (width < 56rem) {
+      .bar {
+        transition: translate 360ms var(--spring);
+
+        &.alone {
+          translate: 0 -2.625rem;
+        }
+      }
+
+      .glass {
+        scale: 1;
+        transition:
+          opacity 200ms ease,
+          inset-block-start 360ms var(--spring);
+
+        .alone > & {
+          inset-block-start: -0.25rem;
+        }
+      }
     }
   }
 </style>

@@ -142,8 +142,8 @@
   }
 
   .app {
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    grid-template: auto auto 1fr / minmax(0, 1fr) auto;
     min-block-size: 100dvb;
     /* A page that moves in from the side does not make the window wider. */
     overflow-x: clip;
@@ -152,7 +152,7 @@
   /* On a short page too, what comes after the page is at the foot of the window. */
   .content {
     display: flex;
-    flex: 1;
+    grid-area: 3 / 1 / auto / -1;
     flex-direction: column;
     min-inline-size: 0;
   }
@@ -168,7 +168,7 @@
     flex: 1;
 
     /* Under the tabs, which stay when the row above them scrolls away. */
-    --bar-top: calc(3.5rem + env(safe-area-inset-top));
+    --bar-top: calc(3.375rem + env(safe-area-inset-top));
 
     &:focus-visible {
       outline-color: transparent;
@@ -181,8 +181,7 @@
 
   @media (width >= 56rem) {
     .app {
-      display: grid;
-      grid-template-columns: 14.5rem minmax(0, 1fr);
+      grid-template: auto / 14.5rem minmax(0, 1fr);
       min-block-size: 0;
       align-items: start;
       padding-block-start: 0.75rem;
@@ -190,6 +189,7 @@
     }
 
     .content {
+      grid-area: auto;
       align-self: stretch;
     }
 
