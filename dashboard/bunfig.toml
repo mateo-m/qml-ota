@@ -1,0 +1,13 @@
+[fmt]
+printWidth = 120
+ignorePatterns = ["migrations/"]
+
+[lint]
+typeAware = true
+plugins = ["./lint/plugin.js"]
+
+[lint.rules]
+"local/no-raw-sql" = "error"
+"local/explain-disable" = "error"
+# Without `await` too, an async function turns an exception into a rejected promise.
+"@typescript-eslint/require-await" = "off"

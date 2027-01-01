@@ -1,0 +1,364 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { generateKeyPairSync } from "node:crypto";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { openChannel } from "../server/channel.ts";
+import { getDay, openDatabase } from "../server/database.ts";
+import { reports } from "../server/schema.ts";
+import { createStorage } from "../server/storage.ts";
+import { type Host, ID, createDashboard, createFiles, createHost } from "./host.ts";
+
+let host: Host;
+
+let dashboard: ReturnType<typeof createDashboard>;
+
+beforeEach(async () => {
+  host = createHost();
+  dashboard = createDashboard(host);
+  await dashboard.createAccount();
+});
+
+afterEach(() => host.close());
+
+const readCurrent = () => JSON.parse(readFileSync(join(host.channelFolder, "current.json"), "utf-8")) as unknown;
+
+const makeLive = (revision: string) => dashboard.send("PUT", "/api/channels/clock/live", { revision });
+
+describe("a channel", () => {
+  test("is empty before the first version", async () => {
+    expect(await dashboard.read()).toMatchObject({
+      live: null,
+      served: { status: "same" },
+      versions: [],
+      unnamed: 0,
+      activity: [],
+    });
+  });
+
+  test("has the versions of the publisher, the newest first", async () => {
+    for (const version of ["1.0.9", "1.0.10", "1.0.2"]) host.publish(version);
+
+    const channel = await dashboard.read();
+
+    expect(channel.versions.map(({ version }) => version)).toEqual(["1.0.10", "1.0.9", "1.0.2"]);
+    expect(channel.live?.version).toBe("1.0.2");
+    expect(channel.activity).toMatchObject([{ action: "changed", version: "1.0.2", person: null }]);
+    expect((await dashboard.read()).activity).toHaveLength(1);
+  });
+
+  test("counts the versions that an older publisher wrote", async () => {
+    const revision = host.publish("1.0.1");
+
+    host.publish("1.0.2");
+    rmSync(join(host.channelFolder, `${revision}.json`));
+    expect(await dashboard.read()).toMatchObject({ versions: [{ version: "1.0.2" }], unnamed: 1 });
+  });
+
+  test("tells when the host sends something else", async () => {
+    const other = createHost();
+
+    try {
+      host.publish("1.0.2");
+      other.publish("1.0.1");
+      expect((await createSignedIn(other.address).then(({ read }) => read())).served).toEqual({
+        status: "behind",
+        version: "1.0.1",
+      });
+      rmSync(join(other.channelFolder, "current.json"));
+      expect((await createSignedIn(other.address).then(({ read }) => read())).served).toEqual({
+        status: "behind",
+        version: null,
+      });
+      writeFileSync(join(other.channelFolder, "current.json"), "<!doctype html>");
+      expect((await createSignedIn(other.address).then(({ read }) => read())).served).toEqual({
+        status: "error",
+        reason: "It sends a file that no launcher accepts.",
+      });
+    } finally {
+      await other.close();
+    }
+    expect((await createSignedIn(other.address).then(({ read }) => read())).served).toEqual({
+      status: "error",
+      reason: "The dashboard cannot connect to it (ECONNREFUSED).",
+    });
+  });
+});
+
+const createSignedIn = async (address: string) => {
+  const created = createDashboard(host, { address });
+
+  await created.createAccount();
+
+  return created;
+};
+
+describe("make live", () => {
+  test("goes back to an older version", async () => {
+    const first = host.publish("1.0.1");
+    const before = readCurrent();
+
+    host.publish("1.0.2");
+    expect((await makeLive(first)).status).toBe(200);
+    expect(readCurrent()).toEqual(before);
+    expect(await dashboard.read()).toMatchObject({ live: { version: "1.0.1" }, served: { status: "same" } });
+    expect((await dashboard.read()).activity[0]).toMatchObject({ action: "live", version: "1.0.1", person: "octocat" });
+  });
+
+  test("keeps the live version when the host misses a file", async () => {
+    const other = createHost();
+
+    try {
+      const first = host.publish("1.0.1");
+
+      host.publish("1.0.2");
+      other.publish("1.0.1");
+      rmSync(join(other.channelFolder, first, "parts", "Hand.qml"));
+
+      const behind = await createSignedIn(other.address);
+      const answer = await behind.send("PUT", "/api/channels/clock/live", { revision: first });
+
+      expect(answer.status).toBe(409);
+      expect(((await answer.json()) as { details: string[] }).details.join()).toContain("parts/Hand.qml");
+      expect(readCurrent()).toMatchObject({ version: "1.0.2" });
+    } finally {
+      await other.close();
+    }
+  });
+
+  test("writes nothing outside its folder for a name that someone put in the storage", async () => {
+    const revision = host.publish("1.0.1");
+    const planted = `qml-ota-planted-${crypto.randomUUID()}`;
+    const config = { type: "folder", path: host.channelFolder } as const;
+    const storage = createStorage(config);
+    const channel = openChannel(
+      { name: "clock", organization: "acme", id: ID, address: host.address, storage: config },
+      openDatabase(":memory:"),
+      {
+        ...storage,
+        open: async () => {
+          const { paths, read } = await storage.open();
+          const path = `${revision}/../../${planted}`;
+
+          return { paths: [...paths, path], read: async (name) => (name === path ? new Uint8Array(1) : read(name)) };
+        },
+      },
+    );
+
+    const actor = { person: "octocat", email: "octocat@example.com", address: null, browser: null };
+
+    expect(String(await channel.makeLive(revision, actor).catch((error: unknown) => error))).toContain(planted);
+    expect(existsSync(join(tmpdir(), planted))).toBe(false);
+  });
+
+  test.each(["0123456789abcdef", "../../secret", "current", ""])(
+    "refuses an unknown revision (%s)",
+    async (revision) => {
+      host.publish("1.0.1");
+      expect((await makeLive(revision)).status).toBe(404);
+      expect(readCurrent()).toMatchObject({ version: "1.0.1" });
+    },
+  );
+});
+
+describe("a signed version", () => {
+  const createKey = () => generateKeyPairSync("ed25519").privateKey.export({ format: "pem", type: "pkcs8" }).toString();
+
+  const FILES = { "Root.qml": "import QtQuick 2.15\nItem {}\n" };
+
+  const publishSigned = (version: string) => host.publish(version, FILES, [createKey()]);
+
+  test("is known by its signed file, and an upload never has one", async () => {
+    publishSigned("1.0.1");
+    expect(await (await dashboard.upload("1.0.2")).json()).toMatchObject({ version: "1.0.2", isSigned: false });
+    expect((await dashboard.read()).versions).toMatchObject([
+      { version: "1.0.2", isSigned: false },
+      { version: "1.0.1", isSigned: true },
+    ]);
+  });
+
+  test("becomes live only when the host serves its signed file", async () => {
+    const other = createHost();
+
+    try {
+      const first = publishSigned("1.0.1");
+      const name = `${first}.signed.json`;
+
+      host.publish("1.0.2");
+      other.publish("1.0.1", FILES);
+
+      const behind = await createSignedIn(other.address);
+      const send = () => behind.send("PUT", "/api/channels/clock/live", { revision: first });
+      const answer = await send();
+
+      expect(answer.status).toBe(409);
+      expect(((await answer.json()) as { details: string[] }).details.join()).toContain(name);
+      expect(readCurrent()).toMatchObject({ version: "1.0.2" });
+
+      writeFileSync(join(other.channelFolder, name), readFileSync(join(host.channelFolder, name)));
+      expect((await send()).status).toBe(200);
+      expect(readCurrent()).toMatchObject({ version: "1.0.1" });
+    } finally {
+      await other.close();
+    }
+  });
+});
+
+describe("turn off", () => {
+  test("removes only current.json", async () => {
+    const revision = host.publish("1.0.1");
+
+    expect((await dashboard.send("DELETE", "/api/channels/clock/live")).status).toBe(204);
+    expect(host.list()).toEqual([revision, `${revision}.json`]);
+    expect(await dashboard.read()).toMatchObject({ live: null, served: { status: "same" } });
+    expect((await dashboard.send("DELETE", "/api/channels/clock/live")).status).toBe(409);
+    expect((await makeLive(revision)).status).toBe(200);
+    expect((await dashboard.read()).live?.version).toBe("1.0.1");
+  });
+});
+
+describe("upload", () => {
+  test("stores the same version as the publisher, and does not make it live", async () => {
+    const answer = (await (await dashboard.upload("1.0.1")).json()) as { revision: string };
+
+    expect(existsSync(join(host.channelFolder, "current.json"))).toBe(false);
+    expect(readFileSync(join(host.channelFolder, answer.revision, "parts/hand.png"))).toEqual(
+      Buffer.from(createFiles("1.0.1")["parts/hand.png"]),
+    );
+    expect(await dashboard.read()).toMatchObject({
+      live: null,
+      versions: [{ version: "1.0.1" }],
+      activity: [{ action: "uploaded" }],
+    });
+    expect(host.publish("1.0.1")).toBe(answer.revision);
+  });
+
+  test("accepts one file", async () => {
+    expect((await dashboard.upload("1.0.1", { "Root.qml": "import QtQuick 2.15\nItem {}\n" })).status).toBe(200);
+  });
+
+  test("refuses the same files again", async () => {
+    await dashboard.upload("1.0.1");
+    expect((await dashboard.upload("1.0.2", createFiles("1.0.1"))).status).toBe(409);
+  });
+
+  test.each([
+    "../Root.qml",
+    "parts/../../Root.qml",
+    "/etc/passwd",
+    "C:\\x.qml",
+    "parts\\Hand.qml",
+    ".env",
+    "_private.qml",
+    "a b.qml",
+    "",
+  ])("refuses the path %p", async (path) => {
+    expect((await dashboard.upload("1.0.1", { ...createFiles("1.0.1"), [path]: "text" })).status).toBe(422);
+    expect(existsSync(host.channelFolder)).toBe(false);
+  });
+
+  test.each(["1.0", "1.0.x", "1.0.1\n", ""])("refuses the version %p", async (version) => {
+    expect((await dashboard.upload(version)).status).toBe(422);
+  });
+
+  test("needs the entry of the app", async () => {
+    const answer = await dashboard.upload("1.0.1", { "Other.qml": "import QtQuick 2.15\nItem {}\n" });
+
+    expect(answer.status).toBe(422);
+    expect(((await answer.json()) as { message: string }).message).toContain("Root.qml");
+  });
+});
+
+describe("a report", () => {
+  const report = { id: ID, api: 1, version: "1.0.1", outcome: "opened" };
+
+  const send = (body: unknown, path = "/reports/clock/") => dashboard.send("POST", path, body, {});
+
+  beforeEach(() => dashboard.cookies.clear());
+
+  const list = () => dashboard.database.select().from(reports).orderBy(reports.version, reports.outcome).all();
+
+  test("counts without an account", async () => {
+    for (const body of [report, report, { ...report, outcome: "failed" }]) expect((await send(body)).status).toBe(204);
+
+    const common = { channel: "clock", day: getDay(new Date()), version: "1.0.1" };
+
+    expect(list()).toEqual([
+      { ...common, outcome: "failed", devices: 1 },
+      { ...common, outcome: "opened", devices: 2 },
+    ]);
+  });
+
+  test.each([
+    ["another app", { ...report, id: "org.example.other" }, 404],
+    ["another protocol", { ...report, api: 2 }, 422],
+    ["a wrong version", { ...report, version: "1.0.1'; DROP TABLE reports" }, 422],
+    ["a wrong outcome", { ...report, outcome: "maybe" }, 422],
+    ["a large body", { ...report, more: "a".repeat(5000) }, 413],
+    ["nothing", {}, 422],
+  ])("of %s does not count", async (_, body, status) => {
+    expect((await send(body)).status).toBe(status);
+    expect(list()).toEqual([]);
+  });
+
+  test("for an unknown channel does not count", async () => {
+    expect((await send(report, "/reports/other/")).status).toBe(404);
+  });
+
+  test("with an invented version cannot fill the disk", async () => {
+    for (let patch = 0; patch < 250; patch++) await send({ ...report, version: `9.9.${patch}` });
+    expect(list()).toHaveLength(200);
+    await send({ ...report, version: "9.9.0" });
+    expect(list().find(({ version }) => version === "9.9.0")?.devices).toBe(2);
+  });
+});
+
+describe("the icon of a channel", () => {
+  const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
+  const SVG = '<svg xmlns="http://www.w3.org/2000/svg"/>';
+
+  const readIcon = () => dashboard.owner.send("GET", "/api/channels/clock/icon");
+
+  test("is the one that the manifest of the live version names", async () => {
+    host.publish("1.0.1", {
+      ...createFiles("1.0.1"),
+      "manifest.json": JSON.stringify({ icon: "./images/clock.svg" }),
+      "images/clock.svg": SVG,
+      "icon.png": PNG,
+    });
+
+    const answer = await readIcon();
+
+    expect(answer.headers.get("content-type")).toBe("image/svg+xml");
+    expect(answer.headers.get("content-security-policy")).toContain("sandbox");
+    expect(answer.headers.get("cache-control")).toBe("private, max-age=300");
+    expect(await answer.text()).toBe(SVG);
+  });
+
+  test("is a file with the usual name without a manifest, also while updates are off", async () => {
+    host.publish("1.0.1", { ...createFiles("1.0.1"), "manifest.json": "{", "images/icon.png": PNG });
+    rmSync(join(host.channelFolder, "current.json"));
+
+    const answer = await readIcon();
+
+    expect(answer.headers.get("content-type")).toBe("image/png");
+    expect(await answer.bytes()).toEqual(PNG);
+  });
+
+  test("is the file next to current.json when there is one", async () => {
+    host.publish("1.0.1", { ...createFiles("1.0.1"), "icon.png": PNG });
+    writeFileSync(join(host.channelFolder, "icon.svg"), SVG);
+    expect(await (await readIcon()).text()).toBe(SVG);
+  });
+
+  test("is nothing for an app without one, and a manifest cannot name another file", async () => {
+    expect((await readIcon()).status).toBe(204);
+    host.publish("1.0.1", { ...createFiles("1.0.1"), "manifest.json": JSON.stringify({ icon: "../current.json" }) });
+    expect((await readIcon()).status).toBe(204);
+  });
+
+  test("is only for the people of the organization", async () => {
+    expect((await dashboard.openBrowser().send("GET", "/api/channels/clock/icon")).status).toBe(401);
+  });
+});

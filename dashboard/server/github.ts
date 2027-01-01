@@ -1,0 +1,138 @@
+import type { StorageConfig } from "./config.ts";
+import { Problem } from "./problem.ts";
+import type { Snapshot, Storage, StoredFile } from "./storage.ts";
+
+type GitHubConfig = Extract<StorageConfig, { type: "github" }>;
+
+type Tree = {
+  readonly truncated: boolean;
+  readonly tree: readonly { readonly path: string; readonly type: string; readonly sha: string }[];
+};
+
+type NewEntry = { readonly path: string; readonly mode: "100644"; readonly type: "blob" } & (
+  { readonly sha: string | null } | { readonly content: string }
+);
+
+/** `current.json` and its copies have at most this size. */
+const RELEASE_BYTES = 1024;
+
+const readText = (bytes: Uint8Array) => {
+  try {
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+  } catch {
+    return null;
+  }
+};
+
+export const createGitHubStorage = ({ repository, branch = "gh-pages", path: folder }: GitHubConfig): Storage => {
+  const root = `${process.env.GITHUB_API_URL ?? "https://api.github.com"}/repos/${repository}`;
+  const prefix = `${folder}/`;
+  // Git names a blob after its content, so an entry never gets old.
+  const releases = new Map<string, Uint8Array>();
+  let last: { readonly commit: string; readonly snapshot: Snapshot } | null = null;
+
+  const send = async (path: string, init: RequestInit = {}, accept = "application/vnd.github+json") => {
+    const response = await fetch(root + path, {
+      ...init,
+      headers: {
+        Accept: accept,
+        Authorization: `Bearer ${process.env.GITHUB_TOKEN ?? ""}`,
+        "User-Agent": "qml-ota-dashboard",
+        "X-GitHub-Api-Version": "2022-11-28",
+      },
+    });
+
+    if (response.ok) return response;
+
+    const { message = response.statusText } = (await response.json().catch(() => ({}))) as { message?: string };
+
+    if (init.method === "PATCH" && response.status === 422) {
+      throw new Problem(409, "Someone else changed the branch at the same moment. Try again.");
+    }
+
+    throw new Problem(502, `GitHub refused the request for ${repository}: ${message} (${response.status})`);
+  };
+
+  const get = async <Answer>(path: string) => (await send(path)).json() as Promise<Answer>;
+
+  const post = async <Answer>(path: string, body: unknown, method = "POST") =>
+    (await send(path, { method, body: JSON.stringify(body) })).json() as Promise<Answer>;
+
+  const readHead = async () =>
+    (await get<{ object: { sha: string } }>(`/git/ref/heads/${encodeURI(branch)}`)).object.sha;
+
+  const readBlob = async (sha: string) => {
+    const known = releases.get(sha);
+
+    if (known) return known;
+
+    const bytes = await (await send(`/git/blobs/${sha}`, {}, "application/vnd.github.raw+json")).bytes();
+
+    if (bytes.length <= RELEASE_BYTES) releases.set(sha, bytes);
+
+    return bytes;
+  };
+
+  const createEntry = async ({ path, bytes }: StoredFile): Promise<NewEntry> => {
+    const entry = { path: prefix + path, mode: "100644", type: "blob" } as const;
+    const content = readText(bytes);
+
+    // GitHub allows about 80 new objects a minute, and text can go in the tree without an object of its own.
+    if (content !== null) return { ...entry, content };
+
+    const blob = { content: Buffer.from(bytes).toString("base64"), encoding: "base64" };
+
+    return { ...entry, sha: (await post<{ sha: string }>("/git/blobs", blob)).sha };
+  };
+
+  const commit = async (entries: readonly NewEntry[], message: string) => {
+    const parent = await readHead();
+    const { tree: base } = await get<{ tree: { sha: string } }>(`/git/commits/${parent}`);
+    const tree = await post<{ sha: string }>("/git/trees", { base_tree: base.sha, tree: entries });
+
+    // The same version again changes no file, and an empty commit would only start another deployment.
+    if (tree.sha === base.sha) return;
+
+    const created = await post<{ sha: string }>("/git/commits", { message, tree: tree.sha, parents: [parent] });
+
+    await post(`/git/refs/heads/${encodeURI(branch)}`, { sha: created.sha }, "PATCH");
+  };
+
+  return {
+    open: async () => {
+      const head = await readHead();
+
+      if (last?.commit === head) return last.snapshot;
+
+      const { tree, truncated } = await get<Tree>(`/git/trees/${head}?recursive=1`);
+
+      if (truncated) throw new Problem(502, `${repository} has too many files for GitHub to list`);
+
+      const blobs = new Map(
+        tree
+          .filter(({ type, path }) => type === "blob" && path.startsWith(prefix))
+          .map(({ path, sha }) => [path.slice(prefix.length), sha]),
+      );
+      const snapshot: Snapshot = {
+        paths: [...blobs.keys()],
+        read: async (path) => {
+          const sha = blobs.get(path);
+
+          return sha ? readBlob(sha) : null;
+        },
+      };
+
+      last = { commit: head, snapshot };
+
+      return snapshot;
+    },
+    write: async (files, message) => {
+      const entries: NewEntry[] = [];
+
+      for (const file of files) entries.push(await createEntry(file));
+
+      await commit(entries, message);
+    },
+    remove: (path, message) => commit([{ path: prefix + path, mode: "100644", type: "blob", sha: null }], message),
+  };
+};

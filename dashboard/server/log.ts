@@ -1,0 +1,170 @@
+import { and, count, desc, eq, gt, inArray, isNull, lt, ne, notInArray, or } from "drizzle-orm";
+
+import type { Database } from "./database.ts";
+import { activity, organization, SERVER_ACTIONS } from "./schema.ts";
+import type { Visitor } from "./visitor.ts";
+
+const CHANNEL_ROWS = 30;
+
+const LOG_ROWS = 50;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+const ACCOUNT_LOG_MS = 365 * DAY_MS;
+
+/** Everyone who knows an email address can add these, so they must not fill the disk. */
+const MOST_ATTEMPTS_A_DAY = 50;
+
+type Row = typeof activity.$inferInsert;
+
+/** The person who does something, and where they do it. */
+export type Actor = {
+  readonly person: string;
+  readonly email: string;
+  /** The name of the account that they use, when it is not their own. */
+  readonly actingAs?: string;
+} & Visitor;
+
+type Shared = Pick<Row, "action" | "subject" | "before" | "detail"> & Partial<Actor>;
+
+const shown = {
+  id: activity.id,
+  at: activity.at,
+  action: activity.action,
+  organization: organization.name,
+  channel: activity.channel,
+  version: activity.version,
+  revision: activity.revision,
+  subject: activity.subject,
+  before: activity.before,
+  detail: activity.detail,
+  person: activity.person,
+  email: activity.email,
+  actingAs: activity.actingAs,
+  address: activity.address,
+  browser: activity.browser,
+};
+
+export const logChannel = (
+  database: Database,
+  entry: Pick<Row, "action" | "version" | "revision"> & { readonly channel: string } & Partial<Actor>,
+) => database.insert(activity).values(entry).run();
+
+export const logOrganization = (
+  database: Database,
+  entry: Shared & { readonly organizationId: string; readonly userId?: string },
+) => database.insert(activity).values(entry).run();
+
+/** What a server admin did. `userId` is the account that it was done to. */
+export const logServer = (
+  database: Database,
+  entry: Shared & { readonly action: (typeof SERVER_ACTIONS)[number]; readonly userId?: string },
+) => database.insert(activity).values(entry).run();
+
+export const logAccount = (database: Database, entry: Shared & { readonly userId: string }) => {
+  const onlyAccount = and(
+    isNull(activity.channel),
+    isNull(activity.organizationId),
+    notInArray(activity.action, [...SERVER_ACTIONS]),
+  );
+
+  database
+    .delete(activity)
+    .where(and(onlyAccount, or(isNull(activity.userId), lt(activity.at, Date.now() - ACCOUNT_LOG_MS))))
+    .run();
+
+  if (entry.person === undefined) {
+    const same = and(eq(activity.userId, entry.userId), eq(activity.action, entry.action));
+    const today = database
+      .select({ rows: count() })
+      .from(activity)
+      .where(and(same, gt(activity.at, Date.now() - DAY_MS)))
+      .get();
+
+    if ((today?.rows ?? 0) >= MOST_ATTEMPTS_A_DAY) return;
+  }
+
+  database.insert(activity).values(entry).run();
+};
+
+const channelShown = {
+  at: activity.at,
+  action: activity.action,
+  version: activity.version,
+  revision: activity.revision,
+  person: activity.person,
+};
+
+export const listActivity = (database: Database, channel: string) =>
+  database
+    .select(channelShown)
+    .from(activity)
+    .where(eq(activity.channel, channel))
+    .orderBy(desc(activity.id))
+    .limit(CHANNEL_ROWS)
+    .all();
+
+/** The last known answer to "which version is live". */
+export const readLastLive = (database: Database, channel: string) =>
+  database
+    .select(channelShown)
+    .from(activity)
+    .where(and(eq(activity.channel, channel), ne(activity.action, "uploaded")))
+    .orderBy(desc(activity.id))
+    .limit(1)
+    .get();
+
+/** The next older page starts after `next`. On the last page it is `null`. */
+const toPage = <Entry extends { readonly id: number }>(rows: readonly Entry[]) => ({
+  entries: rows.slice(0, LOG_ROWS),
+  next: rows.length > LOG_ROWS ? (rows[LOG_ROWS - 1]?.id ?? null) : null,
+});
+
+const isOlder = (before: number | undefined) => (before === undefined ? undefined : lt(activity.id, before));
+
+/** Each channel belongs to one organization in the settings, so its rows do not name the organization. */
+export const listOrganizationLog = (
+  database: Database,
+  { id, channels }: { readonly id: string; readonly channels: readonly string[] },
+  before?: number,
+) =>
+  toPage(
+    database
+      .select(shown)
+      .from(activity)
+      .leftJoin(organization, eq(organization.id, activity.organizationId))
+      .where(and(or(eq(activity.organizationId, id), inArray(activity.channel, [...channels])), isOlder(before)))
+      .orderBy(desc(activity.id))
+      .limit(LOG_ROWS + 1)
+      .all(),
+  );
+
+export const listServerLog = (database: Database, before?: number) =>
+  toPage(
+    database
+      .select(shown)
+      .from(activity)
+      .leftJoin(organization, eq(organization.id, activity.organizationId))
+      .where(and(inArray(activity.action, [...SERVER_ACTIONS]), isOlder(before)))
+      .orderBy(desc(activity.id))
+      .limit(LOG_ROWS + 1)
+      .all(),
+  );
+
+export const listAccountLog = (
+  database: Database,
+  user: { readonly id: string; readonly email: string },
+  before?: number,
+) =>
+  toPage(
+    database
+      .select(shown)
+      .from(activity)
+      .leftJoin(organization, eq(organization.id, activity.organizationId))
+      .where(and(eq(activity.userId, user.id), isOlder(before)))
+      .orderBy(desc(activity.id))
+      .limit(LOG_ROWS + 1)
+      .all()
+      // Where an admin was when they changed the role is not the business of the other person.
+      .map((row) => (row.email === null || row.email === user.email ? row : { ...row, address: null, browser: null })),
+  );
