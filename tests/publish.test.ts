@@ -64,11 +64,16 @@ describe("the revision", () => {
 
 describe("a published update", () => {
   test("has no line that makes Qt 6 look for the installed files", () => {
-    write("qmldir", "module App\r\noptional plugin Appplugin\r\nprefer :/qt/qml/App/\r\nplugin Other lib\r\nTitle 1.0 Title.qml\r\n");
+    write(
+      "qmldir",
+      "module App\r\noptional plugin Appplugin\r\nprefer :/qt/qml/App/\r\nplugin Other lib\r\nTitle 1.0 Title.qml\r\n",
+    );
 
     const { revision } = publish();
 
-    expect(readFileSync(join(channelFolder, revision, "qmldir"), "utf-8")).toBe("module App\r\n\r\n\r\n\r\nTitle 1.0 Title.qml\r\n");
+    expect(readFileSync(join(channelFolder, revision, "qmldir"), "utf-8")).toBe(
+      "module App\r\n\r\n\r\n\r\nTitle 1.0 Title.qml\r\n",
+    );
     expect(readFileSync(join(source, "qmldir"), "utf-8")).toContain("prefer");
   });
 
@@ -103,13 +108,25 @@ describe("a published update", () => {
     expect(readCurrent()).toContain(`"version":"1.0.2","revision":"${second.revision}"`);
   });
 
+  test("keeps what current.json said for each revision", () => {
+    const first = publish();
+    const current = readCurrent();
+
+    write("Root.qml", "import QtQuick 2.15\nFocusScope {}\n");
+    publish({ version: "1.0.2" });
+
+    expect(readFileSync(join(channelFolder, `${first.revision}.json`), "utf-8")).toBe(current);
+  });
+
   test("can be published again", () => {
     const first = publish();
     const current = readCurrent();
 
     expect(publish()).toEqual(first);
     expect(readCurrent()).toBe(current);
-    expect(readdirSync(channelFolder).sort()).toEqual([first.revision, "current.json"].sort());
+    expect(readdirSync(channelFolder).sort()).toEqual(
+      [first.revision, `${first.revision}.json`, "current.json"].sort(),
+    );
   });
 
   test("is complete after a run that stopped halfway", () => {
@@ -266,7 +283,8 @@ describe("qml-ota publish", () => {
   });
 
   test("fails with the reason", () => {
-    expect(run("publish")).toMatchObject({ exitCode: 1, stderr: expect.stringContaining("Usage") });
+    expect(run("publish").exitCode).toBe(1);
+    expect(run("publish").stderr).toContain("Usage");
     expect(run(...createArgs(), "--wrong").exitCode).toBe(1);
     expect(run(...createArgs(), "Gone.qml")).toMatchObject({ exitCode: 1, stdout: "" });
   });
