@@ -1,5 +1,5 @@
 {
- "wiki": "24a9cc11a93b03ae6211e4832a59a9f7b622ba41",
+ "wiki": "9e480af91f5fd12dd292d6e07cd21923a3e7c979",
  "files": {
   ".github/workflows/ci.yml": "e5746d6391f6",
   ".github/workflows/release.yml": "4354b1f971d9",
@@ -1107,7 +1107,7 @@
    }
   },
   "Publishing#what-a-signature-does-not-protect": {
-   "text": "301e692ce0aa",
+   "text": "e2eb5dd0d7b0",
    "code": {
     "qml/ReleaseRequest.qml": "7b3b7ae669e2",
     "qml/ReleaseRequest.qml#answered": "a087cf19daa3",
