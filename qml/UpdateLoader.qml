@@ -10,6 +10,7 @@ FocusScope {
     property string version
     property string revision
     property url entry
+    property var publicKeys: []
 
     property var settings: null
     property bool settingsReady: false
@@ -43,6 +44,9 @@ FocusScope {
         else if (!Release.isVersion(loader.version)) {
             console.error("qml-ota: the version is not three numbers: " + loader.version);
             internal.openInstalled();
+        } else if (!Release.isUnsigned(loader.publicKeys) && !Release.areKeys(loader.publicKeys)) {
+            console.error("qml-ota: publicKeys is not a list of keys with 64 hexadecimal characters");
+            internal.openInstalled();
         } else {
             internal.phase = "checking";
             request.start();
@@ -61,6 +65,7 @@ FocusScope {
         property int failures: 0
         property var offered: null
         property var component: null
+        property bool isSigned: false
 
         function waitAtMost(milliseconds) {
             limit.interval = milliseconds;
@@ -102,7 +107,16 @@ FocusScope {
             internal.phase = "downloading";
             // A version that stops the app cannot report it, so the start counts as a failure until the version reports that it is ready.
             internal.keepFailure();
-            internal.load(loader.channel + internal.offered.revision + "/" + String(loader.entry).split("/").pop());
+            if (Release.isUnsigned(loader.publicKeys)) internal.load(loader.channel + internal.offered.revision + "/" + internal.nameEntry());
+            else internal.isSigned = true;
+        }
+
+        function nameEntry() { return String(loader.entry).split("/").pop(); }
+
+        function openChecked(address) {
+            if (address !== "") internal.load(address);
+            // The check is still in its own signal here, and Qt deletes its context at once.
+            else Qt.callLater(internal.openInstalled);
         }
 
         function keepFailure() { loader.settings[loader.failuresProperty] = internal.offered.revision + " " + (internal.failures + 1); }
@@ -172,6 +186,27 @@ FocusScope {
         id: limit
 
         onTriggered: internal.openInstalled()
+    }
+
+    Loader {
+        id: signed
+
+        active: internal.isSigned && internal.phase === "downloading"
+        source: "signed/SignedUpdate.qml"
+        onLoaded: item.start({
+            address: loader.channel + internal.offered.revision + ".signed.json",
+            id: loader.applicationId,
+            version: internal.offered.version,
+            revision: internal.offered.revision,
+            keys: Array.prototype.slice.call(loader.publicKeys),
+            entry: internal.nameEntry()
+        })
+    }
+
+    Connections {
+        target: signed.item
+
+        function onChecked(address) { internal.openChecked(address); }
     }
 
     Connections {

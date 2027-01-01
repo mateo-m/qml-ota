@@ -31,6 +31,21 @@ function parse(text, applicationId) {
     return { version: release.version, revision: release.revision };
 }
 
+// Only an empty list turns the check off. A wrong value must not open an update that nobody checked.
+function isUnsigned(keys) {
+    return !!keys && typeof keys === "object" && keys.length === 0;
+}
+
+function areKeys(keys) {
+    if (!keys || typeof keys !== "object" || !(keys.length > 0)) return false;
+
+    for (var index = 0; index < keys.length; index++) {
+        if (typeof keys[index] !== "string" || !/^[a-f0-9]{64}$/.test(keys[index])) return false;
+    }
+
+    return true;
+}
+
 function isNewer(release, version, revision) {
     var published = release.version.split(".").map(Number);
     var installed = version.split(".").map(Number);
