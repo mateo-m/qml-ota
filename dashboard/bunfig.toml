@@ -1,3 +1,7 @@
+[run]
+# Windows always runs the scripts in this shell, and the one of Linux finds no files for `server/**/*.ts`.
+shell = "bun"
+
 [fmt]
 printWidth = 120
 ignorePatterns = ["migrations/"]

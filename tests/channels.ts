@@ -299,10 +299,12 @@ export const createChannels = (folder: string) => {
       const answer = Array.isArray(known) ? (known.shift() ?? GONE) : known;
 
       if (channel === "reports") {
-        const known = reports.get(pathname) ?? [];
+        if (request.method !== "POST") return Response.json(reports.get(pathname) ?? []);
 
-        if (request.method !== "POST") return Response.json(known);
-        reports.set(pathname, [...known, await request.json()]);
+        const report: unknown = await request.json();
+
+        // Two reports can arrive at the same time, so nothing may wait between this read and the write.
+        reports.set(pathname, [...(reports.get(pathname) ?? []), report]);
         if (pathname.includes("silent")) return await Promise.withResolvers<Response>().promise;
 
         return new Response(null, { status: pathname.includes("refused") ? 404 : 204 });

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
 const root = join(import.meta.dir, "..");
 
@@ -48,6 +48,8 @@ const unexplained = {
   "no rule": `${DISABLE} -- It is faster.\n${DELETE}`,
 };
 
+type Result = { readonly filePath: string; readonly messages: readonly { readonly ruleId: string }[] };
+
 /** Runs the real linter once with the real settings, and returns the rules that it reports for each code. */
 const lint = (codes: readonly string[]) => {
   const folder = mkdtempSync(join(root, "tests", "lint-"));
@@ -55,13 +57,21 @@ const lint = (codes: readonly string[]) => {
   try {
     for (const [index, code] of codes.entries()) writeFileSync(join(folder, `query-${index}.ts`), code);
 
-    const { stdout, stderr } = Bun.spawnSync(["bun", "run", "lint", folder], { cwd: root });
-    const found = [...(stdout.toString() + stderr.toString()).matchAll(/query-(\d+)\.ts".* rule="(local\/[\w-]+)"/g)];
+    // Bun selects another format for a person, an agent and GitHub Actions.
+    const { stdout } = Bun.spawnSync(["bun", "run", "lint", "--format=json", folder], { cwd: root });
+    const files = JSON.parse(stdout.toString()) as readonly Result[];
 
     return new Map(
       codes.map((code, index) => [
         code,
-        [...new Set(found.filter(([, file]) => file === String(index)).map(([, , rule]) => rule))].sort(),
+        [
+          ...new Set(
+            files
+              .filter(({ filePath }) => basename(filePath) === `query-${index}.ts`)
+              .flatMap(({ messages }) => messages.map(({ ruleId }) => ruleId))
+              .filter((rule) => rule.startsWith("local/")),
+          ),
+        ].sort(),
       ]),
     );
   } finally {
