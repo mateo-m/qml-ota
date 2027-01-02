@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
+import { readAtMost } from "./answer.js";
 import { checkChannel } from "./check.js";
 import type { ChannelConfig } from "./config.js";
 import { Problem } from "./problem.js";
@@ -34,6 +35,9 @@ const CHECK_MINUTES = 2;
 
 /** A launcher refuses a longer one. */
 const MOST_CHARACTERS = 1024;
+
+/** A character has at most 4 bytes. */
+const MOST_BYTES = 4 * MOST_CHARACTERS;
 
 const parseRelease = (bytes: Uint8Array | null, id: string): Release | null => {
   if (!bytes) return null;
@@ -148,7 +152,7 @@ export const manageChannel = (
       if (!response.ok && response.status !== 404)
         return { status: "error", reason: `It answers with status ${response.status}.` } as const;
 
-      const release = response.ok ? parseRelease(await response.bytes(), id) : null;
+      const release = response.ok ? parseRelease(await readAtMost(response, MOST_BYTES), id) : null;
 
       if (response.ok && !release)
         return { status: "error", reason: "It sends a file that no launcher accepts." } as const;

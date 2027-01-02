@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { readAtMost } from "./answer.js";
 import { isChannel } from "./channel.js";
 import { listFiles, nameSignedFile } from "./publish.js";
 import { runEach } from "./queue.js";
@@ -20,9 +21,11 @@ const findProblem = async (address: string, expected: Uint8Array, signal: AbortS
 
     if (response.status !== 200) return `status ${response.status}`;
 
-    const served = await response.bytes();
+    const served = await readAtMost(response, expected.length);
 
-    return Buffer.from(served).equals(expected)
+    if (!served) return `more than the ${expected.length} published bytes`;
+
+    return served.equals(expected)
       ? null
       : `${served.length} bytes that differ from the ${expected.length} published bytes`;
   } catch (error) {

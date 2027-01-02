@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { type Update, checkChannel, isChannel, publishUpdate } from "../src/index.js";
+import { answerEndlessly } from "./endless.js";
 
 let folder: string;
 
@@ -265,6 +266,12 @@ describe("a check of the host", () => {
         signal: AbortSignal.timeout(500),
       }),
     ).rejects.toThrow("The operation timed out");
+  });
+
+  test("stops at a file that is longer than the published one", async () => {
+    upload();
+    server.reload({ fetch: answerEndlessly });
+    await expect(checkHost()).rejects.toThrow(`${readRevision()}/motion.js: more than the 35 published bytes`);
   });
 
   test("does not take an address that the launcher refuses", async () => {
