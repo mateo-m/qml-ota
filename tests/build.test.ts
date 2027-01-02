@@ -36,6 +36,10 @@ test("a workflow reads what it has to install", () => {
 
   expect(listNeeds(folder, "linux")).toBe("qt=6.12.1\nmodules=qtmultimedia qtcharts\narchitectures=[]");
   expect(listNeeds(folder, "android")).toEndWith('architectures=["android_arm64_v8a","android_x86_64"]');
+  expect(listNeeds(folder, "ios")).toMatch(/architectures=\["ios_simulator_(arm64|x86_64)"\]$/);
+
+  write('{ "qt": "6.11.1" }');
+  expect(listNeeds(folder, "ios")).toEndWith('architectures=["ios"]');
 });
 
 test("a build does not leave out the signature when only a part of the key is there", () => {

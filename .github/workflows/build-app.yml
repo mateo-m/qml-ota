@@ -33,6 +33,10 @@ on:
 permissions:
   contents: read
 
+env:
+  # No release of aqtinstall knows the folders of Qt 6.11 and later.
+  AQT: git+https://github.com/miurahr/aqtinstall@4c759852b1108cc801d8e24979136b895b5155d4
+
 jobs:
   build:
     strategy:
@@ -68,6 +72,9 @@ jobs:
         working-directory: quilm
       - id: needs
         name: Read quilm.json
+        env:
+          # An iPhone and the simulator have different parts of Qt.
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: bun quilm/src/cli.ts build --platform "$PLATFORM" --folder "$FOLDER" --needs >> "$GITHUB_OUTPUT"
       - name: Install Qt
         uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
@@ -76,6 +83,7 @@ jobs:
           target: ${{ matrix.platform == 'android' && 'android' || matrix.platform == 'ios' && 'ios' || 'desktop' }}
           arch: ${{ fromJSON(steps.needs.outputs.architectures)[0] }}
           modules: ${{ steps.needs.outputs.modules }}
+          aqtsource: ${{ env.AQT }}
           cache: true
       - name: Install Qt for more Android processors
         if: fromJSON(steps.needs.outputs.architectures)[1]
@@ -86,7 +94,7 @@ jobs:
         run: |
           read -ra modules <<< "$MODULES"
           for architecture in $(jq -r '.[1:][]' <<< "$ARCHITECTURES"); do
-            pipx run --spec aqtinstall==3.3.0 aqt install-qt all_os android "$QT" "$architecture" --outputdir "$QT_ROOT_DIR/../.." ${modules:+--modules "${modules[@]}"}
+            python -m aqt install-qt all_os android "$QT" "$architecture" --outputdir "$QT_ROOT_DIR/../.." ${modules:+--modules "${modules[@]}"}
           done
       - name: Install linuxdeploy
         if: matrix.platform == 'linux'
@@ -98,7 +106,7 @@ jobs:
           curl -fsSL --retry 3 -o linuxdeploy https://github.com/linuxdeploy/linuxdeploy/releases/download/1-alpha-20251107-1/linuxdeploy-x86_64.AppImage
           # Without this file, linuxdeploy downloads the newest one and does not check it.
           curl -fsSL --retry 3 -o runtime https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64
-          sha256sum --check <<< "c20cd71e3a4e3b80c3483cef793cda3f4e990cca14014d23c544ca3ce1270b4d  linuxdeploy
+          sha256sum --check <<< "c20cd71e3a4e3b80c3483cef793cda3f4e990aca14014d23c544ca3ce1270b4d  linuxdeploy
           2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d  runtime"
           chmod +x linuxdeploy
           echo "$PWD" >> "$GITHUB_PATH"

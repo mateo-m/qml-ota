@@ -35,13 +35,7 @@ const ANDROID_QT = {
   x86_64: "android_x86_64",
 } as const;
 
-const QT_FOLDERS = {
-  android: ANDROID_QT["arm64-v8a"],
-  windows: "msvc2022_64",
-  linux: "gcc_64",
-  macos: "macos",
-  ios: "ios",
-} as const;
+const DESKTOP_QT = { windows: "msvc2022_64", linux: "gcc_64", macos: "macos" } as const;
 
 const settingsSchema = z.strictObject({
   qt: z
@@ -59,7 +53,7 @@ const settingsSchema = z.strictObject({
     .default(["arm64-v8a"]),
 });
 
-type Settings = z.infer<typeof settingsSchema>;
+type BuildSettings = z.infer<typeof settingsSchema>;
 
 export type PackageKind = "apk" | "aab" | "zip" | "appimage" | "dmg" | "ipa" | "simulator";
 
@@ -95,11 +89,16 @@ type Build = {
   readonly source: string;
   /** A folder that only this user can open, and that goes away at the end. */
   readonly secretFolder: string;
-  readonly settings: Settings;
+  readonly settings: BuildSettings;
   readonly warnings: string[];
 };
 
-type App = { readonly name: string; readonly version: string; readonly target: string; readonly file: string };
+type ConfiguredApp = {
+  readonly name: string;
+  readonly version: string;
+  readonly target: string;
+  readonly file: string;
+};
 
 const ANDROID_KEY = ["ANDROID_KEYSTORE", "ANDROID_KEYSTORE_PASSWORD", "ANDROID_KEY_ALIAS"] as const;
 
@@ -143,7 +142,7 @@ const placeKey = (build: Build, name: string, value: string, file: string) => {
   return path;
 };
 
-export const readSettings = (folder: string): Settings => {
+export const readSettings = (folder: string): BuildSettings => {
   const path = join(folder, "quilm.json");
 
   if (!existsSync(path)) throw new Error(`${path} does not exist. Make it with the version of Qt: { "qt": "6.12.1" }`);
@@ -163,12 +162,21 @@ export const readSettings = (folder: string): Settings => {
   return result.data;
 };
 
+/** The names that aqtinstall gives to the parts of Qt. The default is right for a platform without one. */
+const getArchitectures = ({ qt, androidAbis }: BuildSettings, platform: Platform) => {
+  if (platform === "android") return androidAbis.map((abi) => ANDROID_QT[abi]);
+  if (platform !== "ios") return [];
+  if (!Bun.semver.satisfies(qt, ">=6.12.0")) return ["ios"];
+
+  return [process.env.APPLE_TEAM_ID ? "ios_device" : `ios_simulator_${process.arch === "arm64" ? "arm64" : "x86_64"}`];
+};
+
 /** The lines that a workflow puts in `GITHUB_OUTPUT` to install Qt. */
 export const listNeeds = (folder: string, platform: Platform) => {
-  const { qt, modules, androidAbis } = readSettings(folder);
-  const architectures = platform === "android" ? androidAbis.map((abi) => ANDROID_QT[abi]) : [];
+  const settings = readSettings(folder);
+  const architectures = JSON.stringify(getArchitectures(settings, platform));
 
-  return `qt=${qt}\nmodules=${modules.join(" ")}\narchitectures=${JSON.stringify(architectures)}`;
+  return `qt=${settings.qt}\nmodules=${settings.modules.join(" ")}\narchitectures=${architectures}`;
 };
 
 // The code of the app and its dependencies runs in most of these steps, so only the step that signs gets a secret.
@@ -208,9 +216,12 @@ const findOne = (folder: string, pattern: string, name: string) => {
   return path;
 };
 
-const findQt = (platform: Platform, version: string) => {
+const findQt = (platform: Platform, settings: BuildSettings) => {
+  const version = settings.qt;
   const folder = process.env.QT_ROOT_DIR;
-  const example = `~/Qt/${version}/${QT_FOLDERS[platform]}`;
+  const name =
+    platform === "android" || platform === "ios" ? getArchitectures(settings, platform)[0] : DESKTOP_QT[platform];
+  const example = `~/Qt/${version}/${name}`;
 
   if (!folder) throw new Error(`Set QT_ROOT_DIR to the folder of the Qt for ${platform}, such as ${example}`);
 
@@ -225,6 +236,10 @@ const findQt = (platform: Platform, version: string) => {
   if (file !== version)
     throw new Error(`quilm.json has Qt ${version}, and QT_ROOT_DIR has Qt ${file ?? "without a version"}`);
 
+  // Without this check, only the linker finds the mistake.
+  if (platform === "ios" && name !== "ios" && basename(folder) !== name)
+    throw new Error(`This build needs the Qt of ${name}. Set QT_ROOT_DIR to a folder such as ${example}`);
+
   return toolchain;
 };
 
@@ -236,7 +251,7 @@ const getGenerator = (platform: Platform) => {
   return ["-G", "Ninja"];
 };
 
-const configure = (platform: Platform, build: Build, options: readonly string[] = []): App => {
+const configure = (platform: Platform, build: Build, options: readonly string[] = []): ConfiguredApp => {
   const { folder, source, settings } = build;
   const hook = fileURLToPath(new URL("../cmake/app.cmake", import.meta.url));
 
@@ -244,7 +259,7 @@ const configure = (platform: Platform, build: Build, options: readonly string[] 
     ...["cmake", "--fresh", "-S", source, "-B", folder],
     ...getGenerator(platform),
     "-DCMAKE_BUILD_TYPE=Release",
-    `-DCMAKE_TOOLCHAIN_FILE=${findQt(platform, settings.qt)}`,
+    `-DCMAKE_TOOLCHAIN_FILE=${findQt(platform, settings)}`,
     `-DCMAKE_PROJECT_TOP_LEVEL_INCLUDES=${hook}`,
     `-DQUILM_PLATFORM=${platform}`,
     `-DQUILM_TARGET=${settings.target ?? ""}`,
@@ -260,7 +275,7 @@ const compile = (build: Build, args: readonly string[] = [], variables: Readonly
   run(["cmake", "--build", build.folder, "--config", "Release", "--parallel", ...args], variables);
 
 /** Copies the app and its part of Qt to a folder. */
-const install = (build: Build, prefix: string, variables: Readonly<Record<string, string>> = {}) => {
+const installApp = (build: Build, prefix: string, variables: Readonly<Record<string, string>> = {}) => {
   rmSync(prefix, { recursive: true, force: true });
   run(["cmake", "--install", build.folder, "--config", "Release", "--prefix", prefix], variables);
 };
@@ -301,7 +316,7 @@ const readAndroidKey = (build: Build) => {
   };
 };
 
-const buildAndroid = (build: Build): [App, Made[]] => {
+const buildAndroid = (build: Build): [ConfiguredApp, Made[]] => {
   for (const name of ["ANDROID_SDK_ROOT", "ANDROID_NDK_ROOT"])
     if (!process.env[name]) throw new Error(`Set ${name} to a folder of the Android SDK or the Android NDK`);
 
@@ -312,10 +327,11 @@ const buildAndroid = (build: Build): [App, Made[]] => {
     `-DQT_ANDROID_ABIS=${settings.androidAbis.join(";")}`,
     "-DQT_ANDROID_SIGN_APK=ON",
     "-DQT_ANDROID_SIGN_AAB=ON",
+    "-DQT_NO_GLOBAL_APK_TARGET_PART_OF_ALL=ON",
   ]);
   const prefix = settings.target ? `${settings.target}_make_` : "";
 
-  // Gradle builds the code of the app in the step that signs, so only the first step can be without the key.
+  // Gradle runs in the step that signs, so only the C++ of the app builds without the key.
   compile(build);
   // Both use the same folder of Gradle, so they cannot run together.
   compile(build, ["--target", `${prefix}apk`], key);
@@ -347,14 +363,14 @@ Get-ChildItem -LiteralPath $env:QUILM_FOLDER -Recurse -File | Where-Object Exten
   }
 }`;
 
-const buildWindows = (build: Build): [App, Made[]] => {
+const buildWindows = (build: Build): [ConfiguredApp, Made[]] => {
   const secrets = readSecrets(WINDOWS_KEY);
   const app = configure("windows", build, ["-DCMAKE_INSTALL_BINDIR=."]);
   const folder = join(build.folder, "quilm-app");
   const path = `${app.file}-windows.zip`;
 
   compile(build);
-  install(build, folder);
+  installApp(build, folder);
 
   if (secrets) {
     const certificate = placeKey(build, "WINDOWS_CERTIFICATE", secrets.WINDOWS_CERTIFICATE, "windows.pfx");
@@ -373,7 +389,7 @@ const buildWindows = (build: Build): [App, Made[]] => {
   return [app, [{ path, kind: "zip", signed: secrets !== null }]];
 };
 
-const buildLinux = (build: Build): [App, Made[]] => {
+const buildLinux = (build: Build): [ConfiguredApp, Made[]] => {
   const { settings, source, folder } = build;
   const icon = settings.icon
     ? join(source, settings.icon)
@@ -386,7 +402,7 @@ const buildLinux = (build: Build): [App, Made[]] => {
   const path = `${app.file}-linux-${process.arch === "arm64" ? "aarch64" : "x86_64"}.AppImage`;
 
   compile(build);
-  install(build, join(appFolder, "usr"));
+  installApp(build, join(appFolder, "usr"));
 
   // The deployment of Qt leaves out the libraries of the system, and a plugin such as the one for X11 needs some that not every computer has.
   const plugins = new Set(find(join(appFolder, "usr"), "{plugins,qml}/**/*.so").map(dirname));
@@ -453,7 +469,7 @@ const withCertificate = (build: Build, action: (identity: string) => void) => {
   return true;
 };
 
-const buildMacos = (build: Build): [App, Made[]] => {
+const buildMacos = (build: Build): [ConfiguredApp, Made[]] => {
   const notary = readSecrets(APPLE_KEY);
   const app = configure("macos", build);
   const folder = join(build.folder, "quilm-app");
@@ -462,7 +478,7 @@ const buildMacos = (build: Build): [App, Made[]] => {
   compile(build);
 
   const signed = withCertificate(build, (identity) => {
-    install(build, folder, { QUILM_DEPLOY_OPTIONS: identity && `-sign-for-notarization=${identity}` });
+    installApp(build, folder, { QUILM_DEPLOY_OPTIONS: identity && `-sign-for-notarization=${identity}` });
     symlinkSync("/Applications", join(folder, "Applications"));
     run(["hdiutil", "create", path, "-volname", app.name, "-srcfolder", folder, "-format", "UDZO", "-ov"]);
     if (identity) run(["codesign", "--sign", identity, "--timestamp", path]);
@@ -497,7 +513,7 @@ const exportOptions = (team: string) => `<?xml version="1.0" encoding="UTF-8"?>
 </plist>
 `;
 
-const buildIos = (build: Build): [App, Made[]] => {
+const buildIos = (build: Build): [ConfiguredApp, Made[]] => {
   const secrets = readSecrets(IOS_KEY);
 
   if (!secrets) {
