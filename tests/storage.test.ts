@@ -166,6 +166,46 @@ describe("the github storage", () => {
     expect(String(await readBuffer(other, "current.json"))).toBe("four");
   });
 
+  describe("in a branch with too many files for one list", () => {
+    const REVISIONS = ["aaa", "bbb", "ccc", "ddd"];
+
+    const VERSIONS = REVISIONS.flatMap((name) => [`${name}.json`, `${name}/Root.qml`, `${name}/parts/Hand.qml`]).sort();
+
+    const large = createStorage({ type: "github", repository: "octocat/updates", path: "large/clock" });
+
+    beforeEach(async () => {
+      for (const path of ["large/clock-beta/current.json", "large/weather/abc/Root.qml"])
+        github.changeFromOutside(path);
+      await large.write(
+        [...VERSIONS, "current.json"].map((path) => ({ path, bytes: text(path) })),
+        "Upload",
+        await large.open(),
+      );
+      github.changeFromOutside(`large/weather/${crypto.randomUUID()}.json`);
+      github.setMostListed(3);
+    });
+
+    afterEach(() => github.setMostListed(Number.POSITIVE_INFINITY));
+
+    test("goes back to an older version, and turns updates off", async () => {
+      await write(large, "current.json", "older");
+      expect(String(await readBuffer(large, "current.json"))).toBe("older");
+      expect(String(await readBuffer(large, "ccc/parts/Hand.qml"))).toBe("ccc/parts/Hand.qml");
+      await large.remove("current.json", "Turn updates off", await large.open());
+      expect([...(await large.open()).paths].sort()).toEqual(VERSIONS);
+      expect(github.listPaths()).toContain("large/clock-beta/current.json");
+    });
+
+    test("does not ask again for the versions that did not change", async () => {
+      await large.open();
+      github.changeFromOutside("large/clock/current.json");
+      github.requests.length = 0;
+      await large.open();
+      // Two for each of the branch, "large" and "large/clock".
+      expect(github.requests.filter((request) => request === "GET /trees")).toHaveLength(6);
+    });
+  });
+
   test("says why GitHub refuses a request", async () => {
     process.env.GITHUB_TOKEN = "wrong";
 

@@ -2,6 +2,7 @@ import { readAtMost } from "./answer.js";
 import type { StorageConfig } from "./config.js";
 import { withDeadline } from "./deadline.js";
 import { Problem } from "./problem.js";
+import { runEach } from "./queue.js";
 import type { Snapshot, Storage, StoredFile } from "./storage.js";
 
 type GitHubConfig = Extract<StorageConfig, { type: "github" }>;
@@ -26,8 +27,8 @@ const CONFLICT = "Someone else changed the branch at the same moment. Try again.
 /** `current.json` and its copies have at most this size. */
 const RELEASE_BYTES = 1024;
 
-/** GitHub lists at most 7 MB of a tree. */
-const ANSWER_BYTES = 16 * 1024 * 1024;
+/** GitHub lists at most 100,000 files at once, with about 200 bytes, the path and the name of the repository for each. */
+const ANSWER_BYTES = 40 * 1024 * 1024;
 
 const REFUSAL_BYTES = 64 * 1024;
 
@@ -53,6 +54,8 @@ export const createGitHubStorage = ({ repository, branch = "gh-pages", path: fol
   // Git names a blob after its content, so an entry never gets old.
   const releases = new Map<string, Uint8Array>();
   let last: { readonly commit: string; readonly snapshot: Snapshot } | null = null;
+  // The folders of the last snapshot. Git names a folder after its content too.
+  let folders = new Map<string, Tree>();
 
   const ref = `heads/${branch.split("/").map(encodeURIComponent).join("/")}`;
 
@@ -123,15 +126,39 @@ export const createGitHubStorage = ({ repository, branch = "gh-pages", path: fol
     return { ...entry, sha: (await post<{ sha: string }>("/git/blobs", blob)).sha };
   };
 
+  /** GitHub cuts off the list of a large branch, and then wants a request for each folder. */
+  const listFolder = async (sha: string, folder: string, seen: Map<string, Tree>): Promise<Tree["tree"]> => {
+    const addFolder = ({ tree }: Tree) => tree.map((item) => ({ ...item, path: folder + item.path }));
+    const all = folders.get(sha) ?? (await get<Tree>(`/git/trees/${sha}?recursive=1`));
+
+    if (!all.truncated) {
+      if (folder !== "") seen.set(sha, all);
+
+      return addFolder(all);
+    }
+
+    const level = await get<Tree>(`/git/trees/${sha}`);
+
+    if (level.truncated) throw new Problem(502, `${repository} has a folder with too many files for GitHub to list`);
+
+    const items = addFolder(level);
+    const next = items.filter(
+      ({ type, path }) => type === "tree" && (path.startsWith(prefix) || prefix.startsWith(`${path}/`)),
+    );
+
+    return [...items, ...(await runEach(next, ({ sha, path }) => listFolder(sha, `${path}/`, seen))).flat()];
+  };
+
   const openAt = async (head: string) => {
     if (last?.commit === head) return last.snapshot;
 
-    const { tree, truncated } = await get<Tree>(`/git/trees/${head}?recursive=1`);
+    const seen = new Map<string, Tree>();
+    const files = await listFolder(head, "", seen);
 
-    if (truncated) throw new Problem(502, `${repository} has too many files for GitHub to list`);
+    folders = seen;
 
     const blobs = new Map(
-      tree
+      files
         .filter(({ type, path }) => type === "blob" && path.startsWith(prefix))
         .map(({ path, sha, size = 0 }) => [path.slice(prefix.length), { sha, size }]),
     );

@@ -23,6 +23,7 @@ export const createGitHub = (token: string) => {
   >();
   const requests: string[] = [];
   let beforeMove: (() => void) | null = null;
+  let mostListed = Number.POSITIVE_INFINITY;
 
   const addBlob = (bytes: Uint8Array<ArrayBuffer>) => {
     const sha = hash(bytes);
@@ -50,7 +51,24 @@ export const createGitHub = (token: string) => {
 
   let head = addCommit(addTree(new Map([["README.md", addBlob(encode("other files"))]])), [], "first");
 
-  const readTree = (commit: string): Tree => trees.get(commits.get(commit)?.tree ?? "") ?? new Map<string, string>();
+  /** GitHub takes the name of a commit too. */
+  const readTree = (name: string): Tree => trees.get(commits.get(name)?.tree ?? name) ?? new Map<string, string>();
+
+  const listFiles = (tree: Tree) =>
+    [...tree].map(([path, sha]) => ({ path, type: "blob", sha, size: blobs.get(sha)?.length }));
+
+  const listFolders = (tree: Tree) => {
+    const folders = new Map<string, Map<string, string>>();
+
+    for (const [path, sha] of tree) {
+      const [folder = "", ...rest] = path.split("/");
+
+      if (rest.length > 0)
+        folders.set(folder, (folders.get(folder) ?? new Map<string, string>()).set(rest.join("/"), sha));
+    }
+
+    return [...folders].map(([path, files]) => ({ path, type: "tree", sha: addTree(files) }));
+  };
 
   const addEntries = (base: Tree, entries: readonly Entry[]) => {
     const tree = new Map(base);
@@ -65,7 +83,8 @@ export const createGitHub = (token: string) => {
   };
 
   const answer = async (request: Request) => {
-    const path = new URL(request.url).pathname.replace("/repos/octocat/updates/git", "");
+    const { pathname, searchParams } = new URL(request.url);
+    const path = pathname.replace("/repos/octocat/updates/git", "");
     const [, kind, sha = ""] = path.split("/");
 
     requests.push(`${request.method} /${kind}`);
@@ -86,11 +105,18 @@ export const createGitHub = (token: string) => {
           return Response.json({ tree: { sha: commits.get(sha)?.tree } });
         case "blobs":
           return new Response(blobs.get(sha));
-        case "trees":
+        case "trees": {
+          const files = listFiles(readTree(sha));
+
+          if (searchParams.has("recursive")) {
+            return Response.json({ truncated: files.length > mostListed, tree: files.slice(0, mostListed) });
+          }
+
           return Response.json({
             truncated: false,
-            tree: [...readTree(sha)].map(([path, sha]) => ({ path, type: "blob", sha, size: blobs.get(sha)?.length })),
+            tree: [...files.filter(({ path }) => !path.includes("/")), ...listFolders(readTree(sha))],
           });
+        }
       }
     }
 
@@ -144,6 +170,10 @@ export const createGitHub = (token: string) => {
     },
     setBeforeMove: (action: (() => void) | null) => {
       beforeMove = action;
+    },
+    /** GitHub cuts off the list of all files in a large branch. */
+    setMostListed: (most: number) => {
+      mostListed = most;
     },
     close: () => server.stop(true),
   };
