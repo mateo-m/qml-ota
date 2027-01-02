@@ -1,8 +1,7 @@
 <script lang="ts">
   import { flip } from "svelte/animate";
 
-  import { type Channel, findUpload, isLive, type Release } from "./channel.ts";
-  import { formatAgo } from "./format.ts";
+  import { type Channel, describeUpload, getStatus, isLive, type Release } from "./channel.ts";
   import { arrive, getReflow } from "./motion.ts";
   import HiddenHeader from "./HiddenHeader.svelte";
 
@@ -16,12 +15,6 @@
 
   const shown = $derived(isComplete ? channel.versions : channel.versions.slice(0, SHOWN));
   const canMakeLive = $derived(channel.role.abilities.includes("make-live"));
-
-  const describeUpload = (release: Release) => {
-    const upload = findUpload(channel, release);
-
-    return upload && `Uploaded ${formatAgo(upload.at)}${upload.person ? ` by ${upload.person}` : ""}`;
-  };
 </script>
 
 <section class="card rows" aria-labelledby="versions">
@@ -40,11 +33,12 @@
       <HiddenHeader columns={canMakeLive ? ["Version", "Action"] : ["Version"]} />
       <tbody>
         {#each shown as release (release.revision)}
-          {const upload = $derived(describeUpload(release))}
+          {const upload = $derived(describeUpload(channel, release))}
+          {const status = $derived(getStatus(channel, release))}
           <tr animate:flip={getReflow()} in:arrive>
             <td>
               <button class="open" aria-haspopup="dialog" onclick={() => onopen(release)}>{release.version}</button>
-              {#if isLive(channel, release)}<span class="badge good">Live</span>{/if}
+              {#if status}<span class="badge good">{status}</span>{/if}
               {#if upload}<div class="quiet small">{upload}</div>{/if}
             </td>
             {#if canMakeLive}

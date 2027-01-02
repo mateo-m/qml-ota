@@ -402,6 +402,10 @@ export const activity = sqliteTable(
         "live",
         "off",
         "changed",
+        "rollout",
+        "rollout-stopped",
+        "device-assigned",
+        "device-removed",
         "invited",
         "invitation-canceled",
         "joined",
@@ -436,7 +440,7 @@ export const activity = sqliteTable(
     subject: text("subject"),
     /** What a name or a role was before. */
     before: text("before"),
-    /** More about the action, for example the new role or the way to sign in. */
+    /** More about the action, for example the new role, the way to sign in or the percentage of a rollout. */
     detail: text("detail"),
     /** The name and the address of the person who did it, which stay when the account is gone. */
     person: text("person"),
@@ -453,6 +457,18 @@ export const activity = sqliteTable(
     index("activity_organization_id").on(table.organizationId),
     index("activity_user_id").on(table.userId),
   ],
+);
+
+/** The name of a test device. The list of the codes and what each one opens is on the host, for the launchers. */
+export const testDevice = sqliteTable(
+  "test_device",
+  {
+    organizationId: organizationId(),
+    channel: text("channel").notNull(),
+    code: text("code").notNull(),
+    name: text("name").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.organizationId, table.channel, table.code] })],
 );
 
 export const reports = sqliteTable(

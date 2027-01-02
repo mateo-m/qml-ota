@@ -51,6 +51,29 @@ TestCase {
         verify(/^[a-f0-9]{24} 1$/.test(launcher.saved.otaFailures));
     }
 
+    // An old launcher knows no rollouts. It opens the stable version, and without one it asks for nothing.
+    function test_property_ignores_a_rollout_data() {
+        return [
+            { tag: "stable version", channel: "live-old-second", version: "1.0.1" },
+            { tag: "no stable version", channel: "live-old-first", version: "1.0.0" }
+        ];
+    }
+
+    function test_property_ignores_a_rollout(row) {
+        var launcher = openProperty(row.channel);
+
+        tryCompare(launcher.boot, "ready", true);
+        compare(launcher.boot.runtime.version, row.version);
+        compare(launcher.saved.otaFailures, "");
+
+        var request = new XMLHttpRequest();
+
+        request.open("GET", Server.address + "/" + row.channel + "/requests");
+        request.send();
+        tryCompare(request, "readyState", XMLHttpRequest.DONE);
+        compare(JSON.parse(request.responseText).filter(function (path) { return path.indexOf("ffff") !== -1 || path.indexOf("0000000000000000") !== -1; }), []);
+    }
+
     function test_signals_opens_the_update() {
         var launcher = open("../installed/old-signals-works/main.qml", {}, { tries: Server.revision + " 2" });
 

@@ -36,14 +36,14 @@ afterEach(async () => {
   rmSync(folder, { recursive: true, force: true });
 });
 
-const getChannels = () => [
-  {
-    name: "clock",
-    id: "org.example.clock",
-    address: `${site.url.origin}/clock/`,
-    storage: { type: "folder", path: join(folder, "site", "clock") },
-  },
-];
+const createChannel = (name: string, id: string) => ({
+  name,
+  id,
+  address: `${site.url.origin}/${name}/`,
+  storage: { type: "folder", path: join(folder, "site", name) },
+});
+
+const getChannels = () => [createChannel("clock", "org.example.clock")];
 
 const connect = async (args: readonly string[] = [], env: Record<string, string> = {}) => {
   const client = new Client({ name: "test", version: "1.0.0" });
@@ -125,14 +125,59 @@ describe("the tools for an agent", () => {
     });
   });
 
+  test("give a version to a part of the devices, and to one test device", async () => {
+    const client = await connect([], {
+      CHANNELS: JSON.stringify([
+        ...getChannels(),
+        createChannel("clock-beta", "org.example.clock"),
+        createChannel("weather", "org.example.weather"),
+      ]),
+    });
+    const { revision } = await upload(client, "1.0.1");
+    const use = (name: string, values: object) => call(client, name, { channel: "clock", ...values });
+    const look = () => read<object>(client, "read_channel", { channel: "clock" });
+    const code = "ACDE3467";
+
+    await use("set_rollout", { revision, share: 10 });
+    await use("set_test_device", { code, revision });
+    expect(await look()).toMatchObject({
+      live: null,
+      rollout: { version: "1.0.1", share: 10 },
+      devices: [{ code, version: "1.0.1", revision }],
+    });
+    expect((await use("stop_rollout", {})).text).toBe('{"rollout":null}');
+    await use("set_test_device", { code, other_channel: "clock-beta" });
+    expect(await look()).toMatchObject({
+      rollout: null,
+      devices: [{ code, channel: `${site.url.origin}/clock-beta/` }],
+    });
+    for (const other of ["weather", "clock", "nothing"]) {
+      expect(await use("set_test_device", { code, other_channel: other })).toEqual({
+        text: `There is no other channel ${other} for this app.`,
+        isError: true,
+      });
+    }
+    expect((await use("set_test_device", { code })).text).toContain("Give either revision or other_channel.");
+    expect((await use("set_rollout", { revision, share: 100 })).isError).toBe(true);
+    await use("remove_test_device", { code });
+    expect(await look()).toMatchObject({ devices: [] });
+  });
+
   test("say which ones change something on the devices", async () => {
     const { tools } = await (await connectWithFile()).listTools();
     const pick = (hint: "readOnlyHint" | "destructiveHint") =>
       tools.filter(({ annotations }) => annotations?.[hint] === true).map(({ name }) => name);
 
-    expect(tools).toHaveLength(5);
+    expect(tools).toHaveLength(9);
     expect(pick("readOnlyHint")).toEqual(["list_channels", "read_channel"]);
-    expect(pick("destructiveHint")).toEqual(["make_live", "turn_off_updates"]);
+    expect(pick("destructiveHint")).toEqual([
+      "make_live",
+      "set_rollout",
+      "stop_rollout",
+      "set_test_device",
+      "remove_test_device",
+      "turn_off_updates",
+    ]);
   });
 
   test("can only look with --read-only, also without the key", async () => {

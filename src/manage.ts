@@ -5,21 +5,36 @@ import { dirname, join } from "node:path";
 import { readAtMost } from "./answer.js";
 import { checkChannel } from "./check.js";
 import type { ChannelConfig } from "./config.js";
-import { Problem } from "./problem.js";
 import {
+  CURRENT,
+  type Current,
+  MOST_BYTES,
   REVISION,
-  SERVABLE_NAME,
-  VERSION,
-  listParts,
-  listRevision,
-  namePartsFile,
-  nameSignedFile,
-  publishUpdate,
-} from "./publish.js";
+  type Release,
+  type Rollout,
+  endRollout,
+  giveShare,
+  isOff,
+  parseCurrent,
+  parseRecord,
+  parseRelease,
+  writeCurrent,
+} from "./current.js";
+import {
+  DEVICES,
+  DEVICES_BYTES,
+  type Devices,
+  type Target,
+  addDevice,
+  parseDevices,
+  readCode,
+  removeDevice,
+  writeDevices,
+} from "./devices.js";
+import { Problem } from "./problem.js";
+import { SERVABLE_NAME, listParts, listRevision, namePartsFile, nameSignedFile, publishUpdate } from "./publish.js";
 import { createQueue, runEach } from "./queue.js";
 import { type Snapshot, type Storage, type StoredFile, createStorage } from "./storage.js";
-
-export type Release = { readonly version: string; readonly revision: string };
 
 /** Both run while no other change can come between them and the change. */
 export type Around<Result> = {
@@ -36,41 +51,16 @@ type Upload = {
   readonly privateKeys?: readonly string[];
 };
 
-const CURRENT = "current.json";
-
 const ANSWER_MS = 10_000;
 
 const CHECK_MINUTES = 2;
 
-/** A launcher refuses a longer one. */
-const MOST_CHARACTERS = 1024;
-
-/** A character has at most 4 bytes. */
-const MOST_BYTES = 4 * MOST_CHARACTERS;
-
-const parseRelease = (bytes: Uint8Array | null, id: string): Release | null => {
-  if (!bytes) return null;
-
-  try {
-    const text = new TextDecoder().decode(bytes);
-
-    if (text.length > MOST_CHARACTERS) return null;
-
-    const release = JSON.parse(text) as Record<string, unknown> | null;
-    const { version, revision } = release ?? {};
-
-    if (release?.id !== id || release.api !== 1) return null;
-    if (typeof version !== "string" || typeof revision !== "string") return null;
-
-    return VERSION.test(version) && REVISION.test(revision) ? { version, revision } : null;
-  } catch {
-    return null;
-  }
-};
-
 /** The same files can come back under another version. */
 const isSame = (one: Partial<Release> | null, other: Partial<Release> | null) =>
   one?.revision === other?.revision && one?.version === other?.version;
+
+const isSameCurrent = (one: Current, other: Current) =>
+  isSame(one.live, other.live) && isSame(one.rollout, other.rollout) && one.rollout?.share === other.rollout?.share;
 
 const readParts = (list: Uint8Array) => {
   try {
@@ -157,10 +147,39 @@ export const manageChannel = (
   // A large upload can take minutes, and a person can still read the channel in this time.
   const uploadAlone = createQueue();
 
-  const readCurrent = async (snapshot: Snapshot) => parseRelease(await snapshot.read(CURRENT, MOST_BYTES), id);
+  const readCurrent = async (snapshot: Snapshot) => parseCurrent(await snapshot.read(CURRENT, MOST_BYTES), id);
+
+  const readDevices = async (snapshot: Snapshot) => parseDevices(await snapshot.read(DEVICES, DEVICES_BYTES), id);
+
+  const readRecord = async (snapshot: Snapshot, revision: string) => {
+    // Another text could be a path out of the channel.
+    const bytes = REVISION.test(revision) ? await snapshot.read(`${revision}.json`, MOST_BYTES) : null;
+    const release = parseRecord(bytes, id, revision);
+
+    if (!release) throw new Problem(404, "This version is not on the host any more.");
+
+    return release;
+  };
+
+  const saveDevices = <Result>(
+    change: (devices: Devices) => Devices,
+    result: Result,
+    message: string,
+    { checkAccess, onDone }: Around<Result>,
+  ) =>
+    runAlone(async () => {
+      const snapshot = await storage.open();
+      const bytes = Buffer.from(writeDevices(id, change(await readDevices(snapshot))));
+
+      await checkAccess?.();
+      await storage.write([{ path: DEVICES, bytes }], message, snapshot);
+      onDone?.(result);
+
+      return result;
+    });
 
   /** Asks the host, because a launcher gets the answer of the host and not the file in the storage. */
-  const readServed = async (live: Release | null) => {
+  const readServed = async (current: Current) => {
     try {
       const response = await fetch(`${address}${CURRENT}?check=${Date.now()}`, {
         signal: AbortSignal.timeout(ANSWER_MS),
@@ -169,13 +188,13 @@ export const manageChannel = (
       if (!response.ok && response.status !== 404)
         return { status: "error", reason: `It answers with status ${response.status}.` } as const;
 
-      const release = response.ok ? parseRelease(await readAtMost(response, MOST_BYTES), id) : null;
+      const served = parseCurrent(response.ok ? await readAtMost(response, MOST_BYTES) : null, id);
 
-      if (response.ok && !release)
+      if (response.ok && isOff(served))
         return { status: "error", reason: "It sends a file that no launcher accepts." } as const;
-      if (isSame(release, live)) return { status: "same" } as const;
+      if (isSameCurrent(served, current)) return { status: "same" } as const;
 
-      return { status: "behind", version: release?.version ?? null } as const;
+      return { status: "behind", version: served.live?.version ?? null, rollout: served.rollout } as const;
     } catch (error) {
       return { status: "error", reason: explainSilence(error) } as const;
     }
@@ -188,12 +207,9 @@ export const manageChannel = (
     // With hundreds of versions, a search in the list for each one would hold up the whole server.
     const paths = new Set(snapshot.paths);
     const isSigned = (revision: string) => paths.has(nameSignedFile(revision));
-    const releases = await runEach([...revisions], async (revision) => {
-      const release = parseRelease(await snapshot.read(`${revision}.json`, MOST_BYTES), id);
-
-      // A copied record can name the files of another version, which would then be here twice.
-      return release?.revision === revision ? release : null;
-    });
+    const releases = await runEach([...revisions], async (revision) =>
+      parseRecord(await snapshot.read(`${revision}.json`, MOST_BYTES), id, revision),
+    );
     const versions = releases
       .filter((release) => release !== null)
       .map((release) => ({ ...release, isSigned: isSigned(release.revision) }));
@@ -208,7 +224,7 @@ export const manageChannel = (
   };
 
   /** Downloads the whole version from the host, as a launcher would. */
-  const checkHost = async (snapshot: Snapshot, revision: string, release: Uint8Array) => {
+  const checkHost = async (snapshot: Snapshot, revision: string) => {
     const list = await snapshot.read(namePartsFile(revision));
     const isOwn = (path: string) =>
       path.startsWith(`${revision}/`) || path === nameSignedFile(revision) || path === namePartsFile(revision);
@@ -238,12 +254,12 @@ export const manageChannel = (
     const files = await readFiles(snapshot, paths);
 
     await withFolder(async (folder) => {
-      for (const file of [...files, { path: CURRENT, bytes: release }]) writeFile(folder, file);
+      for (const file of files) writeFile(folder, file);
 
       const signal = AbortSignal.timeout(CHECK_MINUTES * 60_000);
 
       try {
-        await checkChannel({ channelFolder: folder, channel: address, signal });
+        await checkChannel({ channelFolder: folder, channel: address, revision, signal });
       } catch (error) {
         if (signal.aborted) {
           throw new Problem(
@@ -264,43 +280,51 @@ export const manageChannel = (
   };
 
   return {
-    /** `onLive` gets the live version before another change can come, and its result is in `seen`. */
-    read: async <Seen>(onLive: (live: Release | null) => Seen) => {
-      const { snapshot, live, seen } = await runAlone(async () => {
+    /** `onRead` gets the state before another change can come, and its result is in `seen`. */
+    read: async <Seen>(onRead: (current: Current) => Seen) => {
+      const { snapshot, current, seen } = await runAlone(async () => {
         const snapshot = await storage.open();
-        const live = await readCurrent(snapshot);
+        const current = await readCurrent(snapshot);
 
-        return { snapshot, live, seen: onLive(live) };
+        return { snapshot, current, seen: onRead(current) };
       });
       // A host that takes long must not hold up a person who turns updates off.
-      const [served, versions] = await Promise.all([readServed(live), readVersions(snapshot)]);
+      const [served, versions, devices] = await Promise.all([
+        readServed(current),
+        readVersions(snapshot),
+        readDevices(snapshot),
+      ]);
 
-      return { live, served, ...versions, seen };
+      return {
+        ...current,
+        served,
+        ...versions,
+        devices: Object.entries(devices).map(([code, target]) => ({ code, ...target })),
+        seen,
+      };
     },
 
     /** The live version, or the newest one while updates are off. */
     openNewest: async () => {
       const snapshot = await storage.open();
-      const release = (await readCurrent(snapshot)) ?? (await readVersions(snapshot)).versions[0];
+      const release = (await readCurrent(snapshot)).live ?? (await readVersions(snapshot)).versions[0];
 
       return { snapshot, revision: release?.revision };
     },
 
-    makeLive: async (revision: string, { checkAccess, onDone }: Around<Release> = {}) => {
+    /** Gives the version to this percentage of the devices. With 100, the rollout of this or another version ends. */
+    makeLive: async (revision: string, share: number, { checkAccess, onDone }: Around<Release> = {}) => {
       const snapshot = await storage.open();
-      // Another text could be a path out of the channel.
-      const bytes = REVISION.test(revision) ? await snapshot.read(`${revision}.json`, MOST_BYTES) : null;
-      const release = parseRelease(bytes, id);
-
-      if (!bytes || release?.revision !== revision) throw new Problem(404, "This version is not on the host any more.");
-
+      const release = await readRecord(snapshot, revision);
       const before = await readCurrent(snapshot);
+      const after = giveShare(before, release, share);
 
-      await checkHost(snapshot, revision, bytes);
+      // `quilm publish` starts a rollout without a check, so each new device waits for one. A lower share has no new devices.
+      if (!isSame(before.rollout, release) || share > (before.rollout?.share ?? 0)) await checkHost(snapshot, revision);
       await runAlone(async () => {
         const latest = await storage.open();
 
-        if (!isSame(await readCurrent(latest), before)) {
+        if (!isSameCurrent(await readCurrent(latest), before)) {
           throw new Problem(
             409,
             "The live version changed during the check, so this one is not live. Look at the channel, and try again.",
@@ -308,24 +332,64 @@ export const manageChannel = (
         }
 
         await checkAccess?.();
-        await storage.write([{ path: CURRENT, bytes }], `Make ${release.version} live`, latest);
+        await storage.write(
+          [{ path: CURRENT, bytes: Buffer.from(writeCurrent(id, after)) }],
+          share === 100 ? `Make ${release.version} live` : `Give ${release.version} to ${share}% of the devices`,
+          latest,
+        );
         onDone?.(release);
       });
 
       return release;
     },
 
-    turnOff: ({
-      onLive,
-      checkAccess,
-      onDone,
-    }: Around<void> & { readonly onLive?: (live: Release | null) => void } = {}) =>
+    /** The devices of the rollout go back to the live version, or to the installed one without a live version. */
+    stopRollout: ({ checkAccess, onDone }: Around<Rollout> = {}) =>
       runAlone(async () => {
         const snapshot = await storage.open();
-        const live = await readCurrent(snapshot);
+        const current = await readCurrent(snapshot);
+        const after = endRollout(current);
+        const message = `Stop the rollout of ${current.rollout?.version}`;
 
-        onLive?.(live);
-        if (!live) throw new Problem(409, "Updates are already off.");
+        await checkAccess?.();
+        if (isOff(after)) await storage.remove(CURRENT, message, snapshot);
+        else await storage.write([{ path: CURRENT, bytes: Buffer.from(writeCurrent(id, after)) }], message, snapshot);
+        if (current.rollout) onDone?.(current.rollout);
+      }),
+
+    /** A test device opens this version, or what the other channel has, also while updates are off. */
+    assignDevice: async (
+      text: string,
+      target: { readonly revision: string } | { readonly channel: string },
+      around: Around<Target & { readonly code: string }> = {},
+    ) => {
+      const code = readCode(text);
+      const snapshot = await storage.open();
+      const next = "revision" in target ? await readRecord(snapshot, target.revision) : target;
+
+      if ("revision" in next) await checkHost(snapshot, next.revision);
+
+      return saveDevices(
+        (devices) => addDevice(devices, code, next),
+        { code, ...next },
+        `Assign the test device ${code}`,
+        around,
+      );
+    },
+
+    removeDevice: async (text: string, around: Around<{ readonly code: string }> = {}) => {
+      const code = readCode(text);
+
+      return saveDevices((devices) => removeDevice(devices, code), { code }, `Remove the test device ${code}`, around);
+    },
+
+    turnOff: ({ onRead, checkAccess, onDone }: Around<void> & { readonly onRead?: (current: Current) => void } = {}) =>
+      runAlone(async () => {
+        const snapshot = await storage.open();
+        const current = await readCurrent(snapshot);
+
+        onRead?.(current);
+        if (isOff(current)) throw new Problem(409, "Updates are already off.");
 
         await checkAccess?.();
         await storage.remove(CURRENT, "Turn updates off", snapshot);

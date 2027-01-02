@@ -4,7 +4,7 @@ import { formatList } from "./format.ts";
 /** What each ability lets a person do, after "This role can". */
 export const ABILITY_NAMES: Record<Ability, string> = {
   upload: "Upload versions",
-  "make-live": "Make versions live",
+  "make-live": "Make versions live and choose test devices",
   "turn-off": "Turn off updates",
   invite: "Invite people",
   "manage-people": "Change roles and remove people",

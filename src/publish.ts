@@ -2,17 +2,24 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
+import {
+  API,
+  CURRENT,
+  REVISION,
+  type Release,
+  VERSION,
+  giveShare,
+  isNothing,
+  parseCurrent,
+  writeCurrent,
+  writeRelease,
+} from "./current.js";
+import { DEVICES, parseDevices } from "./devices.js";
 import { type AppFile, type LinkedApp, linkApp } from "./link.js";
 import { hasPrivateKey } from "./secret.js";
 import { createParts, signRelease } from "./sign.js";
 
-const API = 1;
-
 const ID = /^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$/;
-
-export const VERSION = /^\d{1,5}\.\d{1,5}\.\d{1,5}$/;
-
-export const REVISION = /^[a-f0-9]{16,64}$/;
 
 const ENTRY = /^[A-Z][A-Za-z0-9_]*\.qml$/;
 
@@ -36,6 +43,11 @@ export type Update = {
   readonly channelFolder: string;
   /** The texts of the private keys that sign the update. Without one, the update has no signature. */
   readonly privateKeys?: readonly string[] | undefined;
+  /**
+   * The percentage of the devices that get this version, from 0 to 100. Without it, all devices do.
+   * The others keep the live version. With 0, `current.json` stays as it is, and only test devices can get the version.
+   */
+  readonly share?: number | undefined;
 };
 
 export type PublishedUpdate = {
@@ -48,6 +60,8 @@ export type PublishedUpdate = {
   readonly warnings: LinkedApp["warnings"];
   /** Why a launcher with `keep` cannot keep this update. It downloads the update at each start then. */
   readonly keepProblem: string | null;
+  /** The version for the devices outside the share. With `null`, they open the installed version. */
+  readonly live: Release | null;
 };
 
 export const listFiles = (folder: string) =>
@@ -123,10 +137,10 @@ export const replaceFile = (path: string, content: string | Uint8Array) => {
   renameSync(unfinished, path);
 };
 
-type Release = Omit<Parameters<typeof createParts>[0], "files">;
+type Identity = Omit<Parameters<typeof createParts>[0], "files">;
 
 /** The parts of an app, or why it has none. It is still a good update without them. */
-const makeParts = (release: Release, link: () => LinkedApp, privateKeys: readonly string[]) => {
+const makeParts = (release: Identity, link: () => LinkedApp, privateKeys: readonly string[]) => {
   try {
     const linked = link();
 
@@ -159,7 +173,7 @@ const writeParts = (channelFolder: string, revision: string, { list, parts }: Re
 
 /** Writes a new revision, and then names it in `current.json`. It keeps the older revisions. */
 export const publishUpdate = (update: Update): PublishedUpdate => {
-  const { id, version, entry, source, channelFolder, privateKeys = [] } = update;
+  const { id, version, entry, source, channelFolder, privateKeys = [], share = 100 } = update;
   const paths = update.files ?? listFiles(source);
 
   check("id", id, ID);
@@ -177,6 +191,26 @@ export const publishUpdate = (update: Update): PublishedUpdate => {
   const revision = update.revision ?? contentHash.slice(0, 24);
 
   check("revision", revision, REVISION);
+  if (isNothing({ version, revision })) throw new Error(`No update can have the revision ${revision}`);
+
+  const readFile = (name: string) => {
+    const path = join(channelFolder, name);
+
+    return existsSync(path) ? readFileSync(path) : null;
+  };
+
+  const before = parseCurrent(readFile(CURRENT), id);
+  const current = share === 0 ? before : giveShare(before, { version, revision }, share);
+  const targets = [current.live, current.rollout, ...Object.values(parseDevices(readFile(DEVICES), id))];
+
+  for (const target of targets) {
+    if (!target || "channel" in target || target.revision !== revision || target.version === version) continue;
+
+    // The signature and the parts name one version number, and a launcher refuses them for another one.
+    throw new Error(
+      `Devices get these files as version ${target.version}. Publish them with that version, or with another revision`,
+    );
+  }
 
   if (files.some(({ bytes }) => hasPrivateKey(bytes))) {
     throw new Error("The files of the update include a private key");
@@ -211,11 +245,9 @@ export const publishUpdate = (update: Update): PublishedUpdate => {
   if (signedText) replaceFile(join(channelFolder, nameSignedFile(revision)), signedText);
   if (parts) writeParts(channelFolder, revision, parts);
 
-  const record = `${JSON.stringify(release)}\n`;
-
   // `current.json` only knows the newest version. This copy keeps the version number of each revision, for the way back.
-  writeFileSync(join(channelFolder, `${revision}.json`), record);
-  writeFileSync(join(channelFolder, "current.json"), record);
+  writeFileSync(join(channelFolder, `${revision}.json`), writeRelease(id, release));
+  if (share > 0) writeFileSync(join(channelFolder, CURRENT), writeCurrent(id, current));
 
   return {
     revision,
@@ -223,5 +255,6 @@ export const publishUpdate = (update: Update): PublishedUpdate => {
     leftOut: (signed ?? linked)?.leftOut ?? [],
     warnings: (signed ?? linked)?.warnings ?? [],
     keepProblem,
+    live: current.live,
   };
 };

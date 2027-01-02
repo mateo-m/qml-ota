@@ -2,7 +2,7 @@ import { mutationOptions, type QueryClient, queryOptions } from "@tanstack/svelt
 
 import { api, readAnswer } from "./api.ts";
 import { type Folder, refuseSecrets } from "./folder.ts";
-import { sumDevices } from "./format.ts";
+import { formatAgo, sumDevices } from "./format.ts";
 
 const POLL_MS = 60_000;
 
@@ -19,6 +19,8 @@ const readChannel = (name: string) => readAnswer(api.channels({ name }).get());
 export type Channel = Awaited<ReturnType<typeof readChannel>>;
 
 export type Release = Channel["versions"][number];
+
+export type TestDevice = Channel["devices"][number];
 
 export const countToday = ({ counts, days }: Channel, version: string, outcome: "opened" | "failed") =>
   counts.find((count) => count.day === days.at(-1) && count.version === version && count.outcome === outcome)
@@ -39,6 +41,28 @@ export const isLive = ({ live }: Channel, { version, revision }: Release) =>
 
 export const findUpload = ({ activity }: Channel, { revision }: Release) =>
   activity.find((entry) => entry.action === "uploaded" && entry.revision === revision);
+
+export const describeUpload = (channel: Channel, release: Release) => {
+  const upload = findUpload(channel, release);
+
+  return upload && `Uploaded ${formatAgo(upload.at)}${upload.person ? ` by ${upload.person}` : ""}`;
+};
+
+/** Who gets the version, in one or two words. */
+export const getStatus = (channel: Channel, release: Release) => {
+  if (isLive(channel, release)) return "Live";
+
+  return channel.rollout?.revision === release.revision ? `Live for ${channel.rollout.share}%` : null;
+};
+
+export const describeRelease = (channel: Channel, release: Release) =>
+  getStatus(channel, release) ?? describeUpload(channel, release) ?? "Not live";
+
+/** What a test device gets: a version, or the updates of another channel. */
+export const getTargetName = ({ others }: Channel, device: TestDevice) =>
+  "channel" in device
+    ? `Updates of ${others.find(({ address }) => address === device.channel)?.name ?? device.channel}`
+    : device.version;
 
 /** The version that was live before this one and is still on the host. */
 export const findPrevious = ({ activity, live, versions }: Channel) =>
@@ -102,10 +126,35 @@ const refresh = (client: QueryClient, name: string) => client.invalidateQueries(
 
 export const makeLiveMutation = (name: string) =>
   mutationOptions({
-    mutationFn: (revision: string) => readAnswer(api.channels({ name }).live.put({ revision })),
-    onSuccess: (_data, _revision, _result, { client }) => refresh(client, name),
+    mutationFn: (values: { revision: string; share: number }) => readAnswer(api.channels({ name }).live.put(values)),
+    onSuccess: (_data, _values, _result, { client }) => refresh(client, name),
     // Another person can be the reason, and then the page shows an old live version.
-    onError: (_error, _revision, _result, { client }) => void refresh(client, name),
+    onError: (_error, _values, _result, { client }) => void refresh(client, name),
+  });
+
+export const stopRolloutMutation = (name: string) =>
+  mutationOptions({
+    mutationFn: () => readAnswer(api.channels({ name }).rollout.delete()),
+    onSuccess: (_data, _values, _result, { client }) => refresh(client, name),
+  });
+
+type DeviceValues = {
+  readonly code: string;
+  readonly name: string;
+  /** Without one, the device keeps what it gets. */
+  readonly target?: { readonly revision: string } | { readonly channel: string };
+};
+
+export const saveDeviceMutation = (name: string) =>
+  mutationOptions({
+    mutationFn: ({ code, ...values }: DeviceValues) => readAnswer(api.channels({ name }).devices({ code }).put(values)),
+    onSuccess: (_data, _values, _result, { client }) => refresh(client, name),
+  });
+
+export const removeDeviceMutation = (name: string) =>
+  mutationOptions({
+    mutationFn: (code: string) => readAnswer(api.channels({ name }).devices({ code }).delete()),
+    onSuccess: (_data, _code, _result, { client }) => refresh(client, name),
   });
 
 export const turnOffMutation = (name: string) =>

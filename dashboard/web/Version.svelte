@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { type Channel, countToday, findUpload, isLive, type Release } from "./channel.ts";
+  import { type Channel, countToday, findUpload, getStatus, isLive, type Release } from "./channel.ts";
   import Fact from "./Fact.svelte";
   import { formatNumber, formatTime } from "./format.ts";
   import MakeLive from "./MakeLive.svelte";
@@ -20,12 +20,19 @@
   let step = $state<"details" | "live">(isSure ? "live" : "details");
 
   const upload = $derived(findUpload(channel, release));
+  const status = $derived(getStatus(channel, release));
+  // The title must not change while the tray closes.
+  // svelte-ignore state_referenced_locally
+  const title =
+    channel.rollout?.revision === release.revision
+      ? `Change the rollout of ${release.version}?`
+      : `Make ${release.version} live?`;
 </script>
 
 <Tray {onclose}>
   {#snippet children(close)}
     {#if step === "live"}
-      <Step title="Make {release.version} live?" onback={isSure ? undefined : () => (step = "details")}>
+      <Step {title} onback={isSure ? undefined : () => (step = "details")}>
         <MakeLive {channel} {release} onsuccess={close} />
       </Step>
     {:else}
@@ -37,7 +44,7 @@
       >
         <dl>
           <Fact name="Status"
-            >{#if isLive(channel, release)}<span class="badge good">Live</span>{:else}Not live{/if}</Fact
+            >{#if status}<span class="badge good">{status}</span>{:else}Not live{/if}</Fact
           >
           {#if upload}
             <Fact name="Uploaded">{formatTime(upload.at)}{upload.person ? ` by ${upload.person}` : ""}</Fact>

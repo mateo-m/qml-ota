@@ -43,6 +43,13 @@
       "when": 1798850888081,
       "tag": "0005_codes",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1798898409525,
+      "tag": "0006_test-devices",
+      "breakpoints": true
     }
   ]
 }

@@ -38,12 +38,17 @@ const findQt = () => {
   return bin;
 };
 
-const check = async (
-  name: string,
-  body: string,
-  options: { readonly qt?: string; readonly privateKeys?: string[] } = {},
-) => {
-  const source = join(folder, "source", name);
+type Options = {
+  readonly version?: string;
+  readonly qt?: string;
+  readonly privateKeys?: string[];
+  readonly share?: number;
+  readonly hasRecord?: boolean;
+};
+
+const check = async (name: string, body: string, options: Options = {}) => {
+  const { version = "1.0.1" } = options;
+  const source = join(folder, "source", name, version);
   const channelFolder = join(site, name);
 
   mkdirSync(source, { recursive: true });
@@ -52,14 +57,18 @@ const check = async (
     join(source, "Root.qml"),
     `import QtQuick 2.15\nItem {\nid: root\nproperty var saved\nproperty string version\nproperty bool loaded: false\n${body}\n}\n`,
   );
-  publishUpdate({
+
+  const { revision } = publishUpdate({
     id: "org.example.clock",
-    version: "1.0.1",
+    version,
     entry: "Root.qml",
     source,
     channelFolder,
     privateKeys: options.privateKeys ?? [privateKey],
+    share: options.share,
   });
+
+  if (options.hasRecord === false) rmSync(join(channelFolder, `${revision}.json`));
 
   const command = ["check", "--channel", channelFolder, "--address", `${server.url.origin}/${name}/`];
   const run = Bun.spawn([process.execPath, join(import.meta.dir, "../src/cli.ts"), ...command], {
@@ -75,16 +84,8 @@ const check = async (
 
 const START = "Component.onCompleted: loaded = true";
 
-test("opens a signed app that works", async () => {
-  expect(await check("works", START)).toEqual({
-    exitCode: 0,
-    stderr: expect.stringMatching(/^The signed app opens in Qt \d+\.\d+\.\d+\.$/) as string,
-  });
-}, 60_000);
-
 // The address of a request is a documented limit: its status is 0 in a signed app.
-test("fails when only the signed app does not open", async () => {
-  const body = `Component.onCompleted: {
+const FAILS = `Component.onCompleted: {
     var request = new XMLHttpRequest();
     request.onreadystatechange = function () {
         if (request.readyState !== XMLHttpRequest.DONE) return;
@@ -96,7 +97,32 @@ test("fails when only the signed app does not open", async () => {
 }
 Timer { interval: 1000; running: true; onTriggered: if (!root.loaded) root.failed() }
 signal failed()`;
-  const { exitCode, stderr } = await check("fails", body);
+
+test("opens a signed app that works", async () => {
+  expect(await check("works", START)).toEqual({
+    exitCode: 0,
+    stderr: expect.stringMatching(/^The signed app opens in Qt \d+\.\d+\.\d+\.$/) as string,
+  });
+}, 60_000);
+
+test("opens the version of the rollout, and not the live one", async () => {
+  expect((await check("rollout", START)).stderr).toStartWith("The signed app opens in Qt");
+
+  const { exitCode, stderr } = await check("rollout", FAILS, { version: "1.0.2", share: 10 });
+
+  expect(exitCode).toBe(1);
+  expect(stderr).toStartWith("The app opens without a signature, and the signed app does not:");
+}, 60_000);
+
+test("opens the live version of an older publisher, which wrote no record of it", async () => {
+  expect(await check("older", START, { hasRecord: false })).toEqual({
+    exitCode: 0,
+    stderr: expect.stringMatching(/^The signed app opens in Qt/) as string,
+  });
+}, 60_000);
+
+test("fails when only the signed app does not open", async () => {
+  const { exitCode, stderr } = await check("fails", FAILS);
 
   expect(exitCode).toBe(1);
   expect(stderr).toStartWith("The app opens without a signature, and the signed app does not:");

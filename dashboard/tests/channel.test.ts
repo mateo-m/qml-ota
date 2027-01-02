@@ -93,7 +93,8 @@ describe("a channel", () => {
     );
 
     expect((await channel.read()).versions).toHaveLength(20);
-    expect(most).toBe(8);
+    // Eight of them, and the list of the test devices.
+    expect(most).toBe(9);
   });
 
   test("answers a change that waits for longer than an idle connection can", async () => {
@@ -142,11 +143,13 @@ describe("a channel", () => {
       expect((await createSignedIn(other.address).then(({ read }) => read())).served).toEqual({
         status: "behind",
         version: "1.0.1",
+        rollout: null,
       });
       rmSync(join(other.channelFolder, "current.json"));
       expect((await createSignedIn(other.address).then(({ read }) => read())).served).toEqual({
         status: "behind",
         version: null,
+        rollout: null,
       });
       writeFileSync(join(other.channelFolder, "current.json"), "<!doctype html>");
       expect((await createSignedIn(other.address).then(({ read }) => read())).served).toEqual({
@@ -425,7 +428,9 @@ describe("make live", () => {
       },
     );
 
-    expect(String(await channel.makeLive(revision, ACTOR, allow).catch((error: unknown) => error))).toContain(planted);
+    expect(String(await channel.makeLive(revision, 100, ACTOR, allow).catch((error: unknown) => error))).toContain(
+      planted,
+    );
     expect(existsSync(join(tmpdir(), planted))).toBe(false);
   });
 
@@ -447,7 +452,7 @@ describe("make live", () => {
     );
 
     host.publish("1.0.2");
-    expect(String(await channel.makeLive(first, ACTOR, allow).catch((error: unknown) => error))).toContain(
+    expect(String(await channel.makeLive(first, 100, ACTOR, allow).catch((error: unknown) => error))).toContain(
       "parts/Hand.qml disappeared",
     );
     expect(readCurrent()).toMatchObject({ version: "1.0.2" });
@@ -799,7 +804,13 @@ describe("the icon of a channel", () => {
     await channel.read();
     expect((await channel.readIcon())?.path).toBe(`${revision}/icon.png`);
     expect(new Set(read.map(([path]) => path))).toEqual(
-      new Set(["current.json", `${revision}.json`, `${revision}/manifest.json`, `${revision}/icon.png`]),
+      new Set([
+        "current.json",
+        "devices.json",
+        `${revision}.json`,
+        `${revision}/manifest.json`,
+        `${revision}/icon.png`,
+      ]),
     );
     expect(read.filter(([, most]) => most > 1024 * 1024)).toEqual([]);
   });

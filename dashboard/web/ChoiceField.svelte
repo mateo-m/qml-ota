@@ -8,15 +8,16 @@
     name: string;
     value: string;
     choices: readonly { readonly value: string; readonly name: string; readonly hint: string }[];
+    onchoose?: (value: string) => void;
   };
 
-  const { label, name, value, choices }: Props = $props();
+  const { label, name, value, choices, onchoose }: Props = $props();
   const id = $props.id();
 </script>
 
 <div class="field">
   <span {id} class="label">{label}</span>
-  <RadioGroup.Root {name} {value} aria-labelledby={id}>
+  <RadioGroup.Root {name} {value} onValueChange={(choice) => onchoose?.(choice)} aria-labelledby={id}>
     {#snippet child({ props })}
       <div {...props} class="choices">
         {#each choices as choice, index (choice.value)}

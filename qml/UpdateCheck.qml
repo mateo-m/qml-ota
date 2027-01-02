@@ -8,6 +8,9 @@ Item {
     property string channel
     property string version
     property string revision
+    // With the settings of the loader, the check also finds a version that only a part of the devices gets.
+    property var settings: null
+    property string deviceProperty: "otaDevice"
     property int timeout: 9000
 
     // "idle", "checking", "available", "current" or "failed"
@@ -17,6 +20,7 @@ Item {
     function start() {
         if (internal.status === "checking") return;
         internal.status = "checking";
+        request.device = check.settings ? check.settings[check.deviceProperty] : "";
         request.start();
     }
 
@@ -33,11 +37,11 @@ Item {
         channel: check.channel
         applicationId: check.applicationId
         timeout: check.timeout
-        onAnswered: function (release) {
-            var isAvailable = release !== null && Release.isNewer(release, check.version, check.revision);
+        onAnswered: function (releases, isComplete) {
+            var release = Release.getNewer(releases || [], check.version, check.revision)[0];
 
-            internal.newestVersion = isAvailable ? release.version : "";
-            internal.status = isAvailable ? "available" : release ? "current" : "failed";
+            internal.newestVersion = release ? release.version : "";
+            internal.status = release ? "available" : releases && isComplete ? "current" : "failed";
         }
     }
 }

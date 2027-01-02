@@ -1,4 +1,4 @@
-import { and, count, desc, eq, gt, inArray, isNull, lt, ne, notInArray, or } from "drizzle-orm";
+import { and, count, desc, eq, gt, inArray, isNull, lt, notInArray, or } from "drizzle-orm";
 
 import type { Database } from "./database.ts";
 import { activity, organization, SERVER_ACTIONS } from "./schema.ts";
@@ -48,14 +48,16 @@ const shown = {
   browser: activity.browser,
 };
 
-const findOrganizationId = (database: Database, slug: string) =>
+export const findOrganizationId = (database: Database, slug: string) =>
   database.select({ id: organization.id }).from(organization).where(eq(organization.slug, slug)).get()?.id ?? null;
 
 /** The settings can give a channel to another organization later, which must not read the names in this row. */
 export const logChannel = (
   database: Database,
   slug: string,
-  entry: Pick<Row, "action" | "version" | "revision"> & { readonly channel: string } & Partial<Actor>,
+  entry: Pick<Row, "action" | "version" | "revision" | "subject" | "detail"> & {
+    readonly channel: string;
+  } & Partial<Actor>,
 ) =>
   database
     .insert(activity)
@@ -105,6 +107,8 @@ const channelShown = {
   action: activity.action,
   version: activity.version,
   revision: activity.revision,
+  subject: activity.subject,
+  detail: activity.detail,
   person: activity.person,
   app: activity.app,
 };
@@ -119,15 +123,26 @@ export const listActivity = (database: Database, slug: string, channel: string) 
     .limit(CHANNEL_ROWS)
     .all();
 
-/** The last known answer to "which version is live". */
-export const readLastLive = (database: Database, channel: string) =>
+const LIVE = ["live", "off", "changed"] as const;
+
+const readLast = (database: Database, channel: string, actions: readonly Row["action"][]) =>
   database
     .select(channelShown)
     .from(activity)
-    .where(and(eq(activity.channel, channel), ne(activity.action, "uploaded")))
+    .where(and(eq(activity.channel, channel), inArray(activity.action, [...actions])))
     .orderBy(desc(activity.id))
     .limit(1)
     .get();
+
+/** The last known answer to "which version is live". */
+export const readLastLive = (database: Database, channel: string) => readLast(database, channel, LIVE);
+
+/** The last known rollout. A change of the live version ends it. */
+export const readLastRollout = (database: Database, channel: string) => {
+  const last = readLast(database, channel, [...LIVE, "rollout", "rollout-stopped"]);
+
+  return last?.action === "rollout" ? last : null;
+};
 
 /** The next older page starts after `next`. On the last page it is `null`. */
 const toPage = <Entry extends { readonly id: number }>(rows: readonly Entry[]) => ({

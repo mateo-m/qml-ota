@@ -6,14 +6,21 @@ import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { z } from "zod";
 
 import type { ChannelConfig } from "./config.js";
-import { type Release, manageChannel } from "./manage.js";
+import type { Release } from "./current.js";
+import { manageChannel } from "./manage.js";
 import { Problem } from "./problem.js";
 import type { StoredFile } from "./storage.js";
+
+/** What a test device opens: a version, or what another channel has. The channel is a name. */
+export type AgentTarget = { readonly revision: string } | { readonly channel: string };
 
 /** What an agent can do with one channel. Each one throws a `Problem` that the agent can read. */
 export type AgentChannel = {
   readonly read: () => Promise<object>;
-  readonly makeLive: (revision: string) => Promise<Release>;
+  readonly makeLive: (revision: string, share: number) => Promise<Release>;
+  readonly stopRollout: () => Promise<void>;
+  readonly assignDevice: (code: string, target: AgentTarget) => Promise<object>;
+  readonly removeDevice: (code: string) => Promise<object>;
   readonly turnOff: () => Promise<void>;
   readonly upload: (version: string, source: string | readonly StoredFile[]) => Promise<object>;
 };
@@ -35,9 +42,13 @@ export type AgentHost = {
 const INSTRUCTIONS = `Quilm sends updates to apps that are written in QML.
 Each app has a channel. A channel has versions, and at most one of them is live. Devices open the live one.
 To send an update, upload a version and then make it live. An upload alone changes nothing on the devices.
-To go back, make an older version live again.`;
+To go back, make an older version live again.
+To start with a part of the devices, use set_rollout. Raise the share later, and then use make_live for all devices.
+To try a version on one device, use set_test_device with the code that the app shows on that device.`;
 
 const channel = z.string().describe("The name of the channel, from list_channels.");
+
+const revision = z.string().describe("The revision of the version, from read_channel or upload_version.");
 
 const version = z.string().describe("Three numbers, for example 1.0.1. Use a higher one than the newest version.");
 
@@ -73,7 +84,14 @@ const SOURCES = {
 } as const;
 
 const DANGER =
-  "It changes what every device with this app opens at its next start. Unless the person asked for exactly this change, ask them first.";
+  "It changes what devices with this app open at their next start. Unless the person asked for exactly this change, ask them first.";
+
+const DANGER_ONE =
+  "It changes what this device opens at its next start. Unless the person asked for exactly this change, ask them first.";
+
+const code = z.string().describe("The code that the app shows on the device, for example ACDE3467.");
+
+const CHANGES_DEVICES = { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true };
 
 const readFolder = (folder: string) => {
   if (!isAbsolute(folder)) throw new Problem(422, `Give the absolute path of the folder: ${folder}`);
@@ -114,7 +132,8 @@ const createAgentServer = (host: AgentHost) => {
     {
       title: "Look at a channel",
       description: `Shows one channel: the live version, whether its host already sends it, and all versions with their revisions.
-"served" compares the host with the live version. "behind" means that devices still get another version.`,
+"rollout" is a version for a part of the devices, and all others get the live one. "devices" are the test devices.
+"served" compares the host with both. "behind" means that devices still get something else.`,
       inputSchema: z.object({ channel }),
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
@@ -152,20 +171,95 @@ const createAgentServer = (host: AgentHost) => {
       description: `Sends one version to the devices. ${DANGER} It first downloads the whole version from the host, and changes nothing when a file is missing there. That can take two minutes.`,
       inputSchema: z.object({
         channel,
-        revision: z.string().describe("The revision of the version, from read_channel or upload_version."),
+        revision,
       }),
-      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
+      annotations: CHANGES_DEVICES,
     },
-    ({ channel, revision }) => answer(async () => (await host.open(channel)).makeLive(revision)),
+    ({ channel, revision }) => answer(async () => (await host.open(channel)).makeLive(revision, 100)),
+  );
+
+  // An older dashboard would ignore a share in `make_live`, and give the version to all devices.
+  server.registerTool(
+    "set_rollout",
+    {
+      title: "Give a version to a part of the devices",
+      description: `Starts a rollout, or changes its share. ${DANGER} The devices outside the share keep the live version. To finish, use make_live with the same revision. Like make_live, it first downloads the whole version from the host, except when the share gets lower.`,
+      inputSchema: z.object({
+        channel,
+        revision,
+        share: z
+          .int()
+          .min(1)
+          .max(99)
+          .describe("The percentage of the devices. With a higher one, the devices that have the version keep it."),
+      }),
+      annotations: CHANGES_DEVICES,
+    },
+    ({ channel, revision, share }) => answer(async () => (await host.open(channel)).makeLive(revision, share)),
+  );
+
+  server.registerTool(
+    "stop_rollout",
+    {
+      title: "Stop a rollout",
+      description: `Takes the version of the rollout away from the devices that have it. They go back to the live version. ${DANGER} To give the version to all devices instead, use make_live.`,
+      inputSchema: z.object({ channel }),
+      annotations: CHANGES_DEVICES,
+    },
+    ({ channel }) =>
+      answer(async () => {
+        await (await host.open(channel)).stopRollout();
+
+        return { rollout: null };
+      }),
+  );
+
+  server.registerTool(
+    "set_test_device",
+    {
+      title: "Set what a test device opens",
+      description: `Gives one device a version, or what another channel of the same app has. The other devices do not change. ${DANGER_ONE} Give either revision or other_channel.`,
+      inputSchema: z.object({
+        channel,
+        code,
+        revision: revision.optional(),
+        other_channel: z
+          .string()
+          .optional()
+          .describe("The name of another channel with the same id, from list_channels."),
+      }),
+      annotations: CHANGES_DEVICES,
+    },
+    ({ channel, code, revision, other_channel: other }) =>
+      answer(async () => {
+        if ((revision === undefined) === (other === undefined))
+          throw new Problem(422, "Give either revision or other_channel.");
+
+        return (await host.open(channel)).assignDevice(
+          code,
+          other === undefined ? { revision: revision ?? "" } : { channel: other },
+        );
+      }),
+  );
+
+  server.registerTool(
+    "remove_test_device",
+    {
+      title: "Remove a test device",
+      description: `The device gets the same version as all other devices again. ${DANGER_ONE}`,
+      inputSchema: z.object({ channel, code }),
+      annotations: CHANGES_DEVICES,
+    },
+    ({ channel, code }) => answer(async () => (await host.open(channel)).removeDevice(code)),
   );
 
   server.registerTool(
     "turn_off_updates",
     {
       title: "Turn updates off",
-      description: `Takes the live version away, so devices open the version that came with the installed app. ${DANGER} The versions stay, so make_live turns updates on again.`,
+      description: `Takes the live version and the rollout away, so devices open the version that came with the installed app. Test devices keep theirs. ${DANGER} The versions stay, so make_live turns updates on again.`,
       inputSchema: z.object({ channel }),
-      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
+      annotations: CHANGES_DEVICES,
     },
     ({ channel }) =>
       answer(async () => {
@@ -176,6 +270,20 @@ const createAgentServer = (host: AgentHost) => {
   );
 
   return server;
+};
+
+/** Another channel of the same app. A launcher refuses an update with another id. */
+export const findOther = <Found extends { readonly name: string; readonly id: string }>(
+  channels: readonly Found[],
+  name: string,
+  other: string,
+) => {
+  const id = channels.find((channel) => channel.name === name)?.id;
+  const found = channels.find((channel) => channel.name === other && channel.name !== name && channel.id === id);
+
+  if (!found) throw new Problem(404, `There is no other channel ${other} for this app.`);
+
+  return found;
 };
 
 type Local = {
@@ -208,6 +316,13 @@ export const serveLocalAgent = ({ version, channels, privateKeys, isReadOnly }: 
           return details;
         },
         makeLive: channel.makeLive,
+        stopRollout: channel.stopRollout,
+        assignDevice: (code, target) =>
+          channel.assignDevice(
+            code,
+            "channel" in target ? { channel: findOther(channels, name, target.channel).address } : target,
+          ),
+        removeDevice: channel.removeDevice,
         turnOff: channel.turnOff,
         upload: (version, source) => channel.upload({ version, source, privateKeys }),
       };

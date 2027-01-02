@@ -170,6 +170,38 @@ describe("an agent on another computer", () => {
     expect((await (await openAgent()).call("list_channels")).isError).toBe(false);
   });
 
+  test("rolls out a version and chooses a test device", async () => {
+    dashboard = createDashboard(host, {
+      url: server.url.origin,
+      channels: [
+        { name: "clock", organization: "acme" },
+        { name: "beta", organization: "acme" },
+      ],
+    });
+    await dashboard.createAccount();
+
+    const agent = await openAgent();
+
+    await answer(await askForLink(agent), "change");
+
+    const uploaded = await agent.call("upload_version", { channel: "clock", version: "1.0.0", folder: build() });
+    const { revision } = JSON.parse(uploaded.text) as { revision: string };
+    const device = { channel: "clock", code: "ACDEFGHJ" };
+
+    await agent.call("set_rollout", { channel: "clock", revision, share: 10 });
+    await agent.call("set_test_device", { ...device, revision });
+    expect(await dashboard.read()).toMatchObject({
+      live: null,
+      rollout: { version: "1.0.0", share: 10 },
+      devices: [{ code: "ACDEFGHJ", version: "1.0.0" }],
+    });
+    await agent.call("set_test_device", { ...device, other_channel: "beta" });
+    expect((await dashboard.read()).devices).toMatchObject([{ channel: host.address }]);
+    await agent.call("stop_rollout", { channel: "clock" });
+    await agent.call("remove_test_device", device);
+    expect(await dashboard.read()).toMatchObject({ live: null, rollout: null, devices: [] });
+  });
+
   test(
     "gets the answer of the person while it waits",
     async () => {

@@ -2,6 +2,7 @@
   import AppIcon from "./AppIcon.svelte";
   import type { Channel } from "./channel.ts";
   import Details from "./Details.svelte";
+  import { getAssigned } from "./entries.ts";
   import { formatAgo, formatTime } from "./format.ts";
   import Icon from "./Icon.svelte";
 
@@ -14,7 +15,7 @@
 
   const { activity }: Props = $props();
 
-  const describe = ({ action, version }: Entry) => {
+  const describe = ({ action, version, subject, detail }: Entry) => {
     switch (action) {
       case "uploaded":
         return { icon: "upload", text: `Uploaded ${version}` } as const;
@@ -22,6 +23,14 @@
         return { icon: "check", text: `Made ${version} live` } as const;
       case "off":
         return { icon: "off", text: "Turned off updates" } as const;
+      case "rollout":
+        return { icon: "check", text: `Gave ${version} to ${detail}% of the devices` } as const;
+      case "rollout-stopped":
+        return { icon: "off", text: `Stopped the rollout of ${version}` } as const;
+      case "device-assigned":
+        return { icon: "screen", text: `Gave ${getAssigned({ version, detail })} to ${subject}` } as const;
+      case "device-removed":
+        return { icon: "remove", text: `Removed the test device ${subject}` } as const;
       default:
         return {
           icon: version ? "check" : "off",

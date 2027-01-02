@@ -1,17 +1,25 @@
 #!/usr/bin/env bun
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { parseArgs } from "node:util";
 
 import { readAddress } from "./access.js";
 import { checkChannel } from "./check.js";
+import { CURRENT, describe } from "./current.js";
+import { openLocalChannel } from "./local.js";
 import { openSignedUpdate } from "./open.js";
 import { publishUpdate } from "./publish.js";
 import { createKeyPair, readPublicKey } from "./sign.js";
 
 const USAGE = `Usage: quilm publish --id <id> --version <x.y.z> --entry <file.qml>
          --source <folder> --channel <folder> [--revision <hex>]
-         [--key <file>] [--details] [file ...]
-       quilm check --channel <folder> --address <url>
+         [--key <file>] [--details] [--share <percent>] [file ...]
+       quilm check --channel <folder> --address <url> [--revision <hex>]
+       quilm rollout --channel <folder> [--share <percent>]
+       quilm device --channel <folder>
+       quilm device --channel <folder> <code> --revision <hex>
+       quilm device --channel <folder> <code> --address <url>
+       quilm device --channel <folder> <code> --remove
        quilm key --key <file>
        quilm mcp [--channels <file>] [--key <file>] [--read-only]
        quilm mcp --dashboard <url> [--read-only]
@@ -21,9 +29,21 @@ publish  Writes the files of <source> as a new revision in the <channel> folder,
          It signs the update with the private key in the <key> file, or in the
          variable QUILM_PRIVATE_KEY. Repeat --key to sign with more keys.
          With --details, it also prints the notes for apps with "keep: true".
+         With --share 10, only 10% of the devices get it, and the others keep
+         the version that they have now. With --share 0, no device gets it, and
+         you can then give it to test devices.
 check    Downloads the newest update from <url>, and compares each file with
          the <channel> folder. Run it before you upload current.json.
          With Qt, it also opens a signed app once. QT_BIN is the folder of Qt.
+         With --revision, it checks that version instead.
+rollout  Changes the percentage of the devices that get the newest version.
+         --share 100 gives it to all devices. --share 0 stops it, and the
+         devices that have it go back. Without --share, it only shows the
+         rollout. Then upload current.json.
+device   Gives a version to one test device. The app shows the <code>.
+         With --address, the device opens what that other channel of the same
+         app has. With --remove, it gets the same as all other devices again.
+         Without a <code>, it lists the test devices. Then upload devices.json.
 key      Makes a private key in a new <key> file, and prints its public key for
          the launcher. For a file that exists, it only prints the public key.
 mcp      Serves the channels to an AI agent, which starts this command itself.
@@ -73,6 +93,13 @@ const makeKey = (path: string) => {
   return publicKey;
 };
 
+const readShare = (text: string | undefined, command: string) => {
+  if (text === undefined) return undefined;
+  if (!/^(\d{1,2}|100)$/.test(text)) throw new Error(`Give --share of quilm ${command} a whole number from 0 to 100`);
+
+  return Number(text);
+};
+
 const readVersion = () =>
   (JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string }).version;
 
@@ -98,6 +125,8 @@ const readCommand = (args: readonly string[]): (() => void | Promise<void>) | nu
       dashboard: text,
       "read-only": { type: "boolean" },
       details: { type: "boolean" },
+      share: text,
+      remove: { type: "boolean" },
     },
   });
   const [command, ...files] = positionals;
@@ -108,12 +137,45 @@ const readCommand = (args: readonly string[]): (() => void | Promise<void>) | nu
 
   if (command === "check" && channel && address) {
     return async () => {
-      const { revision, isCurrent } = await checkChannel({ channelFolder: channel, channel: address });
+      const checked = await checkChannel({ channelFolder: channel, channel: address, revision });
 
       console.info(
-        `${revision} ${isCurrent ? "is complete and current" : "is complete, and current.json does not name it yet"}`,
+        `${checked.revision} ${checked.isCurrent ? "is complete and current" : "is complete, and current.json does not name it yet"}`,
       );
-      for (const line of await openSignedUpdate(channel, revision)) console.error(line);
+      for (const line of await openSignedUpdate(channel, checked.revision)) console.error(line);
+    };
+  }
+
+  if (command === "rollout" && channel) {
+    return () => {
+      const local = openLocalChannel(channel);
+      const share = readShare(values.share, command);
+
+      if (share !== undefined) local.changeShare(share);
+      console.info(describe(local.readCurrent()));
+      if (share === 0 && !existsSync(join(channel, CURRENT))) console.info("Delete current.json on the host too.");
+    };
+  }
+
+  if (command === "device" && channel) {
+    const [code] = files;
+    const targets = [revision && { revision }, address && { channel: address }].filter((target) => !!target);
+    const [target] = targets;
+    const changes = targets.length + (values.remove ? 1 : 0);
+
+    if (changes !== (code ? 1 : 0) || files.length > 1) return null;
+
+    return () => {
+      const local = openLocalChannel(channel);
+
+      if (code && target) local.assign(code, target);
+      else if (code) local.remove(code);
+
+      const devices = Object.entries(local.readDevices());
+
+      for (const [code, target] of devices)
+        console.info(`${code} ${"channel" in target ? target.channel : `${target.version} ${target.revision}`}`);
+      if (devices.length === 0) console.info("There are no test devices.");
     };
   }
 
@@ -149,8 +211,9 @@ const readCommand = (args: readonly string[]): (() => void | Promise<void>) | nu
   if (command !== "publish" || !id || !version || !entry || !source || !channel) return null;
 
   return () => {
+    const share = readShare(values.share, command);
     const privateKeys = readKeys(key);
-    const update = { id, version, entry, source, revision, channelFolder: channel, privateKeys };
+    const update = { id, version, entry, source, revision, channelFolder: channel, privateKeys, share };
     const published = publishUpdate({ ...update, files: files.length > 0 ? files : undefined });
     const isSigned = privateKeys.length > 0;
     const place = isSigned ? "Not in the signed update" : "Not in the update on the device";
@@ -164,6 +227,12 @@ const readCommand = (args: readonly string[]): (() => void | Promise<void>) | nu
     if (isSigned || values.details) for (const note of notes) console.error(note);
     else if (notes.length > 0)
       console.error(`${notes.length} notes for apps with "keep: true". Add --details to read them.`);
+
+    if (share && share < 100 && !published.live) {
+      console.error(
+        `Warning: ${channel} has no live version, so the other devices open the installed version. Get current.json of the host first if they have an update now.`,
+      );
+    }
 
     console.info(published.revision);
   };
