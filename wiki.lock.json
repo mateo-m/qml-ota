@@ -1,5 +1,5 @@
 {
- "wiki": "ae22a4a6610d65072ad63838dc7bfdaaeb5cd802",
+ "wiki": "2a49b778fc35625c0ea4789a7d6cef11ef91b679",
  "files": {
   ".github/workflows/build-app.yml": "a79bb365415a",
   ".github/workflows/builds.yml": "9e095ff98d24",
@@ -144,7 +144,7 @@
   "qml/signed/worker.mjs": "1bcd4ccbac29",
   "src/access.ts": "f8342adba297",
   "src/answer.ts": "4d9c573fdb7c",
-  "src/build.ts": "9d3e05659244",
+  "src/build.ts": "1eab5187f0dc",
   "src/channel.ts": "c7162a7111fc",
   "src/check.ts": "45e89d19bdc9",
   "src/cli.ts": "715ebba4d201",
@@ -341,7 +341,7 @@
    }
   },
   "App-builds": {
-   "text": "ea0865c711f4",
+   "text": "d8b6de0613cd",
    "code": {
     "src/build.ts#ANDROID_KEY": "b246728d7469",
     "src/build.ts#ANDROID_QT": "5c8dd8cc9892",
@@ -360,8 +360,9 @@
     "src/build.ts#PLATFORMS": "bb9c70bc57d1",
     "src/build.ts#PackageKind": "cc4b85caf54a",
     "src/build.ts#Platform": "7ca7d6b8de06",
-    "src/build.ts#SECRETS": "81644bf83cd2",
+    "src/build.ts#SECRETS": "cf8d203c828f",
     "src/build.ts#SIGN_WINDOWS": "9160dfae7dbf",
+    "src/build.ts#UPDATE_KEY": "d88ed01d0b27",
     "src/build.ts#WINDOWS_KEY": "b07db9e04fdc",
     "src/build.ts#buildAndroid": "cbff4167f0a9",
     "src/build.ts#buildApp": "11b4c465c1ff",
@@ -410,8 +411,9 @@
     "src/build.ts#PLATFORMS": "bb9c70bc57d1",
     "src/build.ts#PackageKind": "cc4b85caf54a",
     "src/build.ts#Platform": "7ca7d6b8de06",
-    "src/build.ts#SECRETS": "81644bf83cd2",
+    "src/build.ts#SECRETS": "cf8d203c828f",
     "src/build.ts#SIGN_WINDOWS": "9160dfae7dbf",
+    "src/build.ts#UPDATE_KEY": "d88ed01d0b27",
     "src/build.ts#WINDOWS_KEY": "b07db9e04fdc",
     "src/build.ts#buildAndroid": "cbff4167f0a9",
     "src/build.ts#buildApp": "11b4c465c1ff",
@@ -457,7 +459,7 @@
    }
   },
   "App-builds#signing": {
-   "text": "221ea0255bd4",
+   "text": "ac585e011e0b",
    "code": {
     "src/build.ts#ANDROID_KEY": "b246728d7469",
     "src/build.ts#ANDROID_QT": "5c8dd8cc9892",
@@ -476,8 +478,9 @@
     "src/build.ts#PLATFORMS": "bb9c70bc57d1",
     "src/build.ts#PackageKind": "cc4b85caf54a",
     "src/build.ts#Platform": "7ca7d6b8de06",
-    "src/build.ts#SECRETS": "81644bf83cd2",
+    "src/build.ts#SECRETS": "cf8d203c828f",
     "src/build.ts#SIGN_WINDOWS": "9160dfae7dbf",
+    "src/build.ts#UPDATE_KEY": "d88ed01d0b27",
     "src/build.ts#WINDOWS_KEY": "b07db9e04fdc",
     "src/build.ts#buildAndroid": "cbff4167f0a9",
     "src/build.ts#buildApp": "11b4c465c1ff",
@@ -2500,6 +2503,7 @@
     "qml/signed/worker.mjs#readUpdate": "ac8eb887f2c0",
     "qml/signed/worker.mjs#toBytes": "0850580e40cd",
     "qml/signed/worker.mjs#toHex": "94d39cf9396b",
+    "src/build.ts#UPDATE_KEY": "d88ed01d0b27",
     "src/cli.ts": "9d5a2bb01f8c",
     "src/cli.ts#USAGE": "fcf29ef2b7db",
     "src/cli.ts#makeKey": "58f4e4089b10",
