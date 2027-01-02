@@ -1,7 +1,7 @@
 {
- "wiki": "7c7b9756dc476169ffe819c9c800f6277af9500b",
+ "wiki": "f0cc5c8fed89a53573b5960df635e8d009e6c0dc",
  "files": {
-  ".github/workflows/ci.yml": "c2dbf8ae6583",
+  ".github/workflows/ci.yml": "212eab0d8353",
   ".github/workflows/release.yml": "5aa1453cf748",
   ".github/workflows/wiki.yml": "3b5dc15c7c0b",
   "LICENSE": "",
@@ -1064,13 +1064,14 @@
    }
   },
   "Development": {
-   "text": "b4dc639fb459",
+   "text": "18f4cb6b2d96",
    "code": {
     ".github/workflows/ci.yml#concurrency.cancel-in-progress": "5b6dfd7bd4d1",
     ".github/workflows/ci.yml#concurrency.group": "ffcef49673b8",
-    ".github/workflows/ci.yml#jobs.check": "73082fff8342",
-    ".github/workflows/ci.yml#jobs.dashboard": "c3952e6efa36",
-    ".github/workflows/ci.yml#jobs.qt6": "1944c7763a34",
+    ".github/workflows/ci.yml#jobs.changes": "c170d79c4445",
+    ".github/workflows/ci.yml#jobs.check": "9ce0efe631df",
+    ".github/workflows/ci.yml#jobs.dashboard": "f3e95c7b5d35",
+    ".github/workflows/ci.yml#jobs.qt6": "51c505373b83",
     ".github/workflows/ci.yml#name": "d207590299e0",
     ".github/workflows/ci.yml#on.pull_request": "4e068ab67a90",
     ".github/workflows/ci.yml#on.workflow_call": "501b7668c2b0",
@@ -1266,7 +1267,7 @@
    }
   },
   "Development#this-wiki": {
-   "text": "ba35b055b3bf",
+   "text": "d29f94c8205a",
    "code": {
     ".github/workflows/wiki.yml#concurrency": "f442e3274226",
     ".github/workflows/wiki.yml#jobs.check": "7bf3e5bf31b4",
@@ -1308,8 +1309,8 @@
   "Getting-started#requirements": {
    "text": "1d8fb500281d",
    "code": {
-    ".github/workflows/ci.yml#jobs.check": "73082fff8342",
-    ".github/workflows/ci.yml#jobs.qt6": "1944c7763a34",
+    ".github/workflows/ci.yml#jobs.check": "9ce0efe631df",
+    ".github/workflows/ci.yml#jobs.qt6": "51c505373b83",
     "example/Launcher.qml#UpdateLoader": "0709a600e26a",
     "package.json#bin.quilm": "9fcdd14a65ec",
     "package.json#dependencies.\"@modelcontextprotocol/client\"": "8df3fdf676f4",
