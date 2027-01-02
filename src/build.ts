@@ -481,7 +481,10 @@ const buildMacos = (build: Build): [ConfiguredApp, Made[]] => {
   compile(build);
 
   const signed = withCertificate(build, (identity) => {
-    installApp(build, folder, { QUILM_DEPLOY_OPTIONS: identity && `-sign-for-notarization=${identity}` });
+    // Without a certificate, the tool of Qt leaves a broken signature before Qt 6.11.
+    installApp(build, folder, {
+      QUILM_DEPLOY_OPTIONS: identity ? `-sign-for-notarization=${identity}` : "-codesign=-",
+    });
     symlinkSync("/Applications", join(folder, "Applications"));
     run(["hdiutil", "create", path, "-volname", app.name, "-srcfolder", folder, "-format", "UDZO", "-ov"]);
     if (identity) run(["codesign", "--sign", identity, "--timestamp", path]);
