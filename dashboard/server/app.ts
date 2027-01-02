@@ -46,6 +46,7 @@ import {
 import type { Outside } from "./outside.ts";
 import { findPicture, readPicture, removePicture, savePicture } from "./pictures.ts";
 import { createRole, deleteRole, updateRole } from "./roles.ts";
+import { endOtherSessions, endSession, listSessions } from "./sessions.ts";
 import { type Admin, createUsers, findAdmin, hasAdmins, listUsers } from "./users.ts";
 import { session } from "./schema.ts";
 import { createSso } from "./sso.ts";
@@ -460,6 +461,29 @@ export const createApp = ({ database, url, secret, vault, outside, channels, web
     .get("/api/account/log", { query: page }, async ({ query, request }) =>
       listAccountLog(database, await readUser(request), query.before),
     )
+    .get("/api/account/sessions", async ({ request }) => {
+      const user = await readUser(request);
+
+      checkSelf(user);
+
+      return listSessions(database, user);
+    })
+    .delete("/api/account/sessions", async ({ request, server, status }) => {
+      const { user, actor } = await openAccount({ request, server });
+
+      checkSelf(user);
+      endOtherSessions(database, user, actor);
+
+      return status(204);
+    })
+    .delete("/api/account/sessions/:id", async ({ params, request, server, status }) => {
+      const { user, actor } = await openAccount({ request, server });
+
+      checkSelf(user);
+      endSession(database, user, params.id, actor);
+
+      return status(204);
+    })
     .put("/api/account/picture", { body: pictureValues }, async ({ body, request, server }) => {
       const { user, actor } = await openAccount({ request, server });
 

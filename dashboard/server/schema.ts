@@ -506,6 +506,8 @@ export const activity = sqliteTable(
         "signed-in",
         "sign-in-failed",
         "signed-out",
+        "session-ended",
+        "other-sessions-ended",
         "password-changed",
         "reset-asked",
         "password-reset",

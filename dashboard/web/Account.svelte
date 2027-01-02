@@ -12,6 +12,7 @@
   import Passkeys from "./Passkeys.svelte";
   import { getPlace } from "./place.svelte.ts";
   import type { User } from "./session.ts";
+  import Sessions from "./Sessions.svelte";
   import SettingCard from "./SettingCard.svelte";
   import TurnOffTwoSteps from "./TurnOffTwoSteps.svelte";
   import TurnOnTwoSteps from "./TurnOnTwoSteps.svelte";
@@ -67,7 +68,7 @@
   {#if user.impersonator}
     <section class="card" aria-labelledby="sign-in">
       <h2 id="sign-in">Sign-in</h2>
-      <p class="quiet">Only {user.name} can change the password, two-step sign-in, passkeys and apps.</p>
+      <p class="quiet">Only {user.name} can change the password, two-step sign-in, passkeys, apps and sessions.</p>
     </section>
   {:else if user.ssoOrganizationId !== null}
     <section class="card" aria-labelledby="sign-in">
@@ -77,6 +78,7 @@
         before. If you have no password or passkey, ask a server admin for a password link.
       </p>
     </section>
+    <Sessions isSso={true} />
     <Apps />
   {:else}
     <SettingCard title="Sign-in">
@@ -107,6 +109,7 @@
     </SettingCard>
 
     <Passkeys />
+    <Sessions isSso={false} />
     <Apps />
   {/if}
 </div>

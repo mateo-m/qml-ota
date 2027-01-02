@@ -32,7 +32,7 @@ export const findApp = (database: Database, clientId: string) => {
 };
 
 /** Someone with a single sign-on manages only the apps that they connected with it. */
-type Viewer = { readonly id: string; readonly ssoOrganizationId: string | null };
+export type Viewer = { readonly id: string; readonly ssoOrganizationId: string | null };
 
 const isOf = ({ id, ssoOrganizationId }: Viewer) =>
   and(

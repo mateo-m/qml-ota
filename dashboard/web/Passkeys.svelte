@@ -58,17 +58,3 @@
 </section>
 
 {#if chosen}<EditPasskey passkey={chosen} onclose={() => (chosen = null)} />{/if}
-
-<style>
-  .intro {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.75rem 1rem;
-
-    p {
-      flex: 1 1 18rem;
-    }
-  }
-</style>
