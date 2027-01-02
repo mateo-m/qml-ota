@@ -342,6 +342,26 @@ describe("connecting an app", () => {
   });
 });
 
+test("a plan far above its limit stops only the new versions of an app", async () => {
+  const older = host.publish("1.0.1");
+  const broken = host.publish("1.0.2");
+
+  dashboard = createDashboard(host, { plan: { countUploads: () => ({ used: 1000, most: 10 }) } });
+  await dashboard.createAccount();
+
+  const { client } = await connect();
+  const use = async (name: string, values: object = {}) =>
+    (await call(client, name, { channel: "clock", ...values })).isError;
+
+  expect((await upload(client, "1.0.3")).text).toContain("All 10 uploads of this plan are used.");
+  expect(await use("make_live", { revision: older })).toBe(false);
+  expect(await use("set_rollout", { revision: broken, share: 10 })).toBe(false);
+  expect(await use("stop_rollout")).toBe(false);
+  expect(await dashboard.read()).toMatchObject({ live: { version: "1.0.1" }, rollout: null });
+  expect(await use("turn_off_updates")).toBe(false);
+  expect((await dashboard.read()).live).toBeNull();
+});
+
 describe("the rights of an app", () => {
   test("are only to look when the person chose that", async () => {
     await dashboard.upload("1.0.0");

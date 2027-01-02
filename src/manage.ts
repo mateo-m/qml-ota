@@ -396,8 +396,14 @@ export const manageChannel = (
         onDone?.();
       }),
 
-    /** Stores a new version. Devices do not get it before someone makes it live. */
-    upload: ({ version, source, privateKeys = [] }: Upload, { checkAccess, onDone }: Around<Release> = {}) =>
+    /**
+     * Stores a new version. Devices do not get it before someone makes it live. Only this can have a limit, and not for a
+     * version that is here already, because a person who goes back can have to repair it first.
+     */
+    upload: (
+      { version, source, privateKeys = [] }: Upload,
+      { checkAccess, checkLimit, onDone }: Around<Release> & { readonly checkLimit?: (() => void) | undefined } = {},
+    ) =>
       withFolder(async (folder) => {
         const channelFolder = join(folder, "channel");
         const isSigned = privateKeys.length > 0;
@@ -438,6 +444,8 @@ export const manageChannel = (
           }
 
           await checkAccess?.();
+          if (!snapshot.paths.some((path) => path.startsWith(`${revision}/`))) checkLimit?.();
+
           // The name of a part is the hash of its text, so a part that is here already is the same one.
           const added = stored.filter(({ path }) => !path.startsWith("parts/") || !snapshot.paths.includes(path));
 

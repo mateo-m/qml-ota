@@ -683,6 +683,33 @@ describe("upload", () => {
   });
 });
 
+describe("a database that takes no changes, such as on a full disk", () => {
+  test("does not stop a person who goes back, stops a rollout or turns updates off", async () => {
+    const second = host.publish("1.0.2");
+    const first = host.publish("1.0.1");
+    const logged = spyOn(console, "error").mockImplementation(() => undefined);
+
+    // eslint-disable-next-line local/no-raw-sql -- Drizzle has no helper for the settings of SQLite.
+    dashboard.database.$client.run("PRAGMA query_only = ON");
+
+    try {
+      expect((await dashboard.send("PUT", "/api/channels/clock/live", { revision: second, share: 10 })).status).toBe(
+        200,
+      );
+      expect((await dashboard.send("DELETE", "/api/channels/clock/rollout")).status).toBe(204);
+      expect((await dashboard.send("PUT", "/api/channels/clock/live", { revision: first, share: 100 })).status).toBe(
+        200,
+      );
+      expect(await dashboard.read()).toMatchObject({ live: { version: "1.0.1" }, rollout: null });
+      expect((await dashboard.send("DELETE", "/api/channels/clock/live")).status).toBe(204);
+      expect(host.list()).not.toContain("current.json");
+      expect(logged).toHaveBeenCalled();
+    } finally {
+      logged.mockRestore();
+    }
+  });
+});
+
 describe("a report", () => {
   const report = { id: ID, api: 1, version: "1.0.1", outcome: "opened" };
 

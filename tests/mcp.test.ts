@@ -125,6 +125,29 @@ describe("the tools for an agent", () => {
     });
   });
 
+  test("go back, stop a rollout and turn updates off, however many versions the channel has", async () => {
+    const client = await connectWithFile();
+    const use = (name: string, values: object = {}) => read(client, name, { channel: "clock", ...values });
+    const older = await upload(client, "1.0.1");
+    const broken = await upload(client, "1.0.2");
+
+    for (let patch = 0; patch < 500; patch++) {
+      const revision = patch.toString(16).padStart(24, "0");
+
+      writeFileSync(
+        join(folder, "site/clock", `${revision}.json`),
+        JSON.stringify({ id: "org.example.clock", api: 1, version: `0.9.${patch}`, revision }),
+      );
+    }
+    await use("make_live", { revision: broken.revision });
+    await use("make_live", { revision: older.revision });
+    await use("set_rollout", { revision: broken.revision, share: 10 });
+    await use("stop_rollout");
+    expect(await use("read_channel")).toMatchObject({ live: { version: "1.0.1" }, rollout: null });
+    await use("turn_off_updates");
+    expect(existsSync(join(folder, "site/clock/current.json"))).toBe(false);
+  });
+
   test("give a version to a part of the devices, and to one test device", async () => {
     const client = await connect([], {
       CHANNELS: JSON.stringify([
