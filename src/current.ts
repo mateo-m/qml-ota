@@ -88,6 +88,13 @@ export const writeCurrent = (id: string, { live, rollout }: Current) =>
 
 export const isOff = ({ live, rollout }: Current) => !live && !rollout;
 
+/** The same files can come back under another version. */
+export const isSame = (one: Partial<Release> | null, other: Partial<Release> | null) =>
+  one?.revision === other?.revision && one?.version === other?.version;
+
+export const isSameCurrent = (one: Current, other: Current) =>
+  isSame(one.live, other.live) && isSame(one.rollout, other.rollout) && one.rollout?.share === other.rollout?.share;
+
 /** Says who gets what, for a person at a terminal. */
 export const describe = ({ live, rollout }: Current) => {
   const others = live ? `version ${live.version}` : "the installed version";

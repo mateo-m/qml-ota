@@ -4,6 +4,7 @@ import { gzipSync } from "node:zlib";
 
 import { type Update, nameSignedFile, publishUpdate } from "../src/publish.js";
 import { createKeyPair } from "../src/sign.js";
+import { CODE, EXPLAINED } from "./explained.js";
 
 /** What current.json names while a channel has no stable version. */
 const NO_REVISION = "0".repeat(16);
@@ -29,9 +30,9 @@ const COMPRESSED = Symbol("the server sends a small file that is large after Qt 
 type Answer =
   string | typeof SILENT | typeof LATE | typeof GONE | typeof ENDLESS | typeof LATE_ENDLESS | typeof COMPRESSED;
 
-const keys = createKeyPair();
+export const keys = createKeyPair();
 
-const otherKeys = createKeyPair();
+export const otherKeys = createKeyPair();
 
 const SIGNED = nameSignedFile(REVISION);
 
@@ -84,6 +85,10 @@ const findFile = ({ files }: Signed, name: string) => files.find((file) => file.
 const BROKEN = "import QtQuick 2.15\nItem { gone: 1 }\n";
 
 const EVIL = root("Component.onCompleted: { origin = 'evil'; loaded = true }");
+
+/** A channel without a stable version, whose only version goes to a part of the devices. */
+const shared = (share: number) =>
+  answerWith({ version: "0.0.0", revision: NO_REVISION, rollout: { version: "1.0.1", revision: REVISION, share } });
 
 const signedChannels: Readonly<Record<string, Channel>> = {
   signed: signed(),
@@ -187,6 +192,19 @@ const channels: Readonly<Record<string, Channel>> = {
       [SIGNED]: SILENT,
     },
   }),
+  // The device with this code has the number 72 for this version.
+  "inside-rollout": shared(73),
+  "outside-rollout": shared(72),
+  "test-device": {
+    answers: {
+      "current.json": GONE,
+      "devices.json": JSON.stringify({
+        id: release.id,
+        api: 1,
+        devices: { [CODE]: { version: "1.0.1", revision: REVISION } },
+      }),
+    },
+  },
   "devices-silent": signed({ hasFiles: true, answers: { "current.json": LATE, "devices.json": SILENT } }),
   silent: answer(SILENT),
   endless: answer(ENDLESS),
@@ -510,7 +528,7 @@ export const createChannels = (folder: string, onLargeAnswer = () => {}) => {
 
       const file = Bun.file(join(site, pathname));
 
-      if (answer === GONE || removed.has(channel) || !(await file.exists())) {
+      if (answer === GONE || removed.has(channel) || (typeof answer !== "string" && !(await file.exists()))) {
         return new Response("Not found", { status: 404 });
       }
 
@@ -534,7 +552,7 @@ export const createChannels = (folder: string, onLargeAnswer = () => {}) => {
   cpSync(join(testsFolder, "qml"), join(folder, "tests"), { recursive: true });
   writeFileSync(
     join(folder, "tests", "server.js"),
-    `.pragma library\nvar address = "${server.url.origin}";\nvar revision = "${REVISION}";\nvar key = "${keys.publicKey}";\nvar otherKey = "${otherKeys.publicKey}";\n`,
+    `.pragma library\nvar address = "${server.url.origin}";\nvar revision = "${REVISION}";\nvar key = "${keys.publicKey}";\nvar otherKey = "${otherKeys.publicKey}";\nvar code = "${CODE}";\nvar explained = ${JSON.stringify(EXPLAINED)};\n`,
   );
 
   return server;

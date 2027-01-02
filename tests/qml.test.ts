@@ -17,6 +17,7 @@ const TESTS = [
   "tst_reports",
   "tst_plain",
   "tst_old_launchers",
+  "tst_explained",
 ];
 
 // A suite needs about 80 MB. An app that keeps the large answer to a report needs more than 340 MB.

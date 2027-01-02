@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { Client, StreamableHTTPClientTransport, UnauthorizedError } from "@modelcontextprotocol/client";
+import { Client, ProtocolError, StreamableHTTPClientTransport, UnauthorizedError } from "@modelcontextprotocol/client";
 
 import { AGENT_BYTES, AGENT_PATH, ONLY_LOOK } from "./access.js";
 import { createConnection } from "./connection.js";
@@ -16,6 +16,9 @@ const CALL_MS = 10 * 60_000;
 
 /** Some agents stop a tool after one minute. */
 const CONNECT_MS = 45_000;
+
+const OLD_DASHBOARD =
+  "This dashboard is older than the quilm command and does not have this tool. Ask the person to update the dashboard.";
 
 type Options = {
   readonly version: string;
@@ -57,6 +60,10 @@ export const serveRemoteAgent = ({ version, address, isReadOnly }: Options) => {
 
       return JSON.parse(text) as Answer;
     } catch (error) {
+      // The protocol has no code of its own for a tool that is not there.
+      if (error instanceof ProtocolError && error.message.includes(`Tool ${name} not found`)) {
+        throw new Problem(404, OLD_DASHBOARD);
+      }
       if (!(error instanceof UnauthorizedError)) throw error;
       await connection.forget(end, access);
     } finally {
@@ -74,6 +81,7 @@ export const serveRemoteAgent = ({ version, address, isReadOnly }: Options) => {
     list: () => call("list_channels"),
     open: (channel) => ({
       read: () => call("read_channel", { channel }),
+      explain: ({ publicKeys, ...device }) => call("explain_update", { channel, ...device, public_keys: publicKeys }),
       makeLive: (revision, share) =>
         share === 100
           ? call("make_live", { channel, revision }, true)

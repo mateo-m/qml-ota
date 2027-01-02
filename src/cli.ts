@@ -6,6 +6,7 @@ import { parseArgs } from "node:util";
 import { readAddress } from "./access.js";
 import { checkChannel } from "./check.js";
 import { CURRENT, describe } from "./current.js";
+import type { Explanation } from "./explain.js";
 import { openLocalChannel } from "./local.js";
 import { openSignedUpdate } from "./open.js";
 import { publishUpdate } from "./publish.js";
@@ -15,6 +16,9 @@ const USAGE = `Usage: quilm publish --id <id> --version <x.y.z> --entry <file.qm
          --source <folder> --channel <folder> [--revision <hex>]
          [--key <file>] [--details] [--share <percent>] [file ...]
        quilm check --channel <folder> --address <url> [--revision <hex>]
+       quilm explain --address <url> --id <id> --version <x.y.z>
+         [--revision <hex>] [--public-key <hex>] [--failures <text>]
+         [--entry <file.qml>] [--channel <folder>] [--json] [<code>]
        quilm rollout --channel <folder> [--share <percent>]
        quilm device --channel <folder>
        quilm device --channel <folder> <code> --revision <hex>
@@ -36,6 +40,12 @@ check    Downloads the newest update from <url>, and compares each file with
          the <channel> folder. Run it before you upload current.json.
          With Qt, it also opens a signed app once. QT_BIN is the folder of Qt.
          With --revision, it checks that version instead.
+explain  Says which version a device gets from <url>, and why. Give what the app
+         has as applicationId, version, revision and publicKeys. Repeat
+         --public-key for more keys. The app shows the <code>, and --failures is
+         the text of otaFailures in its settings. With --channel, it also
+         compares the host with the <channel> folder. It ends with the exit code
+         1 when it finds a problem. --json prints the answer for a program.
 rollout  Changes the percentage of the devices that get the newest version.
          --share 100 gives it to all devices. --share 0 stops it, and the
          devices that have it go back. Without --share, it only shows the
@@ -112,6 +122,19 @@ const readChannelList = async (path: string | undefined) => {
   throw new Error("Give --channels the path of a file with your channels, or set the CHANNELS variable");
 };
 
+const describeExplanation = ({ answer, causes, notChecked }: Explanation) =>
+  [
+    answer,
+    ...causes.map(({ code, kind, reason, nextStep, evidence }) =>
+      [
+        `${kind === "problem" ? "Problem" : "Reason"} ${code}: ${reason}.`,
+        ...(evidence?.split("\n").map((line) => `  ${line}`) ?? []),
+        ...(nextStep ? [`  Next step: ${nextStep}`] : []),
+      ].join("\n"),
+    ),
+    ["Not checked:", ...notChecked.map((line) => `  ${line}`)].join("\n"),
+  ].join("\n\n");
+
 const readCommand = (args: readonly string[]): (() => void | Promise<void>) | null => {
   const text = { type: "string" } as const;
   const { values, positionals } = parseArgs({
@@ -120,6 +143,9 @@ const readCommand = (args: readonly string[]): (() => void | Promise<void>) | nu
     options: {
       ...{ id: text, version: text, entry: text, source: text, channel: text, revision: text },
       address: text,
+      failures: text,
+      "public-key": { type: "string", multiple: true },
+      json: { type: "boolean" },
       key: { type: "string", multiple: true },
       channels: text,
       dashboard: text,
@@ -143,6 +169,26 @@ const readCommand = (args: readonly string[]): (() => void | Promise<void>) | nu
         `${checked.revision} ${checked.isCurrent ? "is complete and current" : "is complete, and current.json does not name it yet"}`,
       );
       for (const line of await openSignedUpdate(channel, checked.revision)) console.error(line);
+    };
+  }
+
+  if (command === "explain" && address && id && version && files.length < 2) {
+    return async () => {
+      const [{ explainDevice, hasProblem }, { manageChannel }] = await Promise.all([
+        import("./explain.js"),
+        import("./manage.js"),
+      ]);
+      const app = { id, address, ...(entry && { entry }) };
+      const device = {
+        ...{ version, revision, code: files[0], failures: values.failures },
+        publicKeys: values["public-key"],
+      };
+      const explanation = await (channel
+        ? manageChannel({ ...app, name: id, storage: { type: "folder", path: channel } }).explain(device)
+        : explainDevice(app, device));
+
+      console.info(values.json ? JSON.stringify(explanation, null, 2) : describeExplanation(explanation));
+      if (hasProblem(explanation)) process.exitCode = 1;
     };
   }
 

@@ -168,8 +168,8 @@ describe("the tools for an agent", () => {
     const pick = (hint: "readOnlyHint" | "destructiveHint") =>
       tools.filter(({ annotations }) => annotations?.[hint] === true).map(({ name }) => name);
 
-    expect(tools).toHaveLength(9);
-    expect(pick("readOnlyHint")).toEqual(["list_channels", "read_channel"]);
+    expect(tools).toHaveLength(10);
+    expect(pick("readOnlyHint")).toEqual(["list_channels", "read_channel", "explain_update"]);
     expect(pick("destructiveHint")).toEqual([
       "make_live",
       "set_rollout",
@@ -186,7 +186,35 @@ describe("the tools for an agent", () => {
     });
     const { tools } = await client.listTools();
 
-    expect(tools.map(({ name }) => name)).toEqual(["list_channels", "read_channel"]);
+    expect(tools.map(({ name }) => name)).toEqual(["list_channels", "read_channel", "explain_update"]);
+  });
+
+  test("explain what a device gets", async () => {
+    const client = await connectWithFile();
+    const explain = (values: object) =>
+      read<object>(client, "explain_update", { channel: "clock", version: "1.0.0", ...values });
+
+    expect(await explain({})).toMatchObject({ gets: null, causes: [{ code: "updates-off" }] });
+
+    const { revision } = await upload(client, "1.0.1");
+
+    await read(client, "make_live", { channel: "clock", revision });
+    expect(await explain({ code: "acde 3467", failures: "" })).toMatchObject({
+      answer: expect.stringMatching(/^This device gets version 1\.0\.1, because /) as string,
+      gets: { version: "1.0.1", revision },
+      causes: [{ code: "live", kind: "expected" }],
+    });
+    expect(await explain({ public_keys: [createKeyPair().publicKey] })).toMatchObject({
+      causes: [{ code: "not-signed", kind: "problem" }],
+    });
+    expect(await explain({ failures: `${revision} 3` })).toMatchObject({ causes: [{ code: "failed-on-device" }] });
+
+    rmSync(join(folder, "site/clock", revision, "Root.qml"));
+    expect(await explain({})).toMatchObject({ causes: [{ code: "file-wrong" }] });
+    expect(await call(client, "explain_update", { channel: "clock", version: "1.0.0", code: "B" })).toEqual({
+      text: "This is not a device code: B. Use the 8 characters from the app.",
+      isError: true,
+    });
   });
 
   test("read the channels from the variable of the dashboard", async () => {
