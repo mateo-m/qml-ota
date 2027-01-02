@@ -675,6 +675,17 @@ describe("upload", () => {
     expect((await dashboard.upload(version)).status).toBe(422);
   });
 
+  test("refuses a version that the launcher in the folder would not open", async () => {
+    const launcher = `import "ota"\nUpdateLoader { publicKeys: ["${"a".repeat(64)}"] }\n`;
+    const answer = await dashboard.upload("1.0.1", { ...createFiles("1.0.1"), "main.qml": launcher });
+
+    expect(answer.status).toBe(422);
+    expect(((await answer.json()) as { message: string }).message).toBe(
+      "main.qml, line 2: this app opens only signed updates, and this one has no signature. Publish it with --key, on the computer that has the private key",
+    );
+    expect(existsSync(host.channelFolder)).toBe(false);
+  });
+
   test("needs the entry of the app", async () => {
     const answer = await dashboard.upload("1.0.1", { "Other.qml": "import QtQuick 2.15\nItem {}\n" });
 

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createHash, createPrivateKey, generateKeyPairSync, sign } from "node:crypto";
 import {
   chmodSync,
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -593,6 +594,127 @@ describe("a published signed update", () => {
     }
   });
 
+  const readKeys = (output: string) => output.match(/[a-f0-9]{64}/g) ?? [];
+
+  const launcher = (keys: string) =>
+    `import QtQuick 2.15\nimport "ota" as Ota\nItem {\nOta.UpdateLoader {\nfocus: true\npublicKeys: ${keys}\n}\n}\n`;
+
+  describe("with a launcher", () => {
+    const other = createKeyPair();
+
+    const trust = (...keys: string[]) => writeFileSync(join(source, "main.qml"), launcher(JSON.stringify(keys)));
+
+    test.each([
+      ["a list with the key", () => trust(other.publicKey, publicKey)],
+      ["an empty list", () => trust()],
+      [
+        "a list that only the app knows",
+        () => writeFileSync(join(source, "main.qml"), launcher(`[beta ? "${other.publicKey}" : key]`)),
+      ],
+      [
+        "keys of something else",
+        () => writeFileSync(join(source, "Contacts.qml"), 'KeyList { publicKeys: ["ssh-ed25519 AAAA"] }\n'),
+      ],
+    ])("publishes for %s", (_, write) => {
+      write();
+      expect(publish().keyWarnings).toEqual([]);
+    });
+
+    test("warns about a launcher that refuses the update when another one opens it", () => {
+      trust(other.publicKey, createKeyPair().publicKey);
+      writeFileSync(join(source, "beta.qml"), launcher(`["${publicKey}", "${other.publicKey}"]`));
+      expect(publish().keyWarnings).toEqual([
+        expect.stringContaining("main.qml, line 6: this app does not trust the key of this update"),
+      ]);
+
+      for (const text of [launcher("[]"), "UpdateLoader { focus: true }\n"]) {
+        writeFileSync(join(source, "beta.qml"), text);
+        // Without --details, the command only counts the other notes.
+        expect(run(createArgs()).stderr).toContain("Warning: main.qml, line 6: this app opens only signed updates");
+      }
+    });
+
+    test("warns about a launcher that it cannot read", () => {
+      writeFileSync(join(source, "main.qml"), launcher(`["${publicKey}" "${other.publicKey}"]`));
+      expect(publish().keyWarnings).toEqual([
+        "Cannot read main.qml, line 6: Unexpected token. The publisher cannot check publicKeys in this file",
+      ]);
+    });
+
+    test("stops when the launcher would refuse the update", () => {
+      trust(other.publicKey);
+      expect(() => publish()).toThrow("main.qml, line 6: this app does not trust the key of this update");
+      expect(() => publish()).toThrow(publicKey);
+      expect(() => publish({ privateKeys: undefined })).toThrow("this one has no signature");
+
+      for (const keys of [
+        `["${publicKey}", "${other.publicKey.toUpperCase()}"]`,
+        `["${publicKey}", "${"0".repeat(64)}"]`,
+        `["${publicKey}", 1]`,
+        `["${publicKey.slice(1)}", key]`,
+        `"${publicKey}"`,
+      ]) {
+        writeFileSync(join(source, "main.qml"), launcher(keys));
+        expect(() => publish()).toThrow("main.qml, line 6: this app refuses every update");
+      }
+      expect(existsSync(channelFolder)).toBe(false);
+    });
+
+    test("warns when the launcher has one key, also when the list has it two times", () => {
+      const expected = [expect.stringContaining("main.qml, line 6: this app trusts only one key")];
+
+      trust(publicKey);
+      expect(publish().keyWarnings).toEqual(expected);
+      trust(publicKey, publicKey);
+      expect(publish().keyWarnings).toEqual(expected);
+    });
+
+    test("can be in another place", () => {
+      const path = join(folder, "main.qml");
+      const publishFor = (file: string) =>
+        run([...createArgs(), "--launcher", file], { QUILM_PRIVATE_KEY: privateKey });
+      const publishWith = (text: string) => {
+        writeFileSync(path, text);
+
+        return publishFor(path);
+      };
+
+      // The launcher of a package that is somewhere else does not need to trust this key.
+      trust(other.publicKey);
+      expect(publishWith(launcher(`["${publicKey}"]`)).stderr).toContain("this app trusts only one key");
+      expect(publishWith(launcher(`["${other.publicKey}"]`)).stderr).toContain("does not trust the key of this update");
+      for (const text of [launcher("keys"), ITEM])
+        expect(publishWith(text).stderr).toStartWith("Cannot read publicKeys");
+      for (const file of ["", folder, join(folder, "gone.qml")])
+        expect(publishFor(file).stderr).toStartWith("Cannot read publicKeys");
+      expect(publishWith(launcher('["a" "b"]')).stderr).toContain("line 6: Unexpected token");
+    });
+  });
+
+  test("keeps each signature of a version that devices have", () => {
+    const other = createKeyPair();
+    const { revision } = publish();
+
+    for (const share of [undefined, 0]) {
+      expect(() => publish({ privateKeys: [other.privateKey], share })).toThrow(`a signature of ${publicKey}`);
+    }
+    expect(readSigners(revision)).toEqual([publicKey]);
+    publish({ privateKeys: [privateKey, other.privateKey] });
+    expect(readSigners(revision).sort()).toEqual([publicKey, other.publicKey].sort());
+  });
+
+  test("lets a team try its backup key with the same files, and then sign that version with the main key", () => {
+    const backup = createKeyPair();
+    const revision = "0123456789abcdef01234567";
+
+    publish();
+    expect(() => publish({ version: "1.0.2", share: 0 })).toThrow("another --revision");
+    publish({ version: "1.0.2", revision, privateKeys: [backup.privateKey], share: 0 });
+    expect(readSigners(revision)).toEqual([backup.publicKey]);
+    publish({ version: "1.0.2", revision });
+    expect(readSigners(revision)).toEqual([publicKey]);
+  });
+
   test("gets its key from files or from the environment", () => {
     const other = createKeyPair();
     const keyFile = join(folder, "a.pem");
@@ -601,12 +723,14 @@ describe("a published signed update", () => {
     writeFileSync(keyFile, privateKey);
     writeFileSync(otherFile, other.privateKey);
 
-    const revision = run([...createArgs(), "--key", keyFile, "--key", otherFile]).stdout;
+    // No device gets it, so each run can replace the signatures.
+    const args = [...createArgs(), "--share", "0"];
+    const revision = run([...args, "--key", keyFile, "--key", otherFile]).stdout;
 
     expect(readSigners(revision).sort()).toEqual([publicKey, other.publicKey].sort());
-    expect(run(createArgs(), { QUILM_PRIVATE_KEY: other.privateKey }).exitCode).toBe(0);
+    expect(run(args, { QUILM_PRIVATE_KEY: other.privateKey }).exitCode).toBe(0);
     expect(readSigners(revision)).toEqual([other.publicKey]);
-    expect(run(createArgs(), { QML_OTA_PRIVATE_KEY: privateKey }).exitCode).toBe(0);
+    expect(run(args, { QML_OTA_PRIVATE_KEY: privateKey }).exitCode).toBe(0);
     expect(readSigners(revision)).toEqual([publicKey]);
   });
 
@@ -636,6 +760,7 @@ describe("a published signed update", () => {
     ["the middle of the key", () => [...createArgs(), "--key", secret]],
     ["the text of the key as an option", () => [...createArgs(), privateKey]],
     ["a new key with the text of the key", () => ["key", `--key=${privateKey}`]],
+    ["a new key with the middle of the key", () => ["key", "--key", secret]],
     ["a new key in a folder that is not there", () => ["key", "--key", `${secret}/a`]],
   ])("does not print %s", (_, createWrongArgs) => {
     const { exitCode, stdout, stderr } = run(createWrongArgs());
@@ -670,13 +795,67 @@ describe("a published signed update", () => {
     );
   });
 
-  test("starts with a new key file", () => {
-    const keyFile = join(folder, "ota.pem");
-    const made = run(["key", "--key", keyFile]);
-    const text = readFileSync(keyFile, "utf8");
+  test("starts with a main key and a backup key", () => {
+    const files = ["ota.pem", "ota-backup.pem"].map((name) => join(folder, name));
+    const [main = "", backup = ""] = files;
+    const made = run(["key", "--key", main]);
+    const texts = files.map((path) => readFileSync(path, "utf8"));
+    const [publicKey = "", backupKey = ""] = texts.map(readPublicKey);
 
-    expect(made).toEqual({ exitCode: 0, stdout: readPublicKey(text), stderr: "" });
-    expect(run(["key", "--key", keyFile])).toEqual(made);
-    expect(readFileSync(keyFile, "utf8")).toBe(text);
+    expect(backupKey).not.toBe(publicKey);
+    expect(made.exitCode).toBe(0);
+    expect(made.stdout).toBe(`publicKeys: [\n    "${publicKey}", // ota.pem\n    "${backupKey}" // ota-backup.pem\n]`);
+    for (const path of files) expect(made.stderr).toContain(`Made ${path}.`);
+    expect(made.stderr).toContain(`Move ${backup} to a safe place`);
+
+    writeFileSync(join(source, "main.qml"), launcher(made.stdout.replace("publicKeys: ", "")));
+    expect(publish({ privateKeys: texts.slice(1) }).keyWarnings).toEqual([]);
+
+    expect(run(["key", "--key", main])).toEqual({ exitCode: 0, stdout: publicKey, stderr: "" });
+    expect(run(["key", "--key", main, "--key", backup]).stdout).toBe(made.stdout);
+    expect(files.map((path) => readFileSync(path, "utf8"))).toEqual(texts);
+    // A file without --key would be ignored, and nobody would notice.
+    expect(run(["key", "--key", main, join(folder, "b.pem")])).toMatchObject({ exitCode: 1, stdout: "" });
+  });
+
+  test("adds a backup key to one key, and puts it in the place of a lost main key", () => {
+    const [main = "", backup = "", next = ""] = ["ota.pem", "ota-backup.pem", "ota-backup-2.pem"].map((name) =>
+      join(folder, name),
+    );
+    const both = ["key", "--key", main, "--key", backup];
+
+    writeFileSync(main, privateKey, { mode: 0o600 });
+
+    const added = run(both);
+    const [, backupKey = ""] = readKeys(added.stdout);
+
+    expect(readKeys(added.stdout)).toEqual([publicKey, readPublicKey(readFileSync(backup, "utf8"))]);
+    expect(added.stderr).not.toContain(`Made ${main}`);
+
+    rmSync(main);
+    for (const args of [both, both.slice(0, 3)]) {
+      expect(run(args).stderr).toStartWith(`${backup} is here, but the file of the main key`);
+      expect(existsSync(main)).toBe(false);
+    }
+
+    copyFileSync(backup, main);
+
+    const after = run(["key", "--key", main, "--key", next]);
+
+    expect(after.stderr).not.toContain(`Made ${main}`);
+    expect(readKeys(after.stdout)).toEqual([backupKey, readPublicKey(readFileSync(next, "utf8"))]);
+    expect(after.stdout).not.toContain(publicKey);
+  });
+
+  test("leaves no new key file when it cannot make all of them", () => {
+    const file = join(folder, "ota.pem");
+
+    expect(run(["key", "--key", file, "--key", join(folder, "gone", "b.pem")])).toMatchObject({
+      exitCode: 1,
+      stdout: "",
+    });
+    expect(existsSync(file)).toBe(false);
+    expect(run(["key", "--key", file, "--key", file]).stderr).toContain("have the same key");
+    expect(existsSync(file)).toBe(false);
   });
 });

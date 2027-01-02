@@ -32,8 +32,17 @@ import {
   writeDevices,
 } from "./devices.js";
 import { Problem } from "./problem.js";
-import { SERVABLE_NAME, listParts, listRevision, namePartsFile, nameSignedFile, publishUpdate } from "./publish.js";
+import {
+  SERVABLE_NAME,
+  listParts,
+  listRevision,
+  namePartsFile,
+  nameSignedFile,
+  publishUpdate,
+  readSigners,
+} from "./publish.js";
 import { createQueue, runEach } from "./queue.js";
+import { readPublicKey } from "./sign.js";
 import { type Snapshot, type Storage, type StoredFile, createStorage } from "./storage.js";
 
 /** Both run while no other change can come between them and the change. */
@@ -403,7 +412,7 @@ export const manageChannel = (
         const isSigned = privateKeys.length > 0;
         const appFolder = typeof source === "string" ? source : writeSource(folder, source);
 
-        const { revision, leftOut, warnings, keepProblem } = (() => {
+        const { revision, leftOut, keyWarnings, warnings, keepProblem } = (() => {
           try {
             return publishUpdate({ id, version, entry, source: appFolder, channelFolder, privateKeys });
           } catch (error) {
@@ -433,7 +442,19 @@ export const manageChannel = (
           if (hasSignature && !isSigned) {
             throw new Problem(
               409,
-              "These files are already here with a signature for their old version number. Publish them again from the computer that has the key.",
+              "These files are already here with a signature for their old version number. Publish them again from the computer that has the private key.",
+            );
+          }
+
+          const signers = privateKeys.map(readPublicKey);
+          const removed = readSigners(hasSignature ? await snapshot.read(signature) : null).filter(
+            (key) => !signers.includes(key),
+          );
+
+          if (removed.length > 0) {
+            throw new Problem(
+              409,
+              `These files are already here with a signature of ${removed.join(" and ")}. Sign them with that key too.`,
             );
           }
 
@@ -450,7 +471,7 @@ export const manageChannel = (
           revision,
           isSigned,
           leftOut,
-          warnings: keepProblem === null ? warnings : [...warnings, keepProblem],
+          warnings: [...keyWarnings, ...warnings, ...(keepProblem === null ? [] : [keepProblem])],
         };
       }),
   };

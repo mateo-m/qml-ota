@@ -182,7 +182,7 @@ const findTexts = (node: AnyNode): { readonly start: number; readonly text: stri
   return text === undefined ? [] : [{ start: node.start, text }];
 };
 
-const getObjects = (object: QmlObject): QmlObject[] => [
+export const getObjects = (object: QmlObject): QmlObject[] => [
   object,
   ...object.members.flatMap((member) => {
     if ("object" in member) return getObjects(member.object);

@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
-import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { basename, join, parse } from "node:path";
 import { parseArgs } from "node:util";
 
 import { readAddress } from "./access.js";
@@ -10,17 +10,19 @@ import { openLocalChannel } from "./local.js";
 import { openSignedUpdate } from "./open.js";
 import { publishUpdate } from "./publish.js";
 import { createKeyPair, readPublicKey } from "./sign.js";
+import { KEYS_PAGE } from "./trust.js";
 
 const USAGE = `Usage: quilm publish --id <id> --version <x.y.z> --entry <file.qml>
          --source <folder> --channel <folder> [--revision <hex>]
-         [--key <file>] [--details] [--share <percent>] [file ...]
+         [--key <file>] [--launcher <file.qml>] [--details]
+         [--share <percent>] [file ...]
        quilm check --channel <folder> --address <url> [--revision <hex>]
        quilm rollout --channel <folder> [--share <percent>]
        quilm device --channel <folder>
        quilm device --channel <folder> <code> --revision <hex>
        quilm device --channel <folder> <code> --address <url>
        quilm device --channel <folder> <code> --remove
-       quilm key --key <file>
+       quilm key --key <file> [--key <file>]
        quilm mcp [--channels <file>] [--key <file>] [--read-only]
        quilm mcp --dashboard <url> [--read-only]
 
@@ -28,6 +30,8 @@ publish  Writes the files of <source> as a new revision in the <channel> folder,
          and then names it in current.json. Without a list, it takes all the files.
          It signs the update with the private key in the <key> file, or in the
          variable QUILM_PRIVATE_KEY. Repeat --key to sign with more keys.
+         It stops when the launcher would refuse the update. For that, it reads
+         "publicKeys" in the files of the update, or in the --launcher file.
          With --details, it also prints the notes for apps with "keep: true".
          With --share 10, only 10% of the devices get it, and the others keep
          the version that they have now. With --share 0, no device gets it, and
@@ -44,8 +48,11 @@ device   Gives a version to one test device. The app shows the <code>.
          With --address, the device opens what that other channel of the same
          app has. With --remove, it gets the same as all other devices again.
          Without a <code>, it lists the test devices. Then upload devices.json.
-key      Makes a private key in a new <key> file, and prints its public key for
-         the launcher. For a file that exists, it only prints the public key.
+key      Makes two private keys: one in the new <key> file to sign each update,
+         and a backup key in a second file, such as ota-backup.pem for ota.pem.
+         It prints the lines with both public keys for the launcher.
+         For a file that exists, it only prints the public key. To add a backup
+         key to that one, give both files: --key ota.pem --key ota-backup.pem.
 mcp      Serves the channels to an AI agent, which starts this command itself.
          The <channels> file has the same list as the CHANNELS variable of the
          dashboard, and without it the command reads that variable. It signs
@@ -80,17 +87,72 @@ const readKeys = (paths: readonly string[]) => {
 };
 
 const makeKey = (path: string) => {
-  if (existsSync(path)) return readPublicKey(readKey(path));
-
   const { publicKey, privateKey } = createKeyPair();
 
   try {
     writeFileSync(path, privateKey, { flag: "wx", mode: 0o600 });
   } catch {
-    throw new Error("Cannot write the key file. Give --key a path in a folder that exists");
+    throw new Error("Cannot write the key file. Give --key a path in a folder that exists and that you can write to");
   }
 
   return publicKey;
+};
+
+/** Makes the key files that are not there. It gives the public keys of all of them in the same order. */
+const makeKeys = (paths: readonly string[]) => {
+  const made: string[] = [];
+
+  try {
+    const publicKeys = paths.map((path) => {
+      if (existsSync(path)) return readPublicKey(readKey(path));
+
+      const publicKey = makeKey(path);
+
+      made.push(path);
+
+      return publicKey;
+    });
+
+    if (new Set(publicKeys).size < paths.length)
+      throw new Error("Two of the --key files have the same key. A backup key must be a different key");
+
+    return { publicKeys, made };
+  } catch (error) {
+    for (const path of made) rmSync(path);
+    throw error;
+  }
+};
+
+const showKeys = ([main = "", ...others]: readonly string[]) => {
+  const isAlone = others.length === 0;
+
+  if (isAlone && existsSync(main)) return console.info(readPublicKey(readKey(main)));
+
+  const { dir, name, ext } = parse(main);
+  const backups = isAlone ? [join(dir, `${name}-backup${ext}`)] : others;
+  const found = backups.find((path) => existsSync(path));
+
+  // Installed apps do not trust a new main key.
+  if (!existsSync(main) && found !== undefined)
+    throw new Error(
+      `${found} is here, but the file of the main key, the first --key, is not. If you lost the main key, use the backup key in its place: ${KEYS_PAGE}#when-you-lose-the-main-key`,
+    );
+
+  const paths = [main, ...backups];
+  const { publicKeys, made } = makeKeys(paths);
+
+  for (const path of made) console.error(`Made ${path}. Keep it secret, and out of the repository.`);
+
+  console.error(
+    `Sign each update with ${main}. Move ${backups.join(" and ")} to a safe place that is not on this computer.`,
+  );
+  console.error("Give these public keys to the launcher, before people install the package:\n");
+
+  const lines = publicKeys.map(
+    (key, index) => `    "${key}"${index < paths.length - 1 ? "," : ""} // ${basename(paths[index] ?? "")}`,
+  );
+
+  console.info(["publicKeys: [", ...lines, "]"].join("\n"));
 };
 
 const readShare = (text: string | undefined, command: string) => {
@@ -124,6 +186,7 @@ const readCommand = (args: readonly string[]): (() => void | Promise<void>) | nu
       channels: text,
       dashboard: text,
       "read-only": { type: "boolean" },
+      launcher: text,
       details: { type: "boolean" },
       share: text,
       remove: { type: "boolean" },
@@ -133,7 +196,7 @@ const readCommand = (args: readonly string[]): (() => void | Promise<void>) | nu
   const { id, version, entry, source, channel, revision, address, key = [], channels, dashboard } = values;
   const [keyFile] = key;
 
-  if (command === "key" && keyFile) return () => console.info(makeKey(keyFile));
+  if (command === "key" && keyFile && files.length === 0) return () => showKeys(key);
 
   if (command === "check" && channel && address) {
     return async () => {
@@ -214,7 +277,8 @@ const readCommand = (args: readonly string[]): (() => void | Promise<void>) | nu
     const share = readShare(values.share, command);
     const privateKeys = readKeys(key);
     const update = { id, version, entry, source, revision, channelFolder: channel, privateKeys, share };
-    const published = publishUpdate({ ...update, files: files.length > 0 ? files : undefined });
+    const { launcher } = values;
+    const published = publishUpdate({ ...update, launcher, files: files.length > 0 ? files : undefined });
     const isSigned = privateKeys.length > 0;
     const place = isSigned ? "Not in the signed update" : "Not in the update on the device";
     const notes = [
@@ -222,6 +286,7 @@ const readCommand = (args: readonly string[]): (() => void | Promise<void>) | nu
       ...published.warnings.map((warning) => `Warning: ${warning}`),
     ];
 
+    for (const warning of published.keyWarnings) console.error(`Warning: ${warning}`);
     if (published.keepProblem !== null) console.error(published.keepProblem);
 
     if (isSigned || values.details) for (const note of notes) console.error(note);
@@ -241,7 +306,8 @@ const readCommand = (args: readonly string[]): (() => void | Promise<void>) | nu
 try {
   const args = process.argv.slice(2);
 
-  if (args.join(" ").includes("PRIVATE KEY-----"))
+  // Each Ed25519 key starts with the same letters after the first line of its file.
+  if (/PRIVATE KEY-----|MC4CAQAwBQYDK2Vw/.test(args.join(" ")))
     throw new Error("This command has the text of a private key. Give --key the path of its file");
 
   const run = readCommand(args);

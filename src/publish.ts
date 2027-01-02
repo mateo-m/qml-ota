@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
 import {
@@ -15,9 +15,11 @@ import {
   writeRelease,
 } from "./current.js";
 import { DEVICES, parseDevices } from "./devices.js";
+import { readTrust } from "./launcher.js";
 import { type AppFile, type LinkedApp, linkApp } from "./link.js";
 import { hasPrivateKey } from "./secret.js";
-import { createParts, signRelease } from "./sign.js";
+import { createParts, readPublicKey, signRelease } from "./sign.js";
+import { checkTrust } from "./trust.js";
 
 const ID = /^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$/;
 
@@ -44,6 +46,11 @@ export type Update = {
   /** The texts of the private keys that sign the update. Without one, the update has no signature. */
   readonly privateKeys?: readonly string[] | undefined;
   /**
+   * The path of the QML file with the launcher, when it is not one of the files of the update.
+   * A launcher must trust one of the keys that sign the update, if its `publicKeys` is a list of texts.
+   */
+  readonly launcher?: string | undefined;
+  /**
    * The percentage of the devices that get this version, from 0 to 100. Without it, all devices do.
    * The others keep the live version. With 0, `current.json` stays as it is, and only test devices can get the version.
    */
@@ -56,7 +63,9 @@ export type PublishedUpdate = {
   readonly folder: string;
   /** The files that a launcher with a public key or with `keep` cannot open, and why. */
   readonly leftOut: LinkedApp["leftOut"];
-  /** The places where such a launcher can show something else, with the file and the line. */
+  /** The launchers that trust only one key, that refuse this update, or whose file has a mistake. */
+  readonly keyWarnings: readonly string[];
+  /** The places where a launcher with a public key or with `keep` can show something else, with the file and the line. */
   readonly warnings: LinkedApp["warnings"];
   /** Why a launcher with `keep` cannot keep this update. It downloads the update at each start then. */
   readonly keepProblem: string | null;
@@ -153,22 +162,41 @@ const makeParts = (release: Identity, link: () => LinkedApp, privateKeys: readon
   }
 };
 
-const writeParts = (channelFolder: string, revision: string, { list, parts }: ReturnType<typeof createParts>) => {
+/** The public keys with a signature in this file. */
+export const readSigners = (bytes: Uint8Array | null) => {
+  try {
+    return Object.keys((JSON.parse(Buffer.from(bytes ?? []).toString()) as { signatures: object }).signatures);
+  } catch {
+    return [];
+  }
+};
+
+const writeParts = (
+  channelFolder: string,
+  revision: string,
+  { list, parts }: ReturnType<typeof createParts>,
+  isSigned: boolean,
+) => {
   const path = join(channelFolder, namePartsFile(revision));
 
   for (const [hash, text] of parts) replaceFile(join(channelFolder, namePart(hash)), text);
 
-  const isSigned = (text: string) => {
-    try {
-      return Object.keys((JSON.parse(text) as { signatures: object }).signatures).length > 0;
-    } catch {
-      return false;
-    }
-  };
-
   // A launcher without a key opens the signed list too.
-  if (existsSync(path) && isSigned(readFileSync(path, "utf8")) && !isSigned(list)) return;
-  replaceFile(path, list);
+  if (isSigned || readSigners(existsSync(path) ? readFileSync(path) : null).length === 0) replaceFile(path, list);
+};
+
+const readLauncher = (path: string) => {
+  const isFile = statSync(path, { throwIfNoEntry: false })?.isFile();
+  const found = readTrust(isFile ? [{ path, bytes: readFileSync(path) }] : []);
+  const { apps, problems } = found;
+
+  if (apps.length === 0 || apps.some(({ keys }) => keys === null))
+    throw new Error(
+      problems[0] ??
+        "Cannot read publicKeys of the launcher. Give --launcher the path of the QML file with UpdateLoader, and write its publicKeys there as a list of texts",
+    );
+
+  return found;
 };
 
 /** Writes a new revision, and then names it in `current.json`. It keeps the older revisions. */
@@ -208,13 +236,27 @@ export const publishUpdate = (update: Update): PublishedUpdate => {
 
     // The signature and the parts name one version number, and a launcher refuses them for another one.
     throw new Error(
-      `Devices get these files as version ${target.version}. Publish them with that version, or with another revision`,
+      `Devices get these files as version ${target.version}. Publish them with that version, or give the new version another --revision`,
     );
   }
 
   if (files.some(({ bytes }) => hasPrivateKey(bytes))) {
     throw new Error("The files of the update include a private key");
   }
+
+  const signers = privateKeys.map(readPublicKey);
+  const { apps, problems } = update.launcher === undefined ? readTrust(files) : readLauncher(update.launcher);
+  const keyWarnings = [...problems, ...checkTrust(apps, signers)];
+  const removed = readSigners(readFile(nameSignedFile(revision))).filter((key) => !signers.includes(key));
+
+  if (
+    signers.length > 0 &&
+    removed.length > 0 &&
+    [before.live, before.rollout].some((now) => now?.revision === revision)
+  )
+    throw new Error(
+      `Devices have this version now, with a signature of ${removed.join(" and ")}. An app that trusts only that key would refuse it without that signature. Sign it with that key too, or publish another version with another --revision`,
+    );
 
   const release = { id, api: API, version, revision };
   const signed = privateKeys.length > 0 ? linkApp(files, entry) : undefined;
@@ -243,7 +285,7 @@ export const publishUpdate = (update: Update): PublishedUpdate => {
   }
 
   if (signedText) replaceFile(join(channelFolder, nameSignedFile(revision)), signedText);
-  if (parts) writeParts(channelFolder, revision, parts);
+  if (parts) writeParts(channelFolder, revision, parts, signers.length > 0);
 
   // `current.json` only knows the newest version. This copy keeps the version number of each revision, for the way back.
   writeFileSync(join(channelFolder, `${revision}.json`), writeRelease(id, release));
@@ -253,6 +295,7 @@ export const publishUpdate = (update: Update): PublishedUpdate => {
     revision,
     folder,
     leftOut: (signed ?? linked)?.leftOut ?? [],
+    keyWarnings,
     warnings: (signed ?? linked)?.warnings ?? [],
     keepProblem,
     live: current.live,
