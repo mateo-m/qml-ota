@@ -1,13 +1,14 @@
-import { and, eq, isNotNull, ne } from "drizzle-orm";
+import { and, eq, exists, isNotNull, ne, notExists } from "drizzle-orm";
 
 import { Problem } from "../../src/problem.js";
+import { TOKENS } from "./apps.ts";
 import { type Database, runTogether } from "./database.ts";
 import { logOrganization } from "./log.ts";
 import { discover } from "./oidc.ts";
 import { hasPeople } from "./organizations.ts";
 import type { Outside } from "./outside.ts";
 import { checkGiven, type Viewer } from "./roles.ts";
-import { oauthConsent, session, sso, ssoLink } from "./schema.ts";
+import { oauthConsent, organization, session, sso, ssoLink } from "./schema.ts";
 import type { Vault } from "./vault.ts";
 
 export const SSO_PURPOSE = "client secret";
@@ -48,6 +49,9 @@ export const readDomain = (text: string) => {
   return DOMAIN.test(domain) && !/[/?#:@]/.test(text) ? domain : null;
 };
 
+const createConflict = () =>
+  new Problem(409, "Someone else changed these settings at the same moment. Check them and try again.");
+
 const checkOwner = ({ role }: Viewer) => {
   if (role.name !== "owner") throw new Problem(403, "Only an owner can do this.");
 };
@@ -71,6 +75,23 @@ export const createSso = ({ database, vault, outside, authUrl }: Options) => {
   /** What the old provider said about people does not count for the next one. */
   const endSignIns = (organizationId: string, actingUserId?: string) => [
     database.delete(ssoLink).where(eq(ssoLink.organizationId, organizationId)),
+    // An app renews its access with its tokens alone, so they would come back with the next consent.
+    ...TOKENS.map((table) =>
+      database.delete(table).where(
+        exists(
+          database
+            .select({ id: oauthConsent.id })
+            .from(oauthConsent)
+            .where(
+              and(
+                eq(oauthConsent.ssoOrganizationId, organizationId),
+                eq(oauthConsent.clientId, table.clientId),
+                eq(oauthConsent.userId, table.userId),
+              ),
+            ),
+        ),
+      ),
+    ),
     database.delete(oauthConsent).where(eq(oauthConsent.ssoOrganizationId, organizationId)),
     database
       .delete(session)
@@ -137,18 +158,42 @@ export const createSso = ({ database, vault, outside, authUrl }: Options) => {
         ...(!isSameDomain && { proof: createRandom(), provedDomain: null, isRequired: false }),
       };
 
-      await runTogether(database, [
-        before
-          ? database.update(sso).set(kept).where(eq(sso.organizationId, organizationId))
-          : database.insert(sso).values({ organizationId, clientSecret: "", proof: "", version: "", ...kept }),
-        ...(isSameClient && isSameDomain ? [] : endSignIns(organizationId, userId)),
-      ]);
+      const mine = database
+        .select({ id: sso.organizationId })
+        .from(sso)
+        .where(
+          and(
+            eq(sso.organizationId, organizationId),
+            before && eq(sso.version, before.version),
+            before && eq(sso.clientSecret, before.clientSecret),
+            before && eq(sso.isRequired, before.isRequired),
+          ),
+        );
+      const isSaved = await runTogether(
+        database,
+        [
+          before
+            ? database.update(sso).set(kept).where(eq(sso.organizationId, organizationId))
+            : database.insert(sso).values({ organizationId, clientSecret: "", proof: "", version: "", ...kept }),
+          ...(isSameClient && isSameDomain ? [] : endSignIns(organizationId, userId)),
+        ],
+        database
+          .select({ id: organization.id })
+          .from(organization)
+          .where(and(eq(organization.id, organizationId), before ? exists(mine) : notExists(mine))),
+      );
+
+      if (!isSaved) throw createConflict();
+
       logOrganization(database, {
         organizationId,
         action: before ? "sso-changed" : "sso-added",
         subject: new URL(issuer).host,
         ...actor,
       });
+      if (before?.isRequired && !isSameDomain) {
+        logOrganization(database, { organizationId, action: "sso-optional", ...actor });
+      }
     },
 
     /** Anyone could otherwise name the domain of another company, and let its people in as they like. */
@@ -176,19 +221,26 @@ export const createSso = ({ database, vault, outside, authUrl }: Options) => {
 
       const isSame = and(eq(sso.organizationId, organizationId), eq(sso.proof, found.proof));
 
-      await runTogether(database, [
-        // The domain has a new owner when only their record is there.
-        ...(other
-          ? [
-              database
-                .update(sso)
-                .set({ provedDomain: null, isRequired: false, proof: createRandom(), version: crypto.randomUUID() })
-                .where(eq(sso.organizationId, other.organizationId)),
-              ...endSignIns(other.organizationId),
-            ]
-          : []),
-        database.update(sso).set({ provedDomain: domain }).where(isSame),
-      ]);
+      const isProved = await runTogether(
+        database,
+        [
+          // The domain has a new owner when only their record is there.
+          ...(other
+            ? [
+                database
+                  .update(sso)
+                  .set({ provedDomain: null, isRequired: false, proof: createRandom(), version: crypto.randomUUID() })
+                  .where(eq(sso.organizationId, other.organizationId)),
+                ...endSignIns(other.organizationId),
+              ]
+            : []),
+          database.update(sso).set({ provedDomain: domain }).where(isSame),
+        ],
+        database.select({ id: sso.organizationId }).from(sso).where(isSame),
+      );
+
+      if (!isProved) throw createConflict();
+
       if (other) {
         logOrganization(database, { organizationId: other.organizationId, action: "sso-domain-lost", subject: domain });
       }

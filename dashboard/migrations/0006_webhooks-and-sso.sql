@@ -58,4 +58,9 @@ CREATE TABLE `webhook` (
 --> statement-breakpoint
 CREATE INDEX `webhook_organization_id` ON `webhook` (`organization_id`);--> statement-breakpoint
 ALTER TABLE `oauth_consent` ADD `sso_organization_id` text;--> statement-breakpoint
-ALTER TABLE `session` ADD `sso_organization_id` text;
+ALTER TABLE `session` ADD `sso_organization_id` text;--> statement-breakpoint
+-- A role that could do everything before the webhooks still can. Otherwise it could no longer give the role of an admin.
+UPDATE `organization_role` SET `abilities` = json_insert(`abilities`, '$[#]', 'manage-webhooks') WHERE (
+	SELECT count(DISTINCT `value`) FROM json_each(`abilities`)
+	WHERE `value` IN ('upload', 'make-live', 'turn-off', 'invite', 'manage-people', 'manage-roles', 'edit-organization', 'read-log')
+) = 8;

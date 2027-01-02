@@ -1,10 +1,22 @@
-import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setSystemTime, spyOn, test } from "bun:test";
 
 import { and, eq } from "drizzle-orm";
 
 import { AGENT_PATH, READ, STAY, WRITE } from "../../src/access.js";
 import { getCallback, readDomain } from "../server/sso.ts";
-import { activity, member, oauthConsent, organization, session, sso, ssoLink, user } from "../server/schema.ts";
+import { createAttempt, createSignInAddress, discover, readPerson } from "../server/oidc.ts";
+import {
+  activity,
+  member,
+  oauthAccessToken,
+  oauthConsent,
+  oauthRefreshToken,
+  organization,
+  session,
+  sso,
+  ssoLink,
+  user,
+} from "../server/schema.ts";
 import {
   ACCOUNT,
   type Browser,
@@ -49,6 +61,9 @@ let texts: Map<string, string[]>;
 
 let addresses: Map<string, string>;
 
+/** What happens while the DNS looks for a record. */
+let onLookup: () => Promise<unknown>;
+
 let quiet: { mockRestore: () => void };
 
 beforeEach(async () => {
@@ -56,6 +71,7 @@ beforeEach(async () => {
   provider = createProvider();
   provider.setPerson(ADA);
   texts = new Map();
+  onLookup = async () => undefined;
   addresses = new Map([["localhost", "127.0.0.1"]]);
   quiet = spyOn(console, "error").mockImplementation(() => {});
   dashboard = createDashboard(host, {
@@ -70,7 +86,13 @@ beforeEach(async () => {
 
         return address ? [{ address, family: 4 }] : [];
       },
-      findTexts: async (name) => (texts.get(name) ?? []).map((text) => [text]),
+      findTexts: async (name) => {
+        const found = (texts.get(name) ?? []).map((text) => [text]);
+
+        await onLookup();
+
+        return found;
+      },
     },
   });
   await dashboard.createAccount();
@@ -166,6 +188,33 @@ const createAda = async () => {
 const connectAda = async (ada: Browser) => {
   expect(await signIn(ada)).toBe("confirm");
   expect((await ada.send("POST", "/api/auth/sso/link", {})).status).toBe(200);
+};
+
+const sendCode = (browser: Browser, code: string) => browser.send("POST", "/api/auth/two-factor/verify-totp", { code });
+
+const readLog = async () => {
+  const { entries } = await readJson<{ entries: { action: string }[] }>(
+    dashboard.send("GET", "/api/organizations/acme/log"),
+  );
+
+  return entries
+    .map(({ action }) => action)
+    .filter((action) => action.startsWith("sso-"))
+    .reverse();
+};
+
+/** Does something at the moment before the next row goes into the table. */
+const interrupt = (target: object, act: () => void) => {
+  const insert = dashboard.database.insert.bind(dashboard.database);
+
+  dashboard.database.insert = (table) => {
+    if (Object.is(table, target)) {
+      dashboard.database.insert = insert;
+      act();
+    }
+
+    return insert(table);
+  };
 };
 
 test.each([
@@ -289,17 +338,111 @@ describe("the settings", () => {
     await require();
     await require(false);
     await dashboard.send("DELETE", PATH);
+    expect(await readLog()).toEqual([
+      "sso-added",
+      "sso-domain-proved",
+      "sso-changed",
+      "sso-required",
+      "sso-optional",
+      "sso-deleted",
+    ]);
+  });
+});
 
-    const { entries } = await readJson<{ entries: { action: string }[] }>(
-      dashboard.send("GET", "/api/organizations/acme/log"),
+describe("two changes of the settings at the same moment", () => {
+  const readRow = async () => {
+    const [row] = await dashboard.database.select().from(sso);
+
+    return row;
+  };
+
+  /** Saves the values, while the other change happens between the start and the end of it. */
+  const saveDuring = async (values: object, change: () => Promise<unknown>) => {
+    const { arrival, release } = provider.hold("/.well-known/openid-configuration");
+    const saved = save(values);
+
+    await arrival;
+    await change();
+    release();
+
+    return saved;
+  };
+
+  test("do not verify a domain that nobody proved", async () => {
+    await save({ domain: "victim.example" });
+
+    const answer = await saveDuring({ domain: "victim.example" }, async () => {
+      await save({ domain: "evil.example" });
+      expect((await prove()).status).toBe(204);
+    });
+
+    expect(answer.status).toBe(409);
+    expect(await readRow()).toMatchObject({ domain: "evil.example", provedDomain: "evil.example" });
+  });
+
+  test("do not send the client secret of one provider to another one", async () => {
+    await setUp();
+
+    const other = createProvider();
+
+    try {
+      const answer = await saveDuring({ clientSecret: "another secret" }, () => save({ issuer: other.issuer }));
+
+      expect(answer.status).toBe(409);
+      expect((await readRow())?.issuer).toBe(other.issuer);
+    } finally {
+      await other.stop();
+    }
+  });
+
+  test.each([
+    ["the client secret", () => save({ clientSecret: "another secret" })],
+    ["who has to use it", () => require()],
+    ["everything", () => dashboard.send("DELETE", PATH)],
+  ])("do not undo a change of %s", async (_, change) => {
+    await setUp();
+    expect((await saveDuring({ domain: "example.org" }, change)).status).toBe(409);
+    expect((await readRow())?.domain).not.toBe("example.org");
+  });
+
+  test("do not undo a change of the domain", async () => {
+    await setUp();
+
+    const answer = await saveDuring({ role: "admin", clientSecret: undefined }, () =>
+      save({ domain: "example.org", clientSecret: undefined }),
     );
 
-    expect(
-      entries
-        .map(({ action }) => action)
-        .filter((action) => action.startsWith("sso-"))
-        .reverse(),
-    ).toEqual(["sso-added", "sso-domain-proved", "sso-changed", "sso-required", "sso-optional", "sso-deleted"]);
+    expect(answer.status).toBe(409);
+    expect(await readRow()).toMatchObject({ domain: "example.org", role: "member" });
+  });
+
+  test("add only one provider, and end no sign-in for the one that came too late", async () => {
+    const answer = await saveDuring({ role: "admin" }, async () => {
+      await setUp();
+      await openAda();
+    });
+
+    expect(answer.status).toBe(409);
+    expect((await readRow())?.role).toBe("member");
+    expect(countLinks()).toBe(1);
+  });
+
+  test("do not verify a domain that an owner changed in the meantime", async () => {
+    await save();
+    onLookup = async () => {
+      onLookup = async () => undefined;
+      await save({ domain: "example.org" });
+    };
+    expect((await prove()).status).toBe(409);
+    expect((await readRow())?.provedDomain).toBeNull();
+    expect(await readLog()).not.toContain("sso-domain-proved");
+  });
+
+  test("let only the people of the verified domain in", async () => {
+    await setUp();
+    await dashboard.database.update(sso).set({ domain: "example.org" });
+    expect(await signIn(dashboard.openBrowser(), { email: "ada@example.org" })).toBe("email");
+    expect(await signIn(dashboard.openBrowser())).toBe("done");
   });
 });
 
@@ -334,6 +477,7 @@ describe("a domain", () => {
     await require();
     await save({ domain: "example.org" });
     expect((await readSettings()).connection).toMatchObject({ isProved: false, isRequired: false });
+    expect(await readLog()).toEqual(["sso-added", "sso-domain-proved", "sso-required", "sso-changed", "sso-optional"]);
     for (const email of [ADA.email, "ada@example.org"]) {
       expect((await start(dashboard.openBrowser(), email)).status).toBe(404);
     }
@@ -447,11 +591,74 @@ describe("the answer of the provider", () => {
     { email: ["ada@example.com"] },
     { email_verified: false },
     { email_verified: "false" },
+    { email_verified: "False" },
+    { email_verified: "no" },
+    { email_verified: 0 },
+    { email_verified: null },
   ])("does not count for %p", (person) => expectRefusal("email", person));
 
-  test.each(["other key", "client secret", "nothing"] as const)("needs the right signature (%s)", async (kind) => {
-    provider.signWith(kind);
-    await expectRefusal("failed");
+  test("does not count when either part of it says that nobody verified the address", async () => {
+    provider.setUserInfo(() => ({ sub: ADA.sub, email: ADA.email }));
+    await expectRefusal("email", { email: undefined, email_verified: false });
+    provider.setUserInfo(() => ({ sub: ADA.sub, email: ADA.email, email_verified: false }));
+    await expectRefusal("email", { email: undefined });
+  });
+
+  test("can leave out whether the address is verified, as the one of Microsoft does", async () => {
+    expect(await signIn(dashboard.openBrowser(), { email_verified: undefined })).toBe("done");
+    expect(await signIn(dashboard.openBrowser(), { email_verified: "true" })).toBe("done");
+  });
+
+  test.each(["other key", "other algorithm", "client secret", "nothing"] as const)(
+    "needs the right signature (%s)",
+    async (kind) => {
+      provider.signWith(kind);
+      await expectRefusal("failed");
+    },
+  );
+
+  test("can come from a provider that gives its keys no names", async () => {
+    provider.hideNames();
+    expect(await signIn(dashboard.openBrowser())).toBe("done");
+    provider.signWith("nameless key");
+    expect(await signIn(dashboard.openBrowser())).toBe("failed");
+  });
+
+  test("counts only for a while", async () => {
+    const browser = dashboard.openBrowser();
+    const address = await goToProvider(browser);
+
+    setSystemTime(Date.now() + 11 * 60 * 1000);
+    try {
+      expect(await comeBack(browser, address)).toBe("expired");
+    } finally {
+      setSystemTime();
+    }
+  });
+
+  test.each([
+    ["another provider", () => save({ clientId: "other" })],
+    ["no provider", () => dashboard.send("DELETE", PATH)],
+  ])("does nothing when there is %s before it is checked", async (_, change) => {
+    const browser = dashboard.openBrowser();
+    const { arrival, release } = provider.hold("/token");
+    const answer = signIn(browser);
+
+    await arrival;
+    expect((await change()).status).toBe(204);
+    release();
+    expect(await answer).toBe("expired");
+    expect(countLinks()).toBe(0);
+    expect(findUser(ADA.email)).toBeUndefined();
+    expect((await readSession(browser)).status).toBe("signed-out");
+  });
+
+  test("opens no session for a provider that is gone by then", async () => {
+    const browser = dashboard.openBrowser();
+
+    interrupt(session, () => dashboard.database.delete(sso).run());
+    expect(await signIn(browser)).toBe("expired");
+    expect((await readSession(browser)).status).toBe("signed-out");
   });
 
   test.each([
@@ -523,6 +730,27 @@ describe("the answer of the provider", () => {
     provider.setAbout({ token_endpoint: "https://169.254.169.254/token" });
     expect(await comeBack(browser, address)).toBe("failed");
     expect(provider.asked.some(({ path }) => path === "/token")).toBe(false);
+  });
+});
+
+test.each([
+  [undefined, false],
+  ["example.com", true],
+])("an address from Google counts only when it is of an organization (%p)", async (hd, isVerified) => {
+  const redirect = `${LOCAL}/callback`;
+  const attempt = createAttempt();
+  const about = await discover(dashboard.outside, provider.issuer);
+  const address = await createSignInAddress(about, CLIENT.clientId, attempt, redirect, ADA.email);
+  const issuer = "https://accounts.google.com";
+
+  provider.setPerson({ ...ADA, hd });
+  provider.setToken((token) => ({ ...token, issuer }));
+
+  const code = provider.authorize(address).searchParams.get("code") ?? "";
+
+  expect(await readPerson(dashboard.outside, about, { ...CLIENT, issuer }, attempt, redirect, code)).toMatchObject({
+    email: ADA.email,
+    isVerified,
   });
 });
 
@@ -772,14 +1000,11 @@ const allow = async (browser: Browser, clientId: string) => {
   return new URL(url).searchParams.get("code") ?? "";
 };
 
-const tradeCode = async (clientId: string, code: string) => {
+const askForToken = async (clientId: string, values: Record<string, string>) => {
   const body = new URLSearchParams({
-    grant_type: "authorization_code",
     client_id: clientId,
-    code,
-    code_verifier: VERIFIER,
-    redirect_uri: CALLBACK,
     resource: `${LOCAL}${AGENT_PATH}`,
+    ...values,
   }).toString();
   const answer = await dashboard.app.handle(
     new Request(`${LOCAL}/api/auth/oauth2/token`, {
@@ -793,8 +1018,19 @@ const tradeCode = async (clientId: string, code: string) => {
     }),
   );
 
-  return (await readJson<{ access_token?: string }>(answer)).access_token;
+  return readJson<{ access_token?: string; refresh_token?: string }>(answer);
 };
+
+const tradeCode = (clientId: string, code: string) =>
+  askForToken(clientId, {
+    grant_type: "authorization_code",
+    code,
+    code_verifier: VERIFIER,
+    redirect_uri: CALLBACK,
+  });
+
+const renew = (clientId: string, token: string | undefined) =>
+  askForToken(clientId, { grant_type: "refresh_token", refresh_token: token ?? "" });
 
 const askAgent = async (token: string | undefined) => {
   const body = JSON.stringify({
@@ -822,11 +1058,12 @@ const askAgent = async (token: string | undefined) => {
 
 const connectApp = async (browser: Browser, clientId?: string) => {
   const id = clientId ?? (await registerApp());
-  const token = await tradeCode(id, await allow(browser, id));
+  const { access_token: token, refresh_token: next } = await tradeCode(id, await allow(browser, id));
 
   expect(token).toBeString();
+  expect(next).toBeString();
 
-  return { id, token };
+  return { id, token, next };
 };
 
 describe("an app that was connected with single sign-on", () => {
@@ -874,13 +1111,34 @@ describe("an app that was connected with single sign-on", () => {
   });
 
   test("gets nothing more when the person connects the same app the earlier way", async () => {
-    const { id, token } = await connectApp(inside);
+    const { id, token, next } = await connectApp(inside);
     const code = await allow(inside, id);
     const whole = await connectApp(ada, id);
 
     expect((await askAgent(whole.token)).text).toContain("weather");
     expect((await askAgent(token)).status).toBe(401);
-    expect(await tradeCode(id, code)).toBeUndefined();
+    expect((await tradeCode(id, code)).access_token).toBeUndefined();
+    expect((await renew(id, next)).access_token).toBeUndefined();
+  });
+
+  test("gets nothing more after another provider and the earlier way", async () => {
+    const { id, next } = await connectApp(inside);
+
+    expect((await renew(id, next)).access_token).toBeString();
+    await save({ clientId: "other" });
+    for (const table of [oauthAccessToken, oauthRefreshToken]) {
+      expect(await dashboard.database.select().from(table)).toEqual([]);
+    }
+    await connectApp(ada, id);
+    expect((await renew(id, next)).access_token).toBeUndefined();
+  });
+
+  test("gets nothing more from a token that was left behind", async () => {
+    const { id, next } = await connectApp(inside);
+
+    await dashboard.database.delete(oauthConsent);
+    await connectApp(ada, id);
+    expect((await renew(id, next)).access_token).toBeUndefined();
   });
 
   test("shows and ends only the apps of this organization", async () => {
@@ -915,12 +1173,11 @@ describe("the rules of the other ways to sign in", () => {
     await connectAda(ada);
 
     const browser = dashboard.openBrowser();
-    const sendCode = (code: string) => browser.send("POST", "/api/auth/two-factor/verify-totp", { code });
 
     expect(await signIn(browser)).toBe("code");
     expect((await readSession(browser)).status).toBe("signed-out");
-    expect((await sendCode("000000")).status).toBe(401);
-    expect((await sendCode(getCode(totp))).status).toBe(200);
+    expect((await sendCode(browser, "000000")).status).toBe(401);
+    expect((await sendCode(browser, getCode(totp))).status).toBe(200);
     expect(await getSlugs(browser)).toEqual(["acme"]);
   });
 
@@ -935,8 +1192,72 @@ describe("the rules of the other ways to sign in", () => {
 
     expect(await signIn(browser)).toBe("code");
     await save({ clientId: "other" });
-    expect((await browser.send("POST", "/api/auth/two-factor/verify-totp", { code: getCode(totp) })).ok).toBe(false);
+    expect((await sendCode(browser, getCode(totp))).ok).toBe(false);
     expect((await readSession(browser)).status).toBe("signed-out");
+  });
+
+  test("end a two-step sign-in when the provider goes at the same moment", async () => {
+    const ada = await createAda();
+    const totp = await turnOnTwoSteps(ada);
+
+    await setUp();
+    await connectAda(ada);
+
+    const browser = dashboard.openBrowser();
+
+    expect(await signIn(browser)).toBe("code");
+    interrupt(session, () => dashboard.database.delete(sso).run());
+    await sendCode(browser, getCode(totp));
+    expect((await readSession(browser)).status).toBe("signed-out");
+  });
+
+  describe("with a session that is open", () => {
+    let ada: Browser;
+
+    let totp: string;
+
+    beforeEach(async () => {
+      ada = await createAda();
+      totp = await turnOnTwoSteps(ada);
+      await setUp();
+      await connectAda(ada);
+      await require();
+      expect(await getSlugs(ada)).toEqual(["globex"]);
+    });
+
+    test("ask for the code too, and keep the session until it is right", async () => {
+      expect(await signIn(ada)).toBe("code");
+      expect((await sendCode(ada, "000000")).status).toBe(401);
+      expect(await getSlugs(ada)).toEqual(["globex"]);
+      expect((await sendCode(ada, getCode(totp))).status).toBe(200);
+      expect(await getSlugs(ada)).toEqual(["acme"]);
+    });
+
+    test("count the wrong codes", async () => {
+      await signIn(ada);
+      for (let attempt = 0; attempt < 5; attempt++) expect((await sendCode(ada, "000000")).status).toBe(401);
+      expect((await sendCode(ada, getCode(totp))).ok).toBe(false);
+      expect(await getSlugs(ada)).toEqual(["globex"]);
+    });
+
+    test("open the account of the person who came back, not the one from before", async () => {
+      const { owner } = dashboard;
+
+      expect(await signIn(owner)).toBe("code");
+      expect((await readSession(owner)).user.name).toBe("octocat");
+      expect((await sendCode(owner, getCode(totp))).status).toBe(200);
+      expect(await readSession(owner)).toMatchObject({ user: { name: "ada" }, organizations: [{ slug: "acme" }] });
+    });
+
+    test("do not take the code that turns on the two-step sign-in of another account", async () => {
+      const bob = await dashboard.createPerson("member", "bob");
+
+      expect(await signIn(bob)).toBe("code");
+      await turnOnTwoSteps(bob);
+      expect(await readJson<object>(bob.send("GET", "/api/session"))).toMatchObject({
+        user: { name: "bob", hasTwoSteps: true },
+      });
+    });
   });
 
   test("log the sign-in for the person", async () => {
@@ -976,6 +1297,22 @@ describe("only single sign-on", () => {
     await require(false);
     await signInWithPassword(ada, ADA.email);
     expect(await getSlugs(ada)).toEqual(["acme", "globex"]);
+  });
+
+  test("hides the pictures of the people, but not the one of the organization", async () => {
+    const ada = await createAda();
+    const bob = await dashboard.createPerson("member", "bob");
+    const pictures = [
+      await readJson<{ id: string }>(bob.send("PUT", "/api/account/picture", createPicture())),
+      await readJson<{ id: string }>(dashboard.send("PUT", "/api/organizations/acme/picture", createPicture())),
+    ];
+    const readStatuses = () =>
+      Promise.all(pictures.map(async ({ id }) => (await ada.send("GET", `/api/pictures/${id}`)).status));
+
+    await setUp();
+    expect(await readStatuses()).toEqual([200, 200]);
+    await require();
+    expect(await readStatuses()).toEqual([404, 200]);
   });
 
   test("counts for the apps of the members too", async () => {

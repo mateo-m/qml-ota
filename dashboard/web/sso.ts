@@ -32,12 +32,16 @@ export const saveSsoMutation = (slug: string) =>
   mutationOptions({
     mutationFn: (values: Values) => readAnswer(api.organizations({ slug }).sso.put(values)),
     onSuccess: (_data, _values, _result, { client }) => refresh(client, slug),
+    // Someone else can have changed the settings, and then the page must not show the old ones.
+    onError: (_error, _values, _result, { client }) => void refresh(client, slug),
   });
 
 export const proveDomainMutation = (slug: string) =>
   mutationOptions({
     mutationFn: () => readAnswer(api.organizations({ slug }).sso.proof.post()),
     onSuccess: (_data, _values, _result, { client }) => refresh(client, slug),
+    // Someone else can have changed the settings, and then the page must not show the old ones.
+    onError: (_error, _values, _result, { client }) => void refresh(client, slug),
   });
 
 export const requireSsoMutation = (slug: string) =>

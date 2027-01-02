@@ -7,8 +7,9 @@ import { drizzle } from "drizzle-orm/bun-sqlite";
 
 import { turnOffTwoSteps } from "../server/accounts.ts";
 import { logAccount, logChannel } from "../server/log.ts";
-import { activity, passkey, user } from "../server/schema.ts";
+import { activity, organization, organizationRole, passkey, user } from "../server/schema.ts";
 import { describeBrowser } from "../server/visitor.ts";
+import { ABILITIES, BUILT_IN, canGive } from "../shared/permissions.ts";
 import { ACCOUNT, type Browser, createDashboard, createHost, getCode, type Host, readJson } from "./host.ts";
 
 type Entry = Partial<typeof activity.$inferSelect> & { readonly organization: string | null };
@@ -289,20 +290,30 @@ describe("the log of an account", () => {
   });
 });
 
-test("the activity of an older dashboard stays", () => {
+/** An older dashboard, with only the first of its migrations. */
+const openOlder = (amount: number) => {
   const sqlite = new Sqlite(":memory:");
   const migrations = `${import.meta.dir}/../migrations`;
-  const [first = "", ...later] = readdirSync(migrations)
+  const names = readdirSync(migrations)
     .filter((name) => name.endsWith(".sql"))
     .toSorted();
-  const migrate = (name: string) => sqlite.run(readFileSync(`${migrations}/${name}`, "utf8"));
+  const migrate = (list: readonly string[]) => {
+    for (const name of list) sqlite.run(readFileSync(`${migrations}/${name}`, "utf8"));
+  };
 
-  migrate(first);
+  migrate(names.slice(0, amount));
+
+  return { sqlite, finish: () => migrate(names.slice(amount)) };
+};
+
+test("the activity of an older dashboard stays", () => {
+  const { sqlite, finish } = openOlder(1);
+
   sqlite.run(
     // eslint-disable-next-line local/no-raw-sql -- Drizzle only knows the tables of this version.
     "INSERT INTO activity (channel, at, action, version, person) VALUES ('clock', 5, 'live', '1.0.1', 'octocat')",
   );
-  for (const name of later) migrate(name);
+  finish();
   expect(drizzle({ client: sqlite }).select().from(activity).all()).toMatchObject([
     {
       channel: "clock",
@@ -315,6 +326,33 @@ test("the activity of an older dashboard stays", () => {
       userId: null,
     },
   ]);
+});
+
+test("a role that could do everything in an older dashboard still can", () => {
+  const { sqlite, finish } = openOlder(6);
+  const database = drizzle({ client: sqlite });
+  const earlier = ABILITIES.filter((ability) => ability !== "manage-webhooks");
+  const roles = [
+    { id: "1", role: "deputy", abilities: earlier.toReversed() },
+    { id: "2", role: "guest", abilities: [] },
+    { id: "3", role: "almost", abilities: earlier.filter((ability) => ability !== "read-log") },
+  ];
+
+  database.insert(organization).values({ id: "1", name: "acme", slug: "acme" }).run();
+  database
+    .insert(organizationRole)
+    .values(roles.map((role) => ({ ...role, organizationId: "1" })))
+    .run();
+  finish();
+
+  const abilities = database
+    .select()
+    .from(organizationRole)
+    .all()
+    .map((role) => role.abilities);
+
+  expect(abilities).toEqual([[...earlier.toReversed(), "manage-webhooks"], [], roles[2]?.abilities ?? []]);
+  expect(canGive({ name: "deputy", abilities: abilities[0] ?? [] }, BUILT_IN[1])).toBe(true);
 });
 
 test.each([

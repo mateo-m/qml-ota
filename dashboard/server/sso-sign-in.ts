@@ -1,8 +1,8 @@
 import type { GenericEndpointContext } from "@better-auth/core";
-import { APIError, createAuthEndpoint, getSessionFromCtx } from "better-auth/api";
+import { APIError, createAuthEndpoint, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
 import { setSessionCookie } from "better-auth/cookies";
 import type { BetterAuthPlugin } from "better-auth/types";
-import { and, eq, exists, isNotNull } from "drizzle-orm";
+import { and, eq, exists, isNotNull, notExists } from "drizzle-orm";
 
 import { Problem } from "../../src/problem.js";
 import { NAME } from "../shared/limits.ts";
@@ -49,6 +49,8 @@ type Waiting = {
 const COOKIES = { started: "quilm_sso", waiting: "quilm_sso_link" } as const;
 
 type Cookies = { started: Started; waiting: Waiting };
+
+const createTooLate = () => new APIError("GONE", { message: "This took too long. Start the single sign-on again." });
 
 const readName = (name: string | null, email: string) =>
   (name?.trim().replaceAll(/\s+/g, " ") || email.split("@")[0] || email).slice(0, NAME.maxLength);
@@ -99,15 +101,32 @@ export const createSsoSignIn = ({ database, vault, outside, url }: Options) => {
     }
   };
 
+  const isCurrent = (organizationId: string, version: string) =>
+    and(eq(sso.organizationId, organizationId), eq(sso.version, version), isNotNull(sso.provedDomain));
+
   /** The settings, as long as the domain is proved and nobody changed the provider since. */
   const findSettings = async (organizationId: string, version: string) => {
     const [found] = await database
       .select()
       .from(sso)
       .innerJoin(organization, eq(organization.id, sso.organizationId))
-      .where(and(eq(sso.organizationId, organizationId), eq(sso.version, version), isNotNull(sso.provedDomain)));
+      .where(isCurrent(organizationId, version));
 
     return found && { ...found.sso, slug: found.organization.slug, name: found.organization.name };
+  };
+
+  /**
+   * Takes a new session back when the provider changed before the session was there. A later change ends it by itself.
+   * Answers whether the session stays.
+   */
+  const keepSession = async (id: string, organizationId: string, version: string) => {
+    const current = database.select({ id: sso.organizationId }).from(sso).where(isCurrent(organizationId, version));
+    const ended = await database
+      .delete(session)
+      .where(and(eq(session.id, id), notExists(current)))
+      .returning({ id: session.id });
+
+    return ended.length === 0;
   };
 
   type Settings = NonNullable<Awaited<ReturnType<typeof findSettings>>>;
@@ -157,9 +176,12 @@ export const createSsoSignIn = ({ database, vault, outside, url }: Options) => {
     );
   };
 
-  /** Connects the person at the provider with the account, and lets it join. */
+  /**
+   * Connects the person at the provider with the account, and lets it join. Answers whether it did, because the
+   * provider can change while it is asked.
+   */
   const link = async (
-    { organizationId, role }: Settings,
+    { organizationId, version, role }: Settings,
     subject: string,
     { id: userId, email }: { readonly id: string; readonly email: string },
     actor: Actor,
@@ -170,20 +192,27 @@ export const createSsoSignIn = ({ database, vault, outside, url }: Options) => {
     // They are in now, and a second way in would give them a second place.
     const invitations = await database.select({ role: invitation.role }).from(invitation).where(invited);
 
-    await runTogether(database, [
-      ...first,
-      database.insert(ssoLink).values({ organizationId, subject, userId }).onConflictDoNothing(),
-      ...(isMember
-        ? []
-        : [
-            // Two tabs that come back at the same moment get the same id, so only one of them adds the person.
-            database
-              .insert(member)
-              .values({ id: `${organizationId}.${userId}`, organizationId, userId, role })
-              .onConflictDoNothing(),
-          ]),
-      database.update(invitation).set({ status: "canceled" }).where(invited),
-    ]);
+    const isLinked = await runTogether(
+      database,
+      [
+        ...first,
+        database.insert(ssoLink).values({ organizationId, subject, userId }).onConflictDoNothing(),
+        ...(isMember
+          ? []
+          : [
+              // Two tabs that come back at the same moment get the same id, so only one of them adds the person.
+              database
+                .insert(member)
+                .values({ id: `${organizationId}.${userId}`, organizationId, userId, role })
+                .onConflictDoNothing(),
+            ]),
+        database.update(invitation).set({ status: "canceled" }).where(invited),
+      ],
+      database.select({ id: sso.organizationId }).from(sso).where(isCurrent(organizationId, version)),
+    );
+
+    if (!isLinked) return false;
+
     for (const { role } of invitations) {
       logOrganization(database, {
         organizationId,
@@ -194,6 +223,8 @@ export const createSsoSignIn = ({ database, vault, outside, url }: Options) => {
       });
     }
     if (!isMember) logOrganization(database, { organizationId, userId, action: "joined", detail: role, ...actor });
+
+    return true;
   };
 
   /** Asks for the code of the two-step sign-in, as Better Auth does after the password. */
@@ -223,10 +254,12 @@ export const createSsoSignIn = ({ database, vault, outside, url }: Options) => {
       return "code";
     }
 
-    const { organizationId } = settings;
+    const { organizationId, version } = settings;
     const created = await ctx.context.internalAdapter.createSession(userId, false, {
       ssoOrganizationId: organizationId,
     });
+
+    if (!(await keepSession(created.id, organizationId, version))) return "expired";
 
     await setSessionCookie(ctx, { session: created, user: found });
     logAccount(database, {
@@ -252,7 +285,7 @@ export const createSsoSignIn = ({ database, vault, outside, url }: Options) => {
 
     if (!settings) return "expired";
 
-    const { organizationId, issuer, version, domain } = settings;
+    const { organizationId, issuer, version, provedDomain } = settings;
     const code = query.get("code");
 
     if ((query.get("iss") ?? issuer) !== issuer) return "failed";
@@ -270,7 +303,7 @@ export const createSsoSignIn = ({ database, vault, outside, url }: Options) => {
     );
 
     // The provider of an organization has a say only about its own people.
-    if (!email || !isVerified || getEmailDomain(email) !== domain) return "email";
+    if (!email || !isVerified || getEmailDomain(email) !== provedDomain) return "email";
 
     const visitor = readVisitor(new Headers(ctx.headers));
     const [linked] = await database
@@ -286,16 +319,16 @@ export const createSsoSignIn = ({ database, vault, outside, url }: Options) => {
     if (!known) {
       const person = { id: crypto.randomUUID(), name: readName(name, email), email };
 
-      await link(settings, subject, person, { person: person.name, email, ...visitor }, [
+      const isLinked = await link(settings, subject, person, { person: person.name, email, ...visitor }, [
         database.insert(user).values({ ...person, role: "user" }),
       ]);
 
-      return signIn(ctx, person.id, settings);
+      return isLinked ? signIn(ctx, person.id, settings) : "expired";
     }
     if (linked || (await canLinkAgain(known, settings))) {
-      await link(settings, subject, known, { person: known.name, email: known.email, ...visitor });
+      const isLinked = await link(settings, subject, known, { person: known.name, email: known.email, ...visitor });
 
-      return signIn(ctx, known.id, settings);
+      return isLinked ? signIn(ctx, known.id, settings) : "expired";
     }
 
     // The account can belong to someone else, or be open in other organizations. So its own person has to agree.
@@ -312,6 +345,17 @@ export const createSsoSignIn = ({ database, vault, outside, url }: Options) => {
     return settings && known ? { settings, known, subject: waiting.subject } : null;
   };
 
+  /** The organization and the version of its settings, when a code is the second step of this way in. */
+  const findFirstStep = async (ctx: GenericEndpointContext | null) => {
+    if (!ctx?.path.startsWith("/two-factor/verify-")) return null;
+
+    const { name } = ctx.context.createAuthCookie(SECOND_STEP_COOKIE);
+    const identifier = await ctx.getSignedCookie(name, ctx.context.secret);
+    const first = await ctx.context.internalAdapter.findVerificationValue(`sso-${identifier}`);
+
+    return first && (JSON.parse(first.value) as [string, string]);
+  };
+
   return {
     id: "quilm-sso",
     schema: {
@@ -323,27 +367,38 @@ export const createSsoSignIn = ({ database, vault, outside, url }: Options) => {
           session: {
             create: {
               before: async (created, ctx) => {
-                if (!ctx?.path.startsWith("/two-factor/verify-")) return;
-
-                const { name } = ctx.context.createAuthCookie(SECOND_STEP_COOKIE);
-                const identifier = await ctx.getSignedCookie(name, ctx.context.secret);
-                const first = await ctx.context.internalAdapter.findVerificationValue(`sso-${identifier}`);
+                const first = await findFirstStep(ctx);
 
                 if (!first) return;
-
-                const [organizationId, version] = JSON.parse(first.value) as [string, string];
-
-                if (!(await findSettings(organizationId, version))) {
+                if (!(await findSettings(...first))) {
                   throw new APIError("UNAUTHORIZED", { message: "This took too long. Go back and sign in again." });
                 }
 
-                return { data: { ...created, ssoOrganizationId: organizationId } };
+                return { data: { ...created, ssoOrganizationId: first[0] } };
+              },
+              after: async ({ id }, ctx) => {
+                const first = await findFirstStep(ctx);
+
+                if (first) await keepSession(id, ...first);
               },
             },
           },
         },
       },
     }),
+    hooks: {
+      after: [
+        {
+          // The next code turns on the two-step sign-in, so it is no longer the one that the provider led to.
+          matcher: ({ path }) => path === "/two-factor/enable",
+          handler: createAuthMiddleware(async (ctx) => {
+            const { name, attributes } = ctx.context.createAuthCookie(SECOND_STEP_COOKIE);
+
+            ctx.setCookie(name, "", { ...attributes, maxAge: 0 });
+          }),
+        },
+      ],
+    },
     endpoints: {
       startSso: createAuthEndpoint("/sso/start", { method: "POST" }, async (ctx) => {
         const { email } = (ctx.body ?? {}) as { readonly email?: unknown };
@@ -409,7 +464,7 @@ export const createSsoSignIn = ({ database, vault, outside, url }: Options) => {
         const waiting = await readWaiting(ctx);
         const current = await getSessionFromCtx(ctx);
 
-        if (!waiting) throw new APIError("GONE", { message: "This took too long. Start the single sign-on again." });
+        if (!waiting) throw createTooLate();
         if (!current) throw new APIError("UNAUTHORIZED", { message: "Sign in again." });
 
         const { settings, known, subject } = waiting;
@@ -423,16 +478,26 @@ export const createSsoSignIn = ({ database, vault, outside, url }: Options) => {
         }
 
         const actor = { person: known.name, email: known.email, ...readVisitor(new Headers(ctx.headers)) };
+        const opensHere = isRequired && (await readRole(organizationId, known.id)) !== "owner";
+        const isLinked = await link(
+          settings,
+          subject,
+          known,
+          actor,
+          // They showed both, so the organization opens without another way through the provider.
+          opensHere
+            ? [
+                database
+                  .update(session)
+                  .set({ ssoOrganizationId: organizationId })
+                  .where(eq(session.id, current.session.id)),
+              ]
+            : [],
+        );
 
-        await link(settings, subject, known, actor);
+        if (!isLinked) throw createTooLate();
+
         logOrganization(database, { organizationId, userId: known.id, action: "sso-linked", ...actor });
-        // They showed both, so the organization opens without another way through the provider.
-        if (isRequired && (await readRole(organizationId, known.id)) !== "owner") {
-          await database
-            .update(session)
-            .set({ ssoOrganizationId: organizationId })
-            .where(eq(session.id, current.session.id));
-        }
         forget(ctx, "waiting");
 
         return ctx.json({ slug: settings.slug });

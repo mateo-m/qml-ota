@@ -280,6 +280,135 @@ describe("a webhook", () => {
     expect(receiver.received).toHaveLength(6);
   });
 
+  test("gets one message at a time, also when two go out at the same moment", async () => {
+    const { id } = await add();
+    const [found] = dashboard.database.select().from(webhook).all();
+    const viewer = {
+      organizationId: found?.organizationId ?? "",
+      actor: { person: "octocat", email: "octocat@example.com", address: null, browser: null },
+    };
+
+    await dashboard.owner.send("POST", `${PATH}/${id}/deliveries`);
+    await dashboard.owner.send("POST", `${PATH}/${id}/deliveries`);
+
+    const held = Promise.withResolvers<void>();
+
+    receiver.setAnswer(async () => {
+      await held.promise;
+
+      return new Response("ok");
+    });
+
+    const sent = (await list(id)).map((message) => dashboard.webhooks.sendAgain(viewer, id, message.id));
+
+    await receiver.waitFor(3);
+    await Bun.sleep(50);
+    expect(receiver.received).toHaveLength(3);
+    held.resolve();
+    expect((await Promise.all(sent)).map(({ status }) => status).toSorted()).toEqual(["delivered", "waiting"]);
+  });
+
+  /** Many webhooks, each with one message. */
+  const fill = async (amount: number, values: Pick<typeof delivery.$inferInsert, "status" | "nextAt">) => {
+    await add();
+
+    const [first] = dashboard.database.select().from(webhook).all();
+
+    if (!first) throw new Error("There is no webhook.");
+    for (let index = 0; index < amount; index++) {
+      const webhookId = crypto.randomUUID();
+
+      await dashboard.database.insert(webhook).values({ ...first, id: webhookId });
+      await dashboard.database
+        .insert(delivery)
+        .values({ id: `msg_${webhookId}`, webhookId, event: "version.live", body: "{}", ...values });
+    }
+  };
+
+  test("leaves the last free place to only one of those that start at the same moment", async () => {
+    await fill(49, { status: "sending", nextAt: new Date(Date.now() + 60_000) });
+    await fill(10, { status: "waiting", nextAt: new Date(0) });
+
+    const held = Promise.withResolvers<void>();
+
+    receiver.setAnswer(async () => {
+      await held.promise;
+
+      return new Response("ok");
+    });
+
+    const run = dashboard.webhooks.deliverDue();
+
+    await receiver.waitFor(1);
+    await Bun.sleep(100);
+    expect(receiver.received).toHaveLength(1);
+    held.resolve();
+    await run;
+  });
+
+  test("shares one limit of requests at once with all others", async () => {
+    await fill(120, { status: "waiting", nextAt: new Date(0) });
+
+    const held = Promise.withResolvers<void>();
+
+    receiver.setAnswer(async () => {
+      await held.promise;
+
+      return new Response("ok");
+    });
+
+    const runs: Promise<void>[] = [];
+
+    for (let run = 0; run < 3; run++) {
+      runs.push(dashboard.webhooks.deliverDue());
+      await receiver.waitFor(50);
+      await Bun.sleep(100);
+    }
+    expect(receiver.received).toHaveLength(50);
+    held.resolve();
+    await Promise.all(runs);
+    while (receiver.received.length < 120) await dashboard.webhooks.deliverDue();
+    expect(new Set(receiver.received.map(({ headers }) => headers.get("webhook-id"))).size).toBe(120);
+  });
+
+  test("does not get a message later that was on its way when someone turned it off", async () => {
+    const { id } = await add();
+    const held = Promise.withResolvers<void>();
+
+    receiver.setAnswer(async () => {
+      await held.promise;
+
+      return new Response(null, { status: 500 });
+    });
+    await dashboard.upload("1.0.1");
+    await receiver.waitFor(1);
+    await dashboard.owner.send("PUT", `${PATH}/${id}/on`, { isOn: false });
+    expect(await list(id)).toMatchObject([{ status: "failed", problem: "Someone turned the webhook off." }]);
+    held.resolve();
+    await Bun.sleep(50);
+    await dashboard.owner.send("PUT", `${PATH}/${id}/on`, { isOn: true });
+    setTime(new Date());
+    await dashboard.webhooks.deliverDue();
+    expect(receiver.received).toHaveLength(1);
+    expect(await list(id)).toMatchObject([{ status: "failed" }]);
+  });
+
+  test("shows a message that arrived after someone turned it off", async () => {
+    const { id } = await add();
+    const held = Promise.withResolvers<void>();
+
+    receiver.setAnswer(async () => {
+      await held.promise;
+
+      return new Response("ok");
+    });
+    await dashboard.upload("1.0.1");
+    await receiver.waitFor(1);
+    await dashboard.owner.send("PUT", `${PATH}/${id}/on`, { isOn: false });
+    held.resolve();
+    expect(await waitForStatus(id, "delivered")).toMatchObject({ answer: 200, problem: null });
+  });
+
   test("can be turned off, and then gets nothing", async () => {
     const { id } = await add();
 
@@ -394,6 +523,11 @@ describe("a webhook", () => {
     expect((await add()).message).toBe(`An organization can have ${MOST_WEBHOOKS} webhooks. Delete one first.`);
   });
 
+  test("has the same limit for many at the same moment", async () => {
+    await Promise.all(Array.from({ length: 30 }, () => add()));
+    expect(dashboard.database.select().from(webhook).all()).toHaveLength(MOST_WEBHOOKS);
+  });
+
   test("writes the log, without the path of the address", async () => {
     const { id } = await add({ url: `${receiver.url}/token-in-the-path` });
 
@@ -450,6 +584,10 @@ describe("the address of a webhook", () => {
       "https://192.168.1.1/hook",
       "https://100.64.0.1/hook",
       "https://169.254.169.254/latest/meta-data",
+      "https://168.63.129.16/machine",
+      "https://[::ffff:168.63.129.16]/machine",
+      "https://[64:ff9b::a83f:8110]/machine",
+      "https://[2002:a83f:8110::]/machine",
       "https://metadata.google.internal/computeMetadata",
       "https://[::1]/hook",
       "https://[::]/hook",
@@ -477,6 +615,8 @@ describe("the address of a webhook", () => {
       ["10.0.0.1"],
       ["169.254.169.254"],
       ["::ffff:10.0.0.1"],
+      ["168.63.129.16"],
+      ["::ffff:168.63.129.16"],
       ["93.184.216.34", "192.168.1.1"],
     ]) {
       const { owner } = await openPublic(addresses);

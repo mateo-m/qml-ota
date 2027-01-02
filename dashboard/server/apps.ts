@@ -90,7 +90,7 @@ export const findConnection = (database: Database, clientId: string, userId: str
   return { user: { id: userId, isAdmin, ssoOrganizationId }, person, email, app: getName(app), scopes };
 };
 
-const TOKENS = [oauthAccessToken, oauthRefreshToken] as const;
+export const TOKENS = [oauthAccessToken, oauthRefreshToken] as const;
 
 /** An app keeps its access when the person connects it again, but not when that opens more or other organizations. */
 export const endOtherAccess = async (database: Database, clientId: string, { id, ssoOrganizationId }: Viewer) => {
@@ -114,7 +114,7 @@ export const endOtherAccess = async (database: Database, clientId: string, { id,
     database
       .delete(deviceCode)
       .where(and(eq(deviceCode.clientId, clientId), eq(deviceCode.userId, id), eq(deviceCode.status, "approved"))),
-    ...(known && known.ssoOrganizationId !== ssoOrganizationId
+    ...(known?.ssoOrganizationId !== ssoOrganizationId
       ? TOKENS.map((table) => database.delete(table).where(and(eq(table.clientId, clientId), eq(table.userId, id))))
       : []),
   ]);

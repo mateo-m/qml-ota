@@ -27,12 +27,21 @@ export const openDatabase = (path: string) => {
 
 export type Database = ReturnType<typeof openDatabase>;
 
-/** Runs all statements or none. They go out together, as D1 takes them, so none can use the answer of another. */
-export const runTogether = async (database: Database, statements: readonly { readonly run: () => unknown }[]) => {
+/**
+ * Runs all statements or none. They go out together, as D1 takes them, so none can use the answer of another.
+ * With a condition they run only when that query finds a row at the same moment. Answers whether they ran.
+ */
+export const runTogether = async (
+  database: Database,
+  statements: readonly { readonly run: () => unknown }[],
+  condition?: { readonly all: () => readonly unknown[] },
+) =>
   database.transaction(() => {
+    if (condition?.all().length === 0) return false;
     for (const statement of statements) statement.run();
+
+    return true;
   });
-};
 
 /** Answers whether it is the first one of its kind on this day. */
 export const countReport = (

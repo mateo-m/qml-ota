@@ -1,10 +1,10 @@
-import { and, asc, count, desc, eq, gt, inArray, lte, ne, notExists, notInArray, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, lte, ne, notExists, notInArray, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 
 import { Problem } from "../../src/problem.js";
 import { type DeliveredEvent, isWebhookEvent, WEBHOOK_EVENTS, type WebhookEvent } from "../shared/events.ts";
 import { MOST_DELIVERIES, MOST_WEBHOOKS } from "../shared/limits.ts";
-import type { Database } from "./database.ts";
+import { type Database, runTogether } from "./database.ts";
 import { type Actor, logOrganization } from "./log.ts";
 import type { Outside } from "./outside.ts";
 import { delivery, organization, webhook } from "./schema.ts";
@@ -22,7 +22,7 @@ const LEASE_MS = MINUTE_MS;
 
 const OLD_SECRET_MS = 24 * HOUR_MS;
 
-/** One slow receiver must not hold up all others, and many must not take all connections. */
+/** One slow receiver must not hold up all others, and many must not take all connections. All runs share this. */
 const MOST_AT_ONCE = 50;
 
 const PURPOSE = "webhook secret";
@@ -99,13 +99,23 @@ export const createWebhooks = ({ database, vault, outside }: Options) => {
         .where(and(eq(other.webhookId, delivery.webhookId), eq(other.status, "sending"), gt(other.nextAt, new Date()))),
     );
 
+  const isBelowLimit = () =>
+    notExists(
+      database
+        .select({ id: other.id })
+        .from(other)
+        .where(and(eq(other.status, "sending"), gt(other.nextAt, new Date())))
+        .limit(1)
+        .offset(MOST_AT_ONCE - 1),
+    );
+
   /** Takes the oldest delivery that is due. Another server or another run that asks at the same moment gets nothing. */
   const claim = async (which: SQL) => {
     const [next] = await database
       .select({ id: delivery.id, attempts: delivery.attempts })
       .from(delivery)
       .innerJoin(webhook, and(eq(webhook.id, delivery.webhookId), eq(webhook.isOn, true)))
-      .where(and(which, isDue(), isFree()))
+      .where(and(which, isDue(), isFree(), isBelowLimit()))
       .orderBy(asc(delivery.nextAt))
       .limit(1);
 
@@ -114,7 +124,7 @@ export const createWebhooks = ({ database, vault, outside }: Options) => {
     const [claimed] = await database
       .update(delivery)
       .set({ status: "sending", attempts: next.attempts + 1, nextAt: new Date(Date.now() + LEASE_MS) })
-      .where(and(eq(delivery.id, next.id), eq(delivery.attempts, next.attempts), isDue(), isFree()))
+      .where(and(eq(delivery.id, next.id), eq(delivery.attempts, next.attempts), isDue(), isFree(), isBelowLimit()))
       .returning();
 
     return claimed ?? null;
@@ -165,7 +175,14 @@ export const createWebhooks = ({ database, vault, outside }: Options) => {
         status: isDelivered ? "delivered" : wait === undefined ? "failed" : "waiting",
         nextAt: new Date(Date.now() + (wait ?? 0)),
       })
-      .where(and(eq(delivery.id, claimed.id), eq(delivery.status, "sending"), eq(delivery.attempts, claimed.attempts)));
+      .where(
+        and(
+          eq(delivery.id, claimed.id),
+          eq(delivery.attempts, claimed.attempts),
+          // Someone can turn the webhook off in the meantime. That ends the delivery, unless it arrives after all.
+          isDelivered ? undefined : eq(delivery.status, "sending"),
+        ),
+      );
   };
 
   /** Sends all that is due. A timer calls it, or a cron, and several runs can overlap. */
@@ -308,21 +325,26 @@ export const createWebhooks = ({ database, vault, outside }: Options) => {
     create: async (viewer: Viewer, values: Values) => {
       const { organizationId } = viewer;
       const clean = readValues(values);
-      const [known] = await database
-        .select({ rows: count() })
-        .from(webhook)
-        .where(eq(webhook.organizationId, organizationId));
-
-      if ((known?.rows ?? 0) >= MOST_WEBHOOKS) {
-        throw new Problem(409, `An organization can have ${MOST_WEBHOOKS} webhooks. Delete one first.`);
-      }
-
       const id = crypto.randomUUID();
       const secret = createSecret();
+      const encrypted = await vault.encrypt(PURPOSE, secret);
+      const last = database
+        .select({ id: webhook.id })
+        .from(webhook)
+        .where(eq(webhook.organizationId, organizationId))
+        .limit(1)
+        .offset(MOST_WEBHOOKS - 1);
+      const isAdded = await runTogether(
+        database,
+        [database.insert(webhook).values({ id, organizationId, ...clean, secret: encrypted })],
+        database
+          .select({ id: organization.id })
+          .from(organization)
+          .where(and(eq(organization.id, organizationId), notExists(last))),
+      );
 
-      await database
-        .insert(webhook)
-        .values({ id, organizationId, ...clean, secret: await vault.encrypt(PURPOSE, secret) });
+      if (!isAdded) throw new Problem(409, `An organization can have ${MOST_WEBHOOKS} webhooks. Delete one first.`);
+
       log(viewer, "webhook-added", clean.url);
 
       return { id, secret };
@@ -347,7 +369,7 @@ export const createWebhooks = ({ database, vault, outside }: Options) => {
         await database
           .update(delivery)
           .set({ status: "failed", answer: null, problem: "Someone turned the webhook off." })
-          .where(and(eq(delivery.webhookId, id), eq(delivery.status, "waiting")));
+          .where(and(eq(delivery.webhookId, id), inArray(delivery.status, ["waiting", "sending"])));
       }
       log(viewer, isOn ? "webhook-on" : "webhook-off", url);
     },

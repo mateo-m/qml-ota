@@ -2,7 +2,7 @@ import { lookup, resolveTxt } from "node:dns/promises";
 import { request as requestHttp } from "node:http";
 import { request as requestHttps } from "node:https";
 
-import { isLoopbackHost, isPublicRoutableHost } from "@better-auth/core/utils/host";
+import { classifyHost, isLoopbackHost, isPublicRoutableHost } from "@better-auth/core/utils/host";
 
 import { Problem } from "../../src/problem.js";
 
@@ -26,6 +26,11 @@ type Message = {
   readonly mostBytes?: number;
 };
 
+/** Azure answers its own servers at 168.63.129.16, which looks public. IPv6 has two more ways to write an IPv4 address. */
+const AZURE = /^(168\.63\.129\.16|2002:a83f:8110:.*|0064:ff9b:.*:a83f:8110)$/;
+
+const isPublic = (host: string) => isPublicRoutableHost(host) && !AZURE.test(classifyHost(host).canonical);
+
 const isMissing = (error: unknown) =>
   error instanceof Error && "code" in error && ["ENOTFOUND", "ENODATA"].includes(String(error.code));
 
@@ -46,7 +51,7 @@ export const createOutside = (url: string, { findAddresses, findTexts }: Names =
     if (address.username || address.password) {
       throw new Problem(422, "Use an address without a user name and a password in it.");
     }
-    if (!isOwn(address.hostname) && !isPublicRoutableHost(address.hostname)) {
+    if (!isOwn(address.hostname) && !isPublic(address.hostname)) {
       throw new Problem(422, `${address.hostname} is not on the public internet.`);
     }
 
@@ -55,7 +60,7 @@ export const createOutside = (url: string, { findAddresses, findTexts }: Names =
 
   const findSafeAddresses = async (host: string) => {
     const found = await findAddresses(host).catch(() => []);
-    const isSafe = isOwn(host) ? isLoopbackHost : isPublicRoutableHost;
+    const isSafe = isOwn(host) ? isLoopbackHost : isPublic;
 
     if (found.length === 0) throw new Problem(502, `${host} was not found.`);
     if (!found.every(({ address }) => isSafe(address))) {

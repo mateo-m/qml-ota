@@ -98,7 +98,12 @@
             />
             <RoleField label="Role of new people" people={people.data} value={connection?.role} hasOwner={false} />
             {#if connection}
-              <p class="quiet small">A new provider or domain signs out everyone who came in with single sign-on.</p>
+              <p class="quiet small">
+                A new provider or domain signs out everyone who came in with single sign-on.
+                {#if connection.isRequired}
+                  A new domain also turns off <strong>Only allow single sign-on</strong>.
+                {/if}
+              </p>
             {/if}
           </Form>
         {:else if people.status === "error"}

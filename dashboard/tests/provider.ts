@@ -10,7 +10,15 @@ const keyPair = await generateKeyPair("RS256");
 
 const otherKeyPair = await generateKeyPair("RS256");
 
+const strangeKeyPair = await generateKeyPair("RS256");
+
+const shortKeyPair = await generateKeyPair("Ed25519");
+
 const publicKey = { ...(await exportJWK(keyPair.publicKey)), kid: "1", alg: "RS256", use: "sig" };
+
+const shortPublicKey = { ...(await exportJWK(shortKeyPair.publicKey)), kid: "3", alg: "Ed25519", use: "sig" };
+
+const otherPublicKey = { ...(await exportJWK(otherKeyPair.publicKey)), kid: "2", alg: "RS256", use: "sig" };
 
 /** An identity provider like the one of a company. Every sign-in gives the person that the test names. */
 export const createProvider = () => {
@@ -22,6 +30,8 @@ export const createProvider = () => {
   let sign = async (payload: JWTPayload) =>
     new SignJWT(payload).setProtectedHeader({ alg: "RS256", kid: "1" }).sign(keyPair.privateKey);
   let userInfo: () => object = () => person;
+  let keys: readonly object[] = [publicKey, shortPublicKey];
+  const held = new Map<string, { arrive: () => void; wait: Promise<void> }>();
 
   const trade = async (form: URLSearchParams, login: string | null) => {
     const known = codes.get(form.get("code") ?? "");
@@ -72,6 +82,12 @@ export const createProvider = () => {
     const text = await request.text();
 
     asked.push({ path: pathname, text, headers: request.headers });
+
+    const stop = held.get(pathname);
+
+    held.delete(pathname);
+    stop?.arrive();
+    await stop?.wait;
     switch (pathname) {
       case "/.well-known/openid-configuration":
         return Response.json({
@@ -87,7 +103,7 @@ export const createProvider = () => {
       case "/token":
         return trade(new URLSearchParams(text), request.headers.get("authorization"));
       case "/keys":
-        return Response.json({ keys: [publicKey] });
+        return Response.json({ keys });
       case "/userinfo":
         return Response.json(userInfo());
       default:
@@ -119,13 +135,32 @@ export const createProvider = () => {
     setUserInfo: (next: typeof userInfo) => {
       userInfo = next;
     },
+    /** Holds up the next answer of this path, until the test goes on. */
+    hold: (path: string) => {
+      const [arrival, release] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+
+      held.set(path, { arrive: arrival.resolve, wait: release.promise });
+
+      return { arrival: arrival.promise, release: release.resolve };
+    },
+    /** Publishes a second key, and gives none of them a name. */
+    hideNames: () => {
+      keys = [otherPublicKey, publicKey].map(({ kid: _, ...key }) => key);
+      sign = async (payload) => new SignJWT(payload).setProtectedHeader({ alg: "RS256" }).sign(keyPair.privateKey);
+    },
     /** Signs with a key that the provider never published, with the client secret, or not at all. */
-    signWith: (kind: "other key" | "client secret" | "nothing") => {
+    signWith: (kind: "other key" | "nameless key" | "other algorithm" | "client secret" | "nothing") => {
       sign = async (payload) => {
         const token = new SignJWT(payload);
 
         if (kind === "other key") {
           return token.setProtectedHeader({ alg: "RS256", kid: "1" }).sign(otherKeyPair.privateKey);
+        }
+        if (kind === "nameless key") {
+          return token.setProtectedHeader({ alg: "RS256" }).sign(strangeKeyPair.privateKey);
+        }
+        if (kind === "other algorithm") {
+          return token.setProtectedHeader({ alg: "Ed25519", kid: "3" }).sign(shortKeyPair.privateKey);
         }
         if (kind === "client secret") {
           return token.setProtectedHeader({ alg: "HS256" }).sign(new TextEncoder().encode(CLIENT.clientSecret));

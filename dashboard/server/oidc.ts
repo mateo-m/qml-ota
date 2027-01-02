@@ -1,4 +1,4 @@
-import { createLocalJWKSet, type JSONWebKeySet, jwtVerify } from "jose";
+import { createLocalJWKSet, errors, type JSONWebKeySet, jwtVerify, type JWTVerifyOptions } from "jose";
 
 import { Problem } from "../../src/problem.js";
 import type { Outside } from "./outside.ts";
@@ -127,6 +127,25 @@ export const createSignInAddress = async (
 /** The provider knows the reason, so the owner of the organization can look there. */
 export class ProviderRefusal extends Error {}
 
+/** A provider can leave out the names of its keys, and then any of them can be the right one. */
+const verify = async (token: string, keys: JSONWebKeySet, checks: JWTVerifyOptions) => {
+  try {
+    return await jwtVerify(token, createLocalJWKSet(keys), checks);
+  } catch (error) {
+    if (!(error instanceof errors.JWKSMultipleMatchingKeys)) throw error;
+
+    for await (const key of error) {
+      try {
+        return await jwtVerify(token, key, checks);
+      } catch (wrong) {
+        if (!(wrong instanceof errors.JWSSignatureVerificationFailed)) throw wrong;
+      }
+    }
+
+    throw new errors.JWSSignatureVerificationFailed();
+  }
+};
+
 /** Trades the code for the signed statement of the provider about the person, and checks it. */
 export const readPerson = async (
   outside: Outside,
@@ -163,7 +182,7 @@ export const readPerson = async (
 
   if (!Array.isArray(keys?.["keys"])) throw new Error(`There are no keys at ${keysUrl}.`);
 
-  const { payload } = await jwtVerify(token, createLocalJWKSet(keys as unknown as JSONWebKeySet), {
+  const { payload } = await verify(token, keys as unknown as JSONWebKeySet, {
     issuer,
     audience: clientId,
     algorithms: ALGORITHMS,
@@ -197,10 +216,13 @@ export const readPerson = async (
     subject,
     email: readText(claims["email"])?.toLowerCase() ?? null,
     name: readText(claims["name"]),
-    // Many providers say nothing about it. Google verifies an address too when it is outside of the organization, for
-    // example the one that a person had at a company before: https://developers.google.com/identity/openid-connect/openid-connect#an-id-tokens-payload
+    // Some providers, such as Microsoft, say nothing about it. Google verifies an address too when it is outside of the
+    // organization, for example the one that a person had at a company before:
+    // https://developers.google.com/identity/openid-connect/openid-connect#an-id-tokens-payload
     isVerified:
-      ![false, "false"].some((value) => claims["email_verified"] === value) &&
+      [payload, claims].every((said: Json) =>
+        [undefined, true, "true"].some((fine) => said["email_verified"] === fine),
+      ) &&
       (issuer !== GOOGLE || readText(payload["hd"]) !== null),
   };
 };

@@ -43,21 +43,44 @@ const readValues = async (message: Request | Response) =>
     .json()
     .catch(() => null)) ?? {}) as Values;
 
+/** After the password and before the code, only this cookie says who it is. */
+const readSecondStep = (request: Request) =>
+  /(?:^|; )(?:__Secure-)?better-auth\.two_factor=([^;.]+)\./.exec(request.headers.get("cookie") ?? "")?.[1];
+
 /** Passes a request on to Better Auth, and writes down what it did to an account. */
 export const createAuthLog = (auth: Auth, database: Database) => {
   const findPerson = (by: SQL) =>
     database.select({ id: user.id, name: user.name, email: user.email }).from(user).where(by).get();
 
-  /** After the password and before the code, only this cookie says who it is. */
   const findWaiting = (request: Request) => {
-    const cookie = /(?:^|; )(?:__Secure-)?better-auth\.two_factor=([^;.]+)\./.exec(request.headers.get("cookie") ?? "");
     const waiting = database
       .select({ userId: verification.value })
       .from(verification)
-      .where(eq(verification.identifier, cookie?.[1] ?? ""))
+      .where(eq(verification.identifier, readSecondStep(request) ?? ""))
       .get();
 
     return waiting && findPerson(eq(user.id, waiting.userId));
+  };
+
+  /** The session that is open would take the code for itself, and the way in through the provider would get nothing. */
+  const leaveSession = async (request: Request) => {
+    const identifier = readSecondStep(request);
+    const [first] = identifier
+      ? await database
+          .select({ id: verification.id })
+          .from(verification)
+          .where(eq(verification.identifier, `sso-${identifier}`))
+      : [];
+
+    if (!first) return request;
+
+    const { name } = (await auth.$context).authCookies.sessionToken;
+    const headers = new Headers(request.headers);
+    const cookies = (headers.get("cookie") ?? "").split("; ").filter((cookie) => !cookie.startsWith(`${name}=`));
+
+    headers.set("cookie", cookies.join("; "));
+
+    return new Request(request, { headers });
   };
 
   const findSigningIn = (path: string, request: Request, { email, response }: Values) => {
@@ -95,12 +118,13 @@ export const createAuthLog = (auth: Auth, database: Database) => {
     }
   };
 
-  return async (request: Request) => {
-    const { pathname } = new URL(request.url);
+  return async (original: Request) => {
+    const { pathname } = new URL(original.url);
     const path = pathname.slice(AUTH_PATH.length);
 
-    if (request.method === "GET" || APP_AUTH.has(`${request.method} ${pathname}`)) return auth.handler(request);
+    if (original.method === "GET" || APP_AUTH.has(`${original.method} ${pathname}`)) return auth.handler(original);
 
+    const request = path.startsWith("/two-factor/verify-") ? await leaveSession(original) : original;
     const visitor = readVisitor(request.headers);
     const values = await readValues(request);
     const current = await auth.api.getSession({ headers: request.headers });
