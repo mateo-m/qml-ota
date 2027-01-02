@@ -511,6 +511,24 @@ describe("a published signed update", () => {
     }
   });
 
+  test("does not publish a private key in short lines of code, also with many + letters", () => {
+    const start = "-----BEGIN PRIVATE KEY-----";
+    const end = "-----END PRIVATE KEY-----";
+    const lines = `MC4CAQAwBQYDK2VwBCIEIP${"+".repeat(42)}`.match(/.{1,8}/g) ?? [];
+    const pem = [start, ...lines, end].join("\n");
+
+    expect(createPrivateKey(pem).asymmetricKeyType).toBe("ed25519");
+
+    for (const text of [
+      pem,
+      [start, ...lines, end].map((line) => `"${line}\\n"`).join(" +\n  "),
+      JSON.stringify([start, ...lines, end]),
+    ]) {
+      writeFileSync(join(source, "ota.pem"), text);
+      expect(() => publish()).toThrow("The files of the update include a private key");
+    }
+  });
+
   test("does not publish a private key, also without a signature", () => {
     writeFileSync(join(source, "ota.pem"), privateKey);
     expect(() => publish()).toThrow("The files of the update include a private key");
