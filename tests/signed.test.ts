@@ -611,7 +611,7 @@ describe("a published signed update", () => {
         "a list that only the app knows",
         () => writeFileSync(join(source, "main.qml"), launcher(`[beta ? "${other.publicKey}" : key]`)),
       ],
-      ["a file that is not QML", () => writeFileSync(join(source, "main.qml"), "publicKeys: [")],
+      ["a file that is not QML", () => writeFileSync(join(source, "main.qml"), "UpdateLoader { publicKeys: [")],
       [
         "keys of something else",
         () => writeFileSync(join(source, "Contacts.qml"), 'KeyList { publicKeys: ["ssh-ed25519 AAAA"] }\n'),
@@ -627,9 +627,12 @@ describe("a published signed update", () => {
       expect(publish().keyWarnings).toEqual([
         expect.stringContaining("main.qml, line 6: this app does not trust the key of this update"),
       ]);
-      writeFileSync(join(source, "beta.qml"), launcher("[]"));
-      // Without --details, the command only counts the other notes.
-      expect(run(createArgs()).stderr).toContain("main.qml, line 6: this app opens only signed updates");
+
+      for (const text of [launcher("[]"), "UpdateLoader { focus: true }\n"]) {
+        writeFileSync(join(source, "beta.qml"), text);
+        // Without --details, the command only counts the other notes.
+        expect(run(createArgs()).stderr).toContain("Warning: main.qml, line 6: this app opens only signed updates");
+      }
     });
 
     test("stops when the launcher would refuse the update", () => {
@@ -678,6 +681,7 @@ describe("a published signed update", () => {
         expect(publishWith(text).stderr).toStartWith("Cannot read publicKeys");
       for (const file of ["", folder, join(folder, "gone.qml")])
         expect(publishFor(file).stderr).toStartWith("Cannot read publicKeys");
+      expect(publishWith(launcher('["a" "b"]')).stderr).toContain("line 6: Unexpected token");
     });
   });
 

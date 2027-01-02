@@ -45,7 +45,7 @@ To send an update, upload a version and then make it live. An upload alone chang
 To go back, make an older version live again.
 To start with a part of the devices, use set_rollout. Raise the share later, and then use make_live for all devices.
 To try a version on one device, use set_test_device with the code that the app shows on that device.
-Some apps open only versions that a key of the team signed. "isSigned" tells if a version has a signature, and a version from a dashboard never has one.
+Some apps open only versions that a key of the team signed. "isSigned" tells if a version has a signature, and a version that somebody uploaded in a dashboard never has one.
 The private keys stay on the computer that builds the app. Never open, ask for or send one. To sign, the person gives --key to quilm publish or quilm mcp there.`;
 
 const channel = z.string().describe("The name of the channel, from list_channels.");

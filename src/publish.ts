@@ -17,6 +17,7 @@ import {
 import { DEVICES, parseDevices } from "./devices.js";
 import { readTrust } from "./launcher.js";
 import { type AppFile, type LinkedApp, linkApp } from "./link.js";
+import { readQml } from "./read.js";
 import { hasPrivateKey } from "./secret.js";
 import { createParts, readPublicKey, signRelease } from "./sign.js";
 import { checkTrust } from "./trust.js";
@@ -187,7 +188,12 @@ const writeParts = (
 
 const readLauncher = (path: string) => {
   const isFile = statSync(path, { throwIfNoEntry: false })?.isFile();
-  const found = isFile ? readTrust([{ path, bytes: readFileSync(path) }]) : [];
+  const bytes = isFile ? readFileSync(path) : null;
+
+  // `readTrust` skips a file with a mistake in its code.
+  if (bytes) readQml(path, bytes.toString());
+
+  const found = bytes ? readTrust([{ path, bytes }]) : [];
 
   if (found.length === 0 || found.some(({ keys }) => keys === null))
     throw new Error(

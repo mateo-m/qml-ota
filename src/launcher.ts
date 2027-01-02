@@ -32,25 +32,27 @@ export const readTrust = (files: readonly AppFile[]): Trust[] =>
   files.flatMap(({ path, bytes }) => {
     const text = path.endsWith(".qml") ? Buffer.from(bytes).toString() : "";
 
-    if (!text.includes("publicKeys")) return [];
+    if (!text.includes("UpdateLoader")) return [];
 
     const launchers = readObjects(path, text)?.filter(({ type }) => /(^|\.)UpdateLoader$/.test(type)) ?? [];
 
-    return launchers.flatMap(({ start, members }) =>
-      members.flatMap((member) => {
-        if (member.kind !== "binding" || member.path.join(".") !== "publicKeys") return [];
+    return launchers.map(({ start, members }) => {
+      const [value] = members.flatMap((member) =>
+        member.kind === "binding" && member.path.join(".") === "publicKeys" ? [member.value] : [],
+      );
+      const place = `${path}, line ${findLine(text, value && "node" in value ? value.node.start : start)}`;
 
-        const { value } = member;
-        const { isWrong, keys } = readKeys(value);
-        const place = `${path}, line ${findLine(text, "node" in value ? value.node.start : start)}`;
+      // Another file can still give it the keys.
+      if (!value) return { place, keys: null };
 
-        if (isWrong) {
-          throw new Error(
-            `${place}: this app refuses every update, because publicKeys is not a list of public keys. "quilm key" prints the public key of a file`,
-          );
-        }
+      const { isWrong, keys } = readKeys(value);
 
-        return [{ place, keys }];
-      }),
-    );
+      if (isWrong) {
+        throw new Error(
+          `${place}: this app refuses every update, because publicKeys is not a list of public keys. "quilm key" prints the public key of a file`,
+        );
+      }
+
+      return { place, keys };
+    });
   });
