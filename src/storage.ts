@@ -1,8 +1,8 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, readFileSync, rmSync, statSync } from "node:fs";
+import { join } from "node:path";
 
 import { readAtMost } from "./answer.js";
-import { listFiles } from "./publish.js";
+import { listFiles, replaceFile } from "./publish.js";
 import type { StorageConfig } from "./config.js";
 import { withDeadline } from "./deadline.js";
 import { createGitHubStorage } from "./github.js";
@@ -44,15 +44,7 @@ const createFolderStorage = (folder: string): Storage => ({
     },
   }),
   write: async (files) => {
-    for (const { path, bytes } of files) {
-      const target = join(folder, path);
-      const unfinished = join(dirname(target), `.${crypto.randomUUID()}`);
-
-      mkdirSync(dirname(target), { recursive: true });
-      writeFileSync(unfinished, bytes);
-      // A launcher that reads at this moment gets the old file or the new one, never a half.
-      renameSync(unfinished, target);
-    }
+    for (const { path, bytes } of files) replaceFile(join(folder, path), bytes);
   },
   remove: async (path) => rmSync(join(folder, path), { force: true }),
 });

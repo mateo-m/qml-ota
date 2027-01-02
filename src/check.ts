@@ -1,9 +1,9 @@
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { readAtMost } from "./answer.js";
 import { isChannel } from "./channel.js";
-import { listFiles, nameSignedFile } from "./publish.js";
+import { listRevision } from "./publish.js";
 import { runEach } from "./queue.js";
 
 export type Channel = {
@@ -45,12 +45,9 @@ export const checkChannel = async ({ channelFolder, channel, signal }: Channel):
 
   const current = readFileSync(join(channelFolder, "current.json"));
   const { revision } = JSON.parse(current.toString()) as { revision: string };
-  const paths = listFiles(join(channelFolder, revision)).map((path) => `${revision}/${path}`);
   const compare = (path: string, expected: Uint8Array) => findProblem(channel + path, expected, signal ?? null);
 
-  if (existsSync(join(channelFolder, nameSignedFile(revision)))) paths.push(nameSignedFile(revision));
-
-  const answers = await runEach(paths, async (path) => {
+  const answers = await runEach(listRevision(channelFolder, revision), async (path) => {
     const problem = await compare(path, readFileSync(join(channelFolder, path)));
 
     return problem && `${path}: ${problem}`;

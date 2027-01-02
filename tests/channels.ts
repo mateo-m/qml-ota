@@ -195,6 +195,121 @@ const channels: Readonly<Record<string, Channel>> = {
 
 const testsFolder = import.meta.dir;
 
+const sendWithoutEnd = (onend = () => {}) => {
+  let timer: Timer;
+  const start = (controller: ReadableStreamDefaultController) => {
+    timer = setInterval(() => controller.enqueue(" ".repeat(1000)), 10);
+  };
+  const cancel = () => {
+    clearInterval(timer);
+    onend();
+  };
+
+  return new Response(new ReadableStream({ start, cancel }));
+};
+
+/** What a test can do with a channel whose name starts with "live-". It starts empty, and its versions come one after another. */
+const createLiveChannels = (folder: string) => {
+  const requests = new Map<string, string[]>();
+  const down = new Set<string>();
+  const late = new Set<string>();
+  /** The open answers without an end. */
+  const streams = new Map<string, number>();
+  let count = 0;
+
+  const publishLive = (name: string, options: URLSearchParams) => {
+    const version = options.get("version") ?? "";
+    const body = options.get("root");
+    const source = join(folder, "source", `${name}-${count++}`);
+    const more = Array.from({ length: Number(options.get("more")) }, (_, index): [string, string] => [
+      `More${index}.qml`,
+      `import QtQuick 2.15\nItem { z: ${index} }\n`,
+    ]);
+    const library = options.get("library");
+    const title = readFileSync(join(testsFolder, "app", "Title.qml"), "utf8").replace(
+      "{",
+      `{ objectName: "${options.get("files") ?? version}";`,
+    );
+
+    createSource("app", source, {
+      ...Object.fromEntries(more),
+      "Title.qml": title,
+      ...(body === null ? {} : { "Root.qml": root(body) }),
+      ...(library === null
+        ? {}
+        : {
+            "library.js": `.pragma library\nvar text = "${library}";\n`,
+            "Title.qml": 'import QtQuick 2.15\nimport "library.js" as Library\nText { text: Library.text }\n',
+          }),
+    });
+
+    const channelFolder = join(folder, "site", name);
+    const { revision } = publishUpdate({
+      ...{ id: release.id, version, entry: "Root.qml", source, channelFolder },
+      privateKeys: options.has("signed") ? [keys.privateKey] : [],
+    });
+
+    if (options.has("without-parts")) rmSync(join(channelFolder, `${revision}.parts.json`));
+
+    if (options.has("damaged-list")) writeFileSync(join(channelFolder, `${revision}.parts.json`), "{");
+
+    if (options.has("damaged")) {
+      const list = JSON.parse(readFileSync(join(channelFolder, `${revision}.parts.json`), "utf8")) as {
+        files: { hash: string }[];
+      };
+
+      writeFileSync(join(channelFolder, "parts", `${list.files.at(-1)?.hash}.json`), '",Item{}"');
+    }
+
+    return revision;
+  };
+
+  const actions: Readonly<Record<string, (name: string, options: URLSearchParams) => string>> = {
+    publish: publishLive,
+    off: (name) => {
+      rmSync(join(folder, "site", name, "current.json"));
+
+      return "off";
+    },
+    down: (name) => (down.add(name), "down"),
+    up: (name) => (down.delete(name), "up"),
+    late: (name) => (late.add(name), "late"),
+    endless: (name) => (streams.set(name, 0), "endless"),
+    streams: (name) => String(streams.get(name)),
+    requests: (name) => {
+      const paths = requests.get(name) ?? [];
+
+      requests.delete(name);
+
+      return JSON.stringify(paths);
+    },
+  };
+
+  return async ({ pathname, searchParams }: URL) => {
+    const [, name = "", ...rest] = pathname.split("/");
+    const path = rest.join("/");
+    const action = name.startsWith("live-") ? actions[path] : undefined;
+
+    if (action) return new Response(action(name, searchParams));
+    requests.set(name, [...(requests.get(name) ?? []), path]);
+    if (late.has(name) && path.startsWith("parts/")) await Bun.sleep(LATE_MS);
+
+    const open = streams.get(name);
+
+    if (open !== undefined && path.startsWith("parts/")) {
+      streams.set(name, open + 1);
+      // The first part is a damaged one, and the launcher gets it while the others are open.
+      if (open > 0) return sendWithoutEnd(() => streams.set(name, (streams.get(name) ?? 0) - 1));
+      await Bun.sleep(LATE_MS);
+      streams.set(name, (streams.get(name) ?? 0) - 1);
+
+      return new Response('"damaged"');
+    }
+
+    return down.has(name) ? new Response("Down", { status: 503 }) : null;
+  };
+};
+
 const createSource = (from: string, folder: string, files: Readonly<Record<string, string>>) => {
   cpSync(join(testsFolder, from), folder, { recursive: true });
 
@@ -281,15 +396,6 @@ export const createChannels = (folder: string, onLargeAnswer = () => {}) => {
   const removed = new Set<string>();
   const reports = new Map<string, unknown[]>();
 
-  const sendWithoutEnd = () => {
-    let timer: Timer;
-    const start = (controller: ReadableStreamDefaultController) => {
-      timer = setInterval(() => controller.enqueue(" ".repeat(1000)), 10);
-    };
-
-    return new Response(new ReadableStream({ start, cancel: () => clearInterval(timer) }));
-  };
-
   // It never ends. Qt goes on reading an answer that the launcher stopped, so only the memory of the app shows the difference. Without the pause, Qt reads too fast to stop.
   const sendLargeAnswer = (onsent: () => void) => {
     let timer: Timer;
@@ -316,11 +422,18 @@ export const createChannels = (folder: string, onLargeAnswer = () => {}) => {
     }
   }
 
+  const answerLive = createLiveChannels(folder);
+
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
     fetch: async (request) => {
-      const { pathname } = new URL(request.url);
+      const address = new URL(request.url);
+      const live = await answerLive(address);
+
+      if (live) return live;
+
+      const { pathname } = address;
       const [, channel = "", action] = pathname.split("/");
       const known = answers.get(pathname);
       const answer = Array.isArray(known) ? (known.shift() ?? GONE) : known;
@@ -366,10 +479,17 @@ export const createChannels = (folder: string, onLargeAnswer = () => {}) => {
     },
   });
 
-  for (const app of [join(folder, "installed", "app"), join(site, "hosted")]) {
+  for (const app of [
+    join(folder, "installed", "app"),
+    join(folder, "installed", "without-store"),
+    join(site, "hosted"),
+  ]) {
     createSource("app", app, {});
     cpSync(join(testsFolder, "..", "qml"), join(app, "ota"), { recursive: true });
   }
+
+  // As on a device whose Qt has no QtQuick.LocalStorage.
+  rmSync(join(folder, "installed", "without-store", "ota", "kept"), { recursive: true });
 
   publishForOldLaunchers(folder, server.url.origin);
   cpSync(join(testsFolder, "qml"), join(folder, "tests"), { recursive: true });

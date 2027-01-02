@@ -5,8 +5,15 @@ export const scripts = {};
 
 const state = { addresses: {} };
 
+const LIBRARIES = "ota: libraries";
+
+/** The libraries of each version that ran. Qt runs the script that fills `scripts` only once, so a version that comes back needs them again. */
+const known = {};
+
 export const setAddresses = (addresses) => {
+  known[state.addresses[LIBRARIES]] = Object.assign({}, scripts);
   state.addresses = addresses;
+  Object.assign(scripts, known[addresses[LIBRARIES]]);
 };
 
 /** Finds a relative address as Qt does, and gives the checked file. Qt gets any other value as it is, and it reports an address that it cannot open. */

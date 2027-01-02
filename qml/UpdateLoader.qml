@@ -18,6 +18,10 @@ FocusScope {
     property string reports
     property string reportsProperty: "otaReports"
 
+    // Keeps updates on the device. Without `waitForCheck`, a start opens the one on the device at once and checks after that.
+    property bool keep: false
+    property bool waitForCheck: true
+
     property var installedProperties: ({})
     property var updateProperties: ({})
     property bool asynchronous: true
@@ -34,10 +38,21 @@ FocusScope {
     readonly property bool isUpToDate: internal.isUpToDate
     readonly property var item: slot.item
     readonly property real progress: {
+        if (store.item && store.item.isBusy) return store.item.progress;
+
         var share = internal.phase === "downloading" && internal.component ? internal.component.progress : 0;
 
         return share > 0 && share < 1 ? share : -1;
     }
+
+    // "idle", "checking", "downloading", "available", "current" or "failed". It only changes with `keep`.
+    readonly property string updateStatus: {
+        if (internal.search !== "done") return internal.search;
+
+        return internal.newest.revision === (internal.isUpdate ? internal.offered.revision : "") ? "current" : "available";
+    }
+    // The version that the last check found. The next start opens it, and so does apply().
+    readonly property string newestVersion: internal.newest ? internal.newest.version : ""
 
     function start() {
         if (internal.phase !== "waiting") return;
@@ -50,18 +65,26 @@ FocusScope {
             console.error("quilm: publicKeys is not a list of public keys that \"quilm key\" printed");
             internal.openInstalled();
         } else {
-            internal.phase = "checking";
             internal.isSigned = !Release.isUnsigned(loader.publicKeys);
-            if (!internal.isSigned) request.start();
-            else if (loader.settingsReady) internal.check();
-            else internal.waitAtMost(loader.settingsTimeout);
+            store.active = loader.keep;
+            internal.readStore();
+            internal.phase = "checking";
+            internal.begin();
         }
     }
 
+    function check() {
+        if (!store.item) console.warn("quilm: check() needs \"keep: true\" and a started loader");
+        else if (internal.search !== "checking" && internal.search !== "downloading" && (internal.isRecordRead || (loader.settingsReady && internal.readRecord()))) internal.check();
+    }
+
+    // The app can call this from the version that goes away, and Qt deletes its context at once.
+    function apply() { Qt.callLater(internal.apply); }
+
     onSettingsReadyChanged: {
         if (!settingsReady || internal.phase !== "checking") return;
-        if (internal.offered) internal.openUpdate();
-        else if (internal.isSigned && !internal.isExposed) internal.check();
+        if (internal.isAnswered) internal.openNext();
+        else if (!internal.isBegun) internal.begin();
     }
 
     QtObject {
@@ -71,21 +94,44 @@ FocusScope {
         property bool isUpdate: false
         property bool isUpToDate: false
         property bool hasFailed: false
+        property bool isBegun: false
+        property bool isAnswered: false
         property int failures: 0
         property var offered: null
+        // The updates that this start can still open, the best one first.
+        property var candidates: []
         property var component: null
         property bool isSigned: false
+        // The update comes from its folder or its signed file, and not from the device.
+        property bool isFromHost: false
         // While the host can send an answer that stops the app.
         property bool isExposed: false
+        property bool isRecordRead: false
+        // The last start ended while its host could send an answer.
+        property bool wasStopped: false
         property string record
-        readonly property string kept: (internal.isSigned && (internal.isExposed || request.isOpen) ? Release.MARK : "") + internal.record
+        readonly property string kept: (internal.isSigned && (internal.isExposed || request.isOpen || (store.item !== null && store.item.isBusy)) ? Release.MARK : "") + internal.record
+
+        // This start waited for the download that goes on.
+        property bool isAwaited: false
+
+        // The complete updates on the device that this launcher can open.
+        property var stored: []
+        // "idle", "checking", "downloading", "failed" or "done"
+        property string search: "idle"
+        // The update for apply() stays when the host does not answer the next check.
+        property bool isOffered: false
+        // What the next start opens. The installed version has an empty revision.
+        property var newest: null
+        // The update that apply() opens, while the version before it is still on the screen.
+        property var next: null
 
         onKeptChanged: internal.save(internal.kept)
 
         function save(record) {
             loader.settings[loader.failuresProperty] = record;
-            // Settings of Qt writes after 500 ms, and a hostile answer can stop the app before that.
-            if (!internal.isSigned || typeof loader.settings.sync !== "function") return;
+            // Settings of Qt writes after 500 ms, and an update or a hostile answer can stop the app before that.
+            if (typeof loader.settings.sync !== "function") return;
             loader.settings.setValue(loader.failuresProperty, record);
             loader.settings.sync();
         }
@@ -100,62 +146,166 @@ FocusScope {
 
             if (typeof record !== "string") {
                 console.error("quilm: the settings have no text property " + loader.failuresProperty);
-                internal.openInstalled();
-                return null;
+                return false;
             }
 
-            return record;
+            internal.isRecordRead = true;
+            internal.wasStopped = internal.isSigned && Release.removeMark(record) !== record;
+            internal.record = Release.removeMark(record);
+
+            return true;
+        }
+
+        function readStore() {
+            if (!store.item) return;
+
+            internal.stored = store.item.read().filter(function (release) {
+                var isKnown = internal.isSigned ? Array.prototype.indexOf.call(loader.publicKeys, release.key) !== -1 : release.key === "";
+
+                if (isKnown && Release.isNewer(release, loader.version, loader.revision)) return true;
+                store.item.forget(release.revision);
+
+                return false;
+            });
+            internal.candidates = internal.candidates.filter(internal.isStored);
+        }
+
+        // The same files can come back under another version.
+        function isSame(one, other) { return one.revision === other.revision && one.version === other.version; }
+
+        function isStored(release) { return internal.stored.some(function (other) { return internal.isSame(other, release); }); }
+
+        function begin() {
+            var opensFirst = store.item !== null && !loader.waitForCheck;
+
+            if (internal.isSigned || opensFirst) {
+                if (!loader.settingsReady) {
+                    internal.waitAtMost(loader.settingsTimeout);
+                    return;
+                }
+
+                limit.stop();
+
+                if (!internal.readRecord()) {
+                    internal.openInstalled();
+                    return;
+                }
+
+            }
+
+            internal.isBegun = true;
+
+            if (internal.wasStopped) {
+                console.warn("quilm: the last start ended during its check, so this start does not check for an update");
+                internal.save(internal.record);
+            }
+
+            if (opensFirst || internal.wasStopped) {
+                internal.candidates = internal.stored;
+                internal.openNext();
+            }
+
+            if (internal.wasStopped) return;
+            internal.isExposed = internal.isSigned && !opensFirst;
+            internal.check();
         }
 
         function check() {
-            var record = internal.readRecord();
-
-            limit.stop();
-            if (record === null) return;
-            internal.record = Release.removeMark(record);
-
-            if (internal.record !== record) {
-                console.warn("quilm: the last start ended during its check, so this start does not check for an update");
-                internal.save(internal.record);
-                internal.openInstalled();
-                return;
-            }
-
-            internal.isExposed = true;
+            internal.isOffered = loader.updateStatus === "available";
+            if (store.item) internal.search = "checking";
             request.start();
         }
 
-        function choose(release) {
-            if (!release) internal.openInstalled();
-            else if (!Release.isNewer(release, loader.version, loader.revision)) {
-                internal.isUpToDate = true;
-                internal.openInstalled();
-            } else {
-                internal.offered = release;
-                if (loader.settingsReady) internal.openUpdate();
+        function choose(release, isOff) {
+            var isStarting = internal.phase === "checking";
+            var isNewer = release !== null && Release.isNewer(release, loader.version, loader.revision);
+
+            if (release || isOff) {
+                internal.isUpToDate = release !== null && !isNewer;
+                internal.newest = isNewer ? release : { version: loader.version, revision: "" };
+
+                var place = isNewer ? internal.stored.map(function (other) { return other.revision; }).indexOf(release.revision) : -1;
+
+                // The host went back, so what it offered after this release may not come back without a network.
+                internal.stored.forEach(function (other, index) {
+                    if (!isNewer || index < place || Release.compareVersions(other.version, release.version) > 0) store.item.forget(other.revision);
+                });
+                internal.readStore();
+            }
+
+            if (isStarting) internal.chooseFirst(release, isNewer, isOff);
+            else internal.search = !release && !isOff ? (internal.isOffered ? "done" : "failed") : isNewer ? internal.searchNewest() : "done";
+        }
+
+        function chooseFirst(release, isNewer, isOff) {
+            internal.search = !store.item ? "idle" : isOff || (release && (!isNewer || internal.isStored(release))) ? "done" : "failed";
+            internal.candidates = (isNewer ? [release] : []).concat(internal.stored.filter(function (other) { return !isNewer || !internal.isSame(other, release); }));
+
+            if (internal.candidates.length === 0) internal.openInstalled();
+            else {
+                internal.isAnswered = true;
+                if (loader.settingsReady) internal.openNext();
                 else internal.waitAtMost(loader.settingsTimeout);
             }
         }
 
-        function openUpdate() {
-            if (!internal.isSigned) {
-                var record = internal.readRecord();
+        // The app is on the screen during this search.
+        function searchNewest() {
+            if (Release.countFailures(internal.record, internal.newest.revision) >= Release.MOST_FAILURES) return "failed";
+            if (internal.isStored(internal.newest) || (internal.isUpdate && internal.isSame(internal.offered, internal.newest))) return "done";
+            internal.isAwaited = false;
+            internal.search = "downloading";
+            // A device that cannot save an update answers before the end of this call.
+            store.item.download(internal.newest, loader.publicKeys, internal.nameEntry());
 
-                if (record === null) return;
-                internal.record = record;
-            }
+            return internal.search;
+        }
 
-            internal.failures = Release.countFailures(internal.record, internal.offered.revision);
+        function openNext() {
+            internal.leaveUpdate();
 
-            if (internal.failures >= Release.MOST_FAILURES) {
-                internal.openInstalled();
-                report.send(internal.offered.version, "failed");
+            if (internal.candidates.length === 0 || !(internal.isRecordRead || internal.readRecord())) {
+                internal.loadInstalled();
                 return;
             }
 
-            internal.waitAtMost(loader.downloadTimeout);
+            var next = internal.candidates[0];
+
+            internal.candidates = internal.candidates.slice(1);
+            internal.failures = Release.countFailures(internal.record, next.revision);
+
+            if (internal.failures >= Release.MOST_FAILURES) {
+                internal.setFailed(next);
+                internal.openNext();
+                report.send(next.version, "failed");
+                return;
+            }
+
+            internal.offered = next;
+            internal.hasFailed = false;
             internal.isUpdate = true;
-            internal.phase = "downloading";
+            internal.isFromHost = !store.item;
+            internal.isExposed = internal.isSigned && internal.isFromHost;
+
+            if (internal.isStored(next)) {
+                internal.waitAtMost(loader.startTimeout);
+                internal.phase = "starting";
+                store.item.link(next.revision, internal.nameEntry());
+            } else {
+                internal.waitAtMost(loader.downloadTimeout);
+                internal.phase = "downloading";
+                if (internal.isFromHost) internal.openFromHost();
+                else {
+                    internal.search = "downloading";
+                    internal.isAwaited = true;
+                    store.item.download(next, loader.publicKeys, internal.nameEntry());
+                }
+            }
+        }
+
+        function openFromHost() {
+            internal.isExposed = internal.isSigned;
+            internal.isFromHost = true;
             if (!internal.isSigned) internal.run(loader.channel + internal.offered.revision + "/" + internal.nameEntry());
         }
 
@@ -164,7 +314,7 @@ FocusScope {
         function openChecked(address) {
             if (address !== "") internal.run(address);
             // The check is still in its own signal here, and Qt deletes its context at once.
-            else Qt.callLater(internal.openInstalled);
+            else Qt.callLater(internal.fail);
         }
 
         function run(address) {
@@ -174,20 +324,49 @@ FocusScope {
             internal.load(address);
         }
 
-        function keepFailure() { internal.record = internal.offered.revision + " " + (internal.failures + 1); }
+        function keepFailure() { internal.setFailures(internal.offered.revision, internal.failures + 1); }
+
+        function setFailures(revision, failures) {
+            // Without an answer of the host, each revision in the record can still be the newest one.
+            var known = internal.newest ? internal.stored.concat(internal.newest).map(function (release) { return release.revision; }) : Release.getRevisions(internal.record);
+
+            internal.record = Release.setFailures(internal.record, revision, failures, known);
+        }
+
+        function setFailed(release) {
+            if (store.item && internal.newest && internal.newest.revision === release.revision && internal.search === "done") internal.search = "failed";
+        }
+
+        function fail() {
+            if (!internal.isUpdate) return;
+            // apply() lists the running update as the one to go back to.
+            if (internal.phase === "ready") internal.candidates = internal.candidates.filter(function (release) { return release.revision !== internal.offered.revision; });
+            internal.openNext();
+        }
+
+        function leaveUpdate() {
+            slot.setSource("");
+            internal.component = null;
+            internal.next = null;
+            if (!internal.isUpdate) return;
+            if (internal.isExposed) internal.keepFailure();
+            internal.isExposed = false;
+            internal.isUpdate = false;
+            internal.setFailed(internal.offered);
+            // A slow download goes on, so this update did not fail yet.
+            if (internal.phase !== "downloading" || internal.search !== "downloading") report.send(internal.offered.version, "failed");
+        }
 
         function openInstalled() {
             if (internal.phase === "installed" || internal.phase === "error" || (internal.phase === "ready" && !internal.isUpdate)) return;
+            internal.leaveUpdate();
+            internal.loadInstalled();
+        }
 
-            var hadUpdate = internal.isUpdate;
-
-            slot.setSource("");
-            if (internal.isUpdate && internal.isExposed) internal.keepFailure();
+        function loadInstalled() {
             internal.isExposed = false;
-            internal.isUpdate = false;
             internal.phase = "installed";
             internal.load(loader.entry);
-            if (hadUpdate) report.send(internal.offered.version, "failed");
         }
 
         function load(address) {
@@ -206,9 +385,18 @@ FocusScope {
 
             if (internal.component.status !== Component.Ready) {
                 console.error(internal.component.errorString());
-                if (internal.isUpdate) internal.openInstalled();
+                if (internal.next) internal.stay();
+                else if (internal.isUpdate) internal.fail();
                 else internal.phase = "error";
                 return;
+            }
+
+            if (internal.next) {
+                internal.offered = internal.next;
+                internal.next = null;
+                internal.failures = Release.countFailures(internal.record, internal.offered.revision) - 1;
+                internal.hasFailed = false;
+                internal.isUpdate = true;
             }
 
             if (internal.isUpdate) {
@@ -216,6 +404,9 @@ FocusScope {
                 internal.phase = "starting";
             }
 
+            if (store.item && internal.isUpdate) store.item.useLinked(internal.offered.revision);
+            // Before Qt 6.4, Connections misses the signals of a new item that gets the memory address of the item before it. An empty Loader between the two prevents that.
+            slot.setSource("");
             // Qt keeps the files of the component, so the Loader reads none of them again. It can stop a creation that takes too long, and createObject() cannot.
             slot.setSource(internal.component.url, Object.assign({}, internal.isUpdate ? loader.updateProperties : loader.installedProperties, {
                 saved: loader.settings,
@@ -230,9 +421,99 @@ FocusScope {
             limit.stop();
             internal.phase = "ready";
             slot.forceActiveFocus();
-            if (internal.isUpdate) internal.record = "";
+
+            if (internal.isUpdate) {
+                internal.setFailures(internal.offered.revision, 0);
+                if (internal.isStored(internal.offered)) store.item.setOpened(internal.offered.revision);
+            }
+
             report.send(internal.isUpdate ? internal.offered.version : loader.version, "opened");
         }
+
+        function apply() {
+            if (loader.updateStatus !== "available" || internal.phase !== "ready" || internal.next) return;
+
+            if (internal.newest.revision === "") {
+                // Nothing failed here, so the version that goes away sends no report.
+                internal.isUpdate = false;
+                internal.phase = "starting";
+                internal.openInstalled();
+                return;
+            }
+
+            internal.candidates = internal.stored.filter(function (release) { return release.revision !== internal.newest.revision; });
+
+            if (!internal.isStored(internal.newest)) {
+                internal.candidates = [internal.newest].concat(internal.candidates);
+                internal.isUpdate = false;
+                internal.openNext();
+                return;
+            }
+
+            internal.next = internal.newest;
+            store.item.link(internal.next.revision, internal.nameEntry());
+        }
+
+        // The next version cannot open, and the version before it is still on the screen.
+        function stay() {
+            internal.setFailed(internal.next);
+            report.send(internal.next.version, "failed");
+            internal.next = null;
+        }
+
+        function openLinked(address) {
+            if (internal.next) internal.setFailures(internal.next.revision, Release.countFailures(internal.record, internal.next.revision) + 1);
+            else if (internal.isUpdate && internal.phase === "starting") internal.keepFailure();
+            else return;
+            internal.load(address);
+        }
+
+        function closeUnlinked() {
+            store.item.forget((internal.next || internal.offered).revision);
+            internal.readStore();
+            if (internal.next) internal.stay();
+            else Qt.callLater(internal.fail);
+        }
+    }
+
+    Loader {
+        id: store
+
+        active: false
+        source: "kept/KeptUpdates.qml"
+        onStatusChanged: if (status === Loader.Error) console.warn("quilm: this device cannot keep updates, so each start downloads the update")
+        onLoaded: {
+            item.applicationId = loader.applicationId;
+            item.channel = loader.channel;
+            item.timeout = Qt.binding(function () { return loader.downloadTimeout; });
+            item.opening = Qt.binding(function () { return internal.next ? internal.next.revision : internal.isUpdate ? internal.offered.revision : ""; });
+        }
+    }
+
+    Connections {
+        target: store.item
+
+        function onSaved() {
+            internal.readStore();
+            internal.search = "done";
+            if (internal.phase !== "downloading") return;
+            internal.waitAtMost(loader.startTimeout);
+            internal.phase = "starting";
+            store.item.link(internal.offered.revision, internal.nameEntry());
+        }
+        function onAbsent() {
+            // This start or apply() can still open the update in the old way, without a copy on the device.
+            internal.search = "done";
+            if (internal.phase === "downloading") internal.openFromHost();
+        }
+        function onRefused() {
+            internal.search = "failed";
+            // Without a count, each start would wait for the same download again.
+            if (internal.isAwaited) internal.setFailures(internal.newest.revision, Release.countFailures(internal.record, internal.newest.revision) + 1);
+            if (internal.phase === "downloading") internal.fail();
+        }
+        function onLinked(address) { internal.openLinked(address); }
+        function onUnlinked() { internal.closeUnlinked(); }
     }
 
     ReleaseRequest {
@@ -241,7 +522,7 @@ FocusScope {
         channel: loader.channel
         applicationId: loader.applicationId
         timeout: loader.checkTimeout
-        onAnswered: function (release) { internal.choose(release); }
+        onAnswered: function (release, isOff) { internal.choose(release, isOff); }
     }
 
     ReportRequest {
@@ -257,13 +538,13 @@ FocusScope {
     Timer {
         id: limit
 
-        onTriggered: internal.openInstalled()
+        onTriggered: internal.isUpdate ? internal.fail() : internal.openInstalled()
     }
 
     Loader {
         id: signed
 
-        active: internal.isSigned && internal.phase === "downloading"
+        active: internal.isSigned && internal.isFromHost && internal.phase === "downloading"
         source: "signed/SignedUpdate.qml"
         onLoaded: item.start({
             address: loader.channel + internal.offered.revision + ".signed.json",
@@ -296,7 +577,7 @@ FocusScope {
         onLoaded: internal.accept()
         onStatusChanged: {
             if (status !== Loader.Error) return;
-            if (internal.isUpdate) Qt.callLater(internal.openInstalled);
+            if (internal.isUpdate) Qt.callLater(internal.fail);
             else internal.phase = "error";
         }
     }
@@ -311,7 +592,7 @@ FocusScope {
             if (!internal.isUpdate) return;
             internal.hasFailed = true;
             internal.keepFailure();
-            Qt.callLater(internal.openInstalled);
+            Qt.callLater(internal.fail);
         }
     }
 }

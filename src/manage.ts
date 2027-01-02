@@ -6,7 +6,16 @@ import { readAtMost } from "./answer.js";
 import { checkChannel } from "./check.js";
 import type { ChannelConfig } from "./config.js";
 import { Problem } from "./problem.js";
-import { REVISION, SERVABLE_NAME, VERSION, listFiles, nameSignedFile, publishUpdate } from "./publish.js";
+import {
+  REVISION,
+  SERVABLE_NAME,
+  VERSION,
+  listParts,
+  listRevision,
+  namePartsFile,
+  nameSignedFile,
+  publishUpdate,
+} from "./publish.js";
 import { createQueue, runEach } from "./queue.js";
 import { type Snapshot, type Storage, type StoredFile, createStorage } from "./storage.js";
 
@@ -62,6 +71,14 @@ const parseRelease = (bytes: Uint8Array | null, id: string): Release | null => {
 /** The same files can come back under another version. */
 const isSame = (one: Partial<Release> | null, other: Partial<Release> | null) =>
   one?.revision === other?.revision && one?.version === other?.version;
+
+const readParts = (list: Uint8Array) => {
+  try {
+    return listParts(new TextDecoder().decode(list));
+  } catch {
+    return null;
+  }
+};
 
 /** Why a host gives no answer, for a person. The code is for a search. */
 const explainSilence = (error: unknown) => {
@@ -192,7 +209,19 @@ export const manageChannel = (
 
   /** Downloads the whole version from the host, as a launcher would. */
   const checkHost = async (snapshot: Snapshot, revision: string, release: Uint8Array) => {
-    const paths = snapshot.paths.filter((path) => path.startsWith(`${revision}/`) || path === nameSignedFile(revision));
+    const list = await snapshot.read(namePartsFile(revision));
+    const isOwn = (path: string) =>
+      path.startsWith(`${revision}/`) || path === nameSignedFile(revision) || path === namePartsFile(revision);
+    const parts = list ? readParts(list) : [];
+
+    if (!parts) {
+      throw new Problem(
+        409,
+        `The storage holds a damaged file: ${namePartsFile(revision)}. Nothing changed. Publish this version again.`,
+      );
+    }
+
+    const paths = [...snapshot.paths.filter(isOwn), ...parts];
     const wrong = paths.find((path) => !isServable(path));
 
     if (wrong !== undefined) {
@@ -310,7 +339,7 @@ export const manageChannel = (
         const isSigned = privateKeys.length > 0;
         const appFolder = typeof source === "string" ? source : writeSource(folder, source);
 
-        const { revision, leftOut, warnings } = (() => {
+        const { revision, leftOut, warnings, keepProblem } = (() => {
           try {
             return publishUpdate({ id, version, entry, source: appFolder, channelFolder, privateKeys });
           } catch (error) {
@@ -319,8 +348,7 @@ export const manageChannel = (
         })();
         const record = `${revision}.json`;
         const signature = nameSignedFile(revision);
-        const files = listFiles(join(channelFolder, revision)).map((path) => `${revision}/${path}`);
-        const stored = [...files, ...(isSigned ? [signature] : []), record].map((path) => ({
+        const stored = [...listRevision(channelFolder, revision), record].map((path) => ({
           path,
           bytes: readFileSync(join(channelFolder, path)),
         }));
@@ -331,7 +359,10 @@ export const manageChannel = (
           const hasSignature = snapshot.paths.includes(signature);
           const isNewlySigned = isSigned && !hasSignature && known?.version === version;
 
-          if (known && !isNewlySigned) {
+          const list = known?.version === version ? await snapshot.read(namePartsFile(revision)) : null;
+          const isDamaged = list !== null && readParts(list) === null;
+
+          if (known && !isNewlySigned && !isDamaged) {
             throw new Problem(409, `These files are already here as version ${known.version}.`);
           }
           // The signature is for the version number that these files had, so a launcher would refuse another one.
@@ -343,11 +374,20 @@ export const manageChannel = (
           }
 
           await checkAccess?.();
-          await storage.write(stored, `Upload ${version}`, snapshot);
+          // The name of a part is the hash of its text, so a part that is here already is the same one.
+          const added = stored.filter(({ path }) => !path.startsWith("parts/") || !snapshot.paths.includes(path));
+
+          await storage.write(added, `Upload ${version}`, snapshot);
           onDone?.({ version, revision });
         });
 
-        return { version, revision, isSigned, leftOut, warnings };
+        return {
+          version,
+          revision,
+          isSigned,
+          leftOut,
+          warnings: keepProblem === null ? warnings : [...warnings, keepProblem],
+        };
       }),
   };
 };
