@@ -87,6 +87,19 @@ TestCase {
         compare(Release.areKeys([key, row.tag]), false);
     }
 
+    function test_report_data() {
+        return [
+            { tag: "first", record: "", expected: "2026-02-01 1.0.1:opened" },
+            { tag: "same day", record: "2026-02-01 1.0.0:failed", expected: "2026-02-01 1.0.0:failed 1.0.1:opened" },
+            { tag: "day before", record: "2026-01-31 1.0.1:opened", expected: "2026-02-01 1.0.1:opened" },
+            { tag: "sent before midnight", day: "2026-01-31", record: "2026-02-01 1.0.1:opened", expected: "2026-02-01 1.0.1:opened" }
+        ];
+    }
+
+    function test_report(row) {
+        compare(Release.addReport(row.record, row.day || "2026-02-01", "2026-02-01", "1.0.1", "opened"), row.expected);
+    }
+
     function test_newer_data() {
         return [
             { tag: "higher", published: "1.0.1", revision: "", isNewer: true },

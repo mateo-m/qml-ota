@@ -1,0 +1,48 @@
+<script lang="ts">
+  import type { Channel } from "./channel.ts";
+  import { ping } from "./motion.ts";
+
+  type Props = {
+    /** `undefined` while the page does not know it. */
+    channel: Channel | undefined;
+    hasFailed?: boolean;
+  };
+
+  const { channel, hasFailed = false }: Props = $props();
+
+  const status = $derived.by(() => {
+    if (hasFailed || channel?.served.status === "error") return { word: "Unreachable", tone: "critical" };
+    if (channel?.live) return { word: "Live", tone: "good" };
+
+    return channel && { word: channel.versions.length > 0 ? "Off" : "Empty", tone: null };
+  });
+</script>
+
+{#if status}
+  <span class={["badge", status.tone]}>
+    <!-- A version that goes live sends one ring out. Nothing moves when the page opens. -->
+    {#key channel?.live?.revision}<span class="ring" in:ping></span>{/key}{status.word}
+  </span>
+{/if}
+
+<style>
+  .badge {
+    position: relative;
+  }
+
+  .ring {
+    position: absolute;
+    inset-block-start: calc(50% - 0.21875rem);
+    inset-inline-start: 0.5rem;
+    inline-size: 0.4375rem;
+    block-size: 0.4375rem;
+    border-radius: 50%;
+    background: currentColor;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .badge:not(.good) .ring {
+    display: none;
+  }
+</style>

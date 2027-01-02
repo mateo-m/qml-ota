@@ -15,13 +15,16 @@ const LATE_MS = 400;
 
 const GONE = Symbol("the server has no such file");
 
+const LARGE_ANSWER_MB = 300;
+
 const ENDLESS = Symbol("the server never stops to send");
 
 const LATE_ENDLESS = Symbol("the server starts after LATE_MS, and never stops to send");
 
 const COMPRESSED = Symbol("the server sends a small file that is large after Qt opens it");
 
-type Answer = string | typeof SILENT | typeof LATE | typeof GONE | typeof ENDLESS | typeof LATE_ENDLESS | typeof COMPRESSED;
+type Answer =
+  string | typeof SILENT | typeof LATE | typeof GONE | typeof ENDLESS | typeof LATE_ENDLESS | typeof COMPRESSED;
 
 const keys = createKeyPair();
 
@@ -67,8 +70,7 @@ const release = { id: "org.example.clock", api: 1, version: "1.0.1", revision: R
 
 const answer = (current: Answer): Channel => ({ answers: { "current.json": current } });
 
-const answerWith = (changes: Readonly<Record<string, unknown>>) =>
-  answer(JSON.stringify({ ...release, ...changes }));
+const answerWith = (changes: Readonly<Record<string, unknown>>) => answer(JSON.stringify({ ...release, ...changes }));
 
 const signed = (changes: Partial<Channel> = {}): Channel => ({ privateKeys: [keys.privateKey], ...changes });
 
@@ -99,7 +101,9 @@ const signedChannels: Readonly<Record<string, Channel>> = {
   "signed-evil-folder": signed({ answers: { [`${REVISION}/Root.qml`]: EVIL } }),
   "no-signatures": damaged((update) => (update.signatures = {})),
   "wrong-signature": damaged(({ signatures }) => (signatures[keys.publicKey] = "0".repeat(128))),
-  "short-signature": damaged(({ signatures }) => (signatures[keys.publicKey] = signatures[keys.publicKey]?.slice(2) ?? "")),
+  "short-signature": damaged(
+    ({ signatures }) => (signatures[keys.publicKey] = signatures[keys.publicKey]?.slice(2) ?? ""),
+  ),
   "signature-of-another-key": damaged(({ signatures }) => {
     signatures[otherKeys.publicKey] = signatures[keys.publicKey] ?? "";
     delete signatures[keys.publicKey];
@@ -150,14 +154,20 @@ const channels: Readonly<Record<string, Channel>> = {
   },
   "fails-then-loads": {
     files: {
-      "Root.qml": root(
-        "Timer { interval: 20; running: true; onTriggered: { root.failed(); root.loaded = true; } }",
-      ),
+      "Root.qml": root("Timer { interval: 20; running: true; onTriggered: { root.failed(); root.loaded = true; } }"),
     },
   },
   "cannot-create": { files: { "Root.qml": root("required property int never") } },
   large: { files: { "Root.qml": root("Repeater { model: 20000; Item {} }") } },
   "fails-late": {
+    files: {
+      "Root.qml": root(
+        "Component.onCompleted: loaded = true\n    Timer { interval: 100; running: true; onTriggered: root.failed() }",
+      ),
+    },
+  },
+  "same-fails-late": {
+    version: "1.0.0",
     files: {
       "Root.qml": root(
         "Component.onCompleted: loaded = true\n    Timer { interval: 100; running: true; onTriggered: root.failed() }",
@@ -239,7 +249,12 @@ const publishForOldLaunchers = (folder: string, address: string) => {
     const source = join(folder, "source", `old-property-${name}`);
 
     createSource("app", source, files);
-    publishUpdate({ ...property, privateKeys: [keys.privateKey], source, channelFolder: join(site, `old-property-${name}`) });
+    publishUpdate({
+      ...property,
+      privateKeys: [keys.privateKey],
+      source,
+      channelFolder: join(site, `old-property-${name}`),
+    });
   }
 
   for (const [name, files] of Object.entries({ works: {}, broken: { "App.qml": BROKEN } })) {
@@ -259,11 +274,12 @@ const publishForOldLaunchers = (folder: string, address: string) => {
   }
 };
 
-/** Makes the installed apps, the channels, and a server for them. */
-export const createChannels = (folder: string) => {
+/** Makes the installed apps, the channels, and a server for them. `onLargeAnswer` runs when the whole large answer to a report is sent. */
+export const createChannels = (folder: string, onLargeAnswer = () => {}) => {
   const site = join(folder, "site");
   const answers = new Map<string, Answer | Answer[]>();
   const removed = new Set<string>();
+  const reports = new Map<string, unknown[]>();
 
   const sendWithoutEnd = () => {
     let timer: Timer;
@@ -274,23 +290,58 @@ export const createChannels = (folder: string) => {
     return new Response(new ReadableStream({ start, cancel: () => clearInterval(timer) }));
   };
 
+  // It never ends. Qt goes on reading an answer that the launcher stopped, so only the memory of the app shows the difference. Without the pause, Qt reads too fast to stop.
+  const sendLargeAnswer = (onsent: () => void) => {
+    let timer: Timer;
+    let left = LARGE_ANSWER_MB;
+    const start = (controller: ReadableStreamDefaultController) => {
+      timer = setInterval(() => {
+        controller.enqueue(new Uint8Array(1_000_000));
+        left -= 1;
+        if (left > 0) return;
+        clearInterval(timer);
+        onsent();
+      }, 10);
+    };
+
+    return new Response(new ReadableStream({ start, cancel: () => clearInterval(timer) }));
+  };
+
   rmSync(folder, { recursive: true, force: true });
 
   for (const [name, channel] of Object.entries(channels)) {
     publishChannel(folder, name, channel);
     for (const [path, value] of Object.entries(channel.answers ?? {})) {
-      answers.set(`/${name}/${path}`, Array.isArray(value) ? [...value] : (value as Answer));
+      answers.set(`/${name}/${path}`, Array.isArray(value) ? [...(value as readonly Answer[])] : (value as Answer));
     }
   }
 
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
-    fetch: async ({ url }) => {
-      const { pathname } = new URL(url);
+    fetch: async (request) => {
+      const { pathname } = new URL(request.url);
       const [, channel = "", action] = pathname.split("/");
       const known = answers.get(pathname);
       const answer = Array.isArray(known) ? (known.shift() ?? GONE) : known;
+
+      if (channel === "reports") {
+        if (request.method !== "POST") return Response.json(reports.get(pathname) ?? []);
+
+        const report: unknown = await request.json();
+
+        // Two reports can arrive at the same time, so nothing may wait between this read and the write.
+        reports.set(pathname, [...(reports.get(pathname) ?? []), report]);
+        if (pathname.includes("silent")) return await Promise.withResolvers<Response>().promise;
+        if (pathname.includes("large")) {
+          return sendLargeAnswer(() => {
+            onLargeAnswer();
+            reports.get(pathname)?.push("sent");
+          });
+        }
+
+        return new Response(null, { status: pathname.includes("refused") ? 404 : 204 });
+      }
 
       if (action === "remove") {
         removed.add(channel);
@@ -298,7 +349,8 @@ export const createChannels = (folder: string) => {
         return new Response("Removed");
       }
 
-      if (answer === COMPRESSED) return new Response(gzipSync(Buffer.alloc(17_000_000, " ")), { headers: { "Content-Encoding": "gzip" } });
+      if (answer === COMPRESSED)
+        return new Response(gzipSync(Buffer.alloc(17_000_000, " ")), { headers: { "Content-Encoding": "gzip" } });
       if (answer === LATE_ENDLESS) await Bun.sleep(LATE_MS);
       if (answer === ENDLESS || answer === LATE_ENDLESS) return sendWithoutEnd();
       if (answer === SILENT) return await Promise.withResolvers<Response>().promise;

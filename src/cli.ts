@@ -2,26 +2,35 @@
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 
+import { readAddress } from "./access.js";
 import { checkChannel } from "./check.js";
 import { openSignedUpdate } from "./open.js";
 import { publishUpdate } from "./publish.js";
 import { createKeyPair, readPublicKey } from "./sign.js";
 
-const USAGE = `Usage: qml-ota publish --id <id> --version <x.y.z> --entry <file.qml>
+const USAGE = `Usage: quilm publish --id <id> --version <x.y.z> --entry <file.qml>
          --source <folder> --channel <folder> [--revision <hex>]
          [--key <file>] [file ...]
-       qml-ota check --channel <folder> --address <url>
-       qml-ota key --key <file>
+       quilm check --channel <folder> --address <url>
+       quilm key --key <file>
+       quilm mcp [--channels <file>] [--key <file>] [--read-only]
+       quilm mcp --dashboard <url> [--read-only]
 
 publish  Writes the files of <source> as a new revision in the <channel> folder,
          and then names it in current.json. Without a list, it takes all the files.
          It signs the update with the private key in the <key> file, or in the
-         variable QML_OTA_PRIVATE_KEY. Repeat --key to sign with more keys.
+         variable QUILM_PRIVATE_KEY. Repeat --key to sign with more keys.
 check    Downloads the newest update from <url>, and compares each file with
          the <channel> folder. Run it before you upload current.json.
          With Qt, it also opens a signed app once. QT_BIN is the folder of Qt.
 key      Makes a private key in a new <key> file, and prints its public key for
-         the launcher. For a file that exists, it only prints the public key.`;
+         the launcher. For a file that exists, it only prints the public key.
+mcp      Serves the channels to an AI agent, which starts this command itself.
+         The <channels> file has the same list as the CHANNELS variable of the
+         dashboard, and without it the command reads that variable. It signs
+         each upload as publish does. With --read-only, the agent can only look.
+         With --dashboard, it uses the channels of a dashboard. The agent gives
+         you a link, and you can open it on any device to connect this computer.`;
 
 // No message has the path, because a person can give the text of the key in its place.
 const readKey = (path: string) => {
@@ -40,10 +49,11 @@ const readKey = (path: string) => {
 };
 
 const readKeys = (paths: readonly string[]) => {
-  const text = process.env.QML_OTA_PRIVATE_KEY;
+  // Without the name from before 0.3.0, a CI that still sets it would publish updates without a signature.
+  const text = process.env.QUILM_PRIVATE_KEY ?? process.env.QML_OTA_PRIVATE_KEY;
 
   if (paths.length > 0) return paths.map(readKey);
-  if (text === "") throw new Error("QML_OTA_PRIVATE_KEY is empty. Remove it to publish without a signature");
+  if (text === "") throw new Error("QUILM_PRIVATE_KEY is empty. Remove it to publish without a signature");
 
   return text === undefined ? [] : [text];
 };
@@ -62,7 +72,19 @@ const makeKey = (path: string) => {
   return publicKey;
 };
 
-const readCommand = (args: readonly string[]) => {
+const readVersion = () =>
+  (JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string }).version;
+
+const readChannelList = async (path: string | undefined) => {
+  const { readChannels } = await import("./config.js");
+
+  if (path !== undefined) return readChannels(readFileSync(path, "utf8"), path);
+  if (process.env.CHANNELS) return readChannels(process.env.CHANNELS, "CHANNELS");
+
+  throw new Error("Give --channels the path of a file with your channels, or set the CHANNELS variable");
+};
+
+const readCommand = (args: readonly string[]): (() => void | Promise<void>) | null => {
   const text = { type: "string" } as const;
   const { values, positionals } = parseArgs({
     args: [...args],
@@ -71,10 +93,13 @@ const readCommand = (args: readonly string[]) => {
       ...{ id: text, version: text, entry: text, source: text, channel: text, revision: text },
       address: text,
       key: { type: "string", multiple: true },
+      channels: text,
+      dashboard: text,
+      "read-only": { type: "boolean" },
     },
   });
   const [command, ...files] = positionals;
-  const { id, version, entry, source, channel, revision, address, key = [] } = values;
+  const { id, version, entry, source, channel, revision, address, key = [], channels, dashboard } = values;
   const [keyFile] = key;
 
   if (command === "key" && keyFile) return () => console.info(makeKey(keyFile));
@@ -83,8 +108,39 @@ const readCommand = (args: readonly string[]) => {
     return async () => {
       const { revision, isCurrent } = await checkChannel({ channelFolder: channel, channel: address });
 
-      console.info(`${revision} ${isCurrent ? "is complete and current" : "is complete, and current.json does not name it yet"}`);
+      console.info(
+        `${revision} ${isCurrent ? "is complete and current" : "is complete, and current.json does not name it yet"}`,
+      );
       for (const line of await openSignedUpdate(channel, revision)) console.error(line);
+    };
+  }
+
+  if (command === "mcp" && dashboard) {
+    if (channels || keyFile) throw new Error("The dashboard has the channels. Leave out --channels and --key");
+
+    return async () => {
+      const { serveRemoteAgent } = await import("./remote.js");
+
+      serveRemoteAgent({
+        version: readVersion(),
+        address: readAddress(dashboard, "--dashboard"),
+        isReadOnly: values["read-only"] === true,
+      });
+    };
+  }
+
+  if (command === "mcp") {
+    return async () => {
+      // The other commands do not need its packages.
+      const { serveLocalAgent } = await import("./mcp.js");
+      const isReadOnly = values["read-only"] === true;
+
+      serveLocalAgent({
+        version: readVersion(),
+        channels: await readChannelList(channels),
+        privateKeys: isReadOnly ? [] : readKeys(key),
+        isReadOnly,
+      });
     };
   }
 
@@ -103,7 +159,8 @@ const readCommand = (args: readonly string[]) => {
 try {
   const args = process.argv.slice(2);
 
-  if (args.join(" ").includes("PRIVATE KEY-----")) throw new Error("This command has the text of a private key. Give --key the path of its file");
+  if (args.join(" ").includes("PRIVATE KEY-----"))
+    throw new Error("This command has the text of a private key. Give --key the path of its file");
 
   const run = readCommand(args);
 

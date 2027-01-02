@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { type Update, checkChannel, isChannel, publishUpdate } from "../src/index.js";
+import { answerEndlessly } from "./endless.js";
 
 let folder: string;
 
@@ -31,7 +32,7 @@ const listPublished = (revision: string) =>
     .sort();
 
 beforeEach(() => {
-  folder = mkdtempSync(join(tmpdir(), "qml-ota-publish-"));
+  folder = mkdtempSync(join(tmpdir(), "quilm-publish-"));
   source = join(folder, "app");
   channelFolder = join(folder, "site", "org.example.clock", "1");
   write("Root.qml", "import QtQuick 2.15\nItem {}\n");
@@ -64,11 +65,16 @@ describe("the revision", () => {
 
 describe("a published update", () => {
   test("has no line that makes Qt 6 look for the installed files", () => {
-    write("qmldir", "module App\r\noptional plugin Appplugin\r\nprefer :/qt/qml/App/\r\nplugin Other lib\r\nTitle 1.0 Title.qml\r\n");
+    write(
+      "qmldir",
+      "module App\r\noptional plugin Appplugin\r\nprefer :/qt/qml/App/\r\nplugin Other lib\r\nTitle 1.0 Title.qml\r\n",
+    );
 
     const { revision } = publish();
 
-    expect(readFileSync(join(channelFolder, revision, "qmldir"), "utf-8")).toBe("module App\r\n\r\n\r\n\r\nTitle 1.0 Title.qml\r\n");
+    expect(readFileSync(join(channelFolder, revision, "qmldir"), "utf-8")).toBe(
+      "module App\r\n\r\n\r\n\r\nTitle 1.0 Title.qml\r\n",
+    );
     expect(readFileSync(join(source, "qmldir"), "utf-8")).toContain("prefer");
   });
 
@@ -103,13 +109,25 @@ describe("a published update", () => {
     expect(readCurrent()).toContain(`"version":"1.0.2","revision":"${second.revision}"`);
   });
 
+  test("keeps what current.json said for each revision", () => {
+    const first = publish();
+    const current = readCurrent();
+
+    write("Root.qml", "import QtQuick 2.15\nFocusScope {}\n");
+    publish({ version: "1.0.2" });
+
+    expect(readFileSync(join(channelFolder, `${first.revision}.json`), "utf-8")).toBe(current);
+  });
+
   test("can be published again", () => {
     const first = publish();
     const current = readCurrent();
 
     expect(publish()).toEqual(first);
     expect(readCurrent()).toBe(current);
-    expect(readdirSync(channelFolder).sort()).toEqual([first.revision, "current.json"].sort());
+    expect(readdirSync(channelFolder).sort()).toEqual(
+      [first.revision, `${first.revision}.json`, "current.json"].sort(),
+    );
   });
 
   test("is complete after a run that stopped halfway", () => {
@@ -221,6 +239,41 @@ describe("a check of the host", () => {
     await expect(checkHost()).rejects.toThrow(/Root\.qml: status 404\n.+motion\.js: status 404/);
   });
 
+  test("ends with its signal when the host never answers", async () => {
+    upload();
+    server.reload({ fetch: () => new Promise<Response>(() => undefined) });
+    await expect(
+      checkChannel({
+        channelFolder,
+        channel: `${server.url.origin}/clock/1/`,
+        signal: AbortSignal.timeout(50),
+      }),
+    ).rejects.toThrow("motion.js: The operation timed out");
+  });
+
+  test("ends with its signal when only current.json gets no answer", async () => {
+    upload();
+    server.reload({
+      fetch: ({ url }) =>
+        url.includes("current.json")
+          ? new Promise<Response>(() => undefined)
+          : new Response(Bun.file(join(served, new URL(url).pathname.replace("/clock/1/", "")))),
+    });
+    await expect(
+      checkChannel({
+        channelFolder,
+        channel: `${server.url.origin}/clock/1/`,
+        signal: AbortSignal.timeout(500),
+      }),
+    ).rejects.toThrow("The operation timed out");
+  });
+
+  test("stops at a file that is longer than the published one", async () => {
+    upload();
+    server.reload({ fetch: answerEndlessly });
+    await expect(checkHost()).rejects.toThrow(`${readRevision()}/motion.js: more than the 35 published bytes`);
+  });
+
   test("does not take an address that the launcher refuses", async () => {
     await expect(checkChannel({ channelFolder, channel: server.url.origin })).rejects.toThrow("Invalid channel");
   });
@@ -244,7 +297,7 @@ describe("a check of the host", () => {
   });
 });
 
-describe("qml-ota publish", () => {
+describe("quilm publish", () => {
   const run = (...args: string[]) => {
     const { exitCode, stdout, stderr } = Bun.spawnSync([
       ...[process.execPath, join(import.meta.dir, "..", "src", "cli.ts")],
@@ -266,7 +319,8 @@ describe("qml-ota publish", () => {
   });
 
   test("fails with the reason", () => {
-    expect(run("publish")).toMatchObject({ exitCode: 1, stderr: expect.stringContaining("Usage") });
+    expect(run("publish").exitCode).toBe(1);
+    expect(run("publish").stderr).toContain("Usage");
     expect(run(...createArgs(), "--wrong").exitCode).toBe(1);
     expect(run(...createArgs(), "Gone.qml")).toMatchObject({ exitCode: 1, stdout: "" });
   });

@@ -117,7 +117,14 @@ export const isTypeName = (name: string) => /^\p{Lu}/u.test(name);
 
 export const findLine = (text: string, position: number) => text.slice(0, position).split("\n").length;
 
-const STATEMENTS = new Set([tokTypes.braceL, tokTypes.semi, tokTypes._if, tokTypes._switch, tokTypes._try, tokTypes._with]);
+const STATEMENTS = new Set([
+  tokTypes.braceL,
+  tokTypes.semi,
+  tokTypes._if,
+  tokTypes._switch,
+  tokTypes._try,
+  tokTypes._with,
+]);
 
 /** Reads QML objects, and leaves the code in them to acorn. */
 class Reader extends Base {
@@ -131,7 +138,10 @@ class Reader extends Base {
     const sourceType = isModule ? "module" : "script";
 
     // The block of a binding can have a `return`.
-    super({ ecmaVersion: 2021, sourceType, allowReserved: true, allowReturnOutsideFunction: true, onToken: tokens }, text);
+    super(
+      { ecmaVersion: 2021, sourceType, allowReserved: true, allowReturnOutsideFunction: true, onToken: tokens },
+      text,
+    );
     this.tokens = tokens;
     this.#path = path;
   }
@@ -192,7 +202,7 @@ class Reader extends Base {
     this.#readType();
 
     // A cast covers the same value, so the code that follows needs only its new end.
-    const cast = { ...left, start, end: this.lastTokEnd } as AnyNode;
+    const cast = { ...left, start, end: this.lastTokEnd };
 
     return this.parseExprOp(cast, start, location, precedence, isInFor);
   }
@@ -309,7 +319,7 @@ class Reader extends Base {
   }
 
   #skipAnnotations() {
-    while (this.type === tokTypes.name && `${this.value}`.startsWith("@")) {
+    while (this.type === tokTypes.name && String(this.value).startsWith("@")) {
       const { start } = this;
 
       this.#readPath();
@@ -333,7 +343,7 @@ class Reader extends Base {
 
     // All these words are also good names of properties.
     if (!isAt(IS_BINDING, this.input, this.end)) {
-      if (IS_MODIFIER.test(`${this.value}`)) return [this.#readProperty()];
+      if (IS_MODIFIER.test(String(this.value))) return [this.#readProperty()];
       if (this.value === "signal") return this.#readSignal();
       if (this.value === "enum") return this.#readEnum();
 
@@ -353,7 +363,10 @@ class Reader extends Base {
 
     if (this.eat(tokTypes.colon)) {
       // `Keys.onPressed` names the type `Keys`.
-      const type = path.slice(0, path.findIndex((name) => !isTypeName(name)));
+      const type = path.slice(
+        0,
+        path.findIndex((name) => !isTypeName(name)),
+      );
 
       if (type.length > 0) this.types.push({ name: type.join("."), start });
 
@@ -435,7 +448,8 @@ class Reader extends Base {
       return { objects };
     }
 
-    if (STATEMENTS.has(this.type) && !isAt(QUOTED_KEY, this.input, this.start)) return { node: this.parseStatement(null) };
+    if (STATEMENTS.has(this.type) && !isAt(QUOTED_KEY, this.input, this.start))
+      return { node: this.parseStatement(null) };
 
     const node = this.parseExpression();
 
@@ -475,7 +489,11 @@ export const readScript = (path: string, text: string): Script => {
     start += all.length;
   }
 
-  const reader = new Reader(path, text.slice(0, start).replace(/[^\n\r]/g, " ") + text.slice(start), path.endsWith(".mjs"));
+  const reader = new Reader(
+    path,
+    text.slice(0, start).replace(/[^\n\r]/g, " ") + text.slice(start),
+    path.endsWith(".mjs"),
+  );
 
   return { program: reader.parse(), tokens: reader.tokens, imports, start, isLibrary };
 };

@@ -27,7 +27,8 @@ const getNames = (pattern: AnyNode | null): string[] => {
   }
 };
 
-const isDeclaration = (node: AnyNode) => /^(?:FunctionDeclaration|ClassDeclaration|VariableDeclaration|Import.*)$/.test(node.type);
+const isDeclaration = (node: AnyNode) =>
+  /^(?:FunctionDeclaration|ClassDeclaration|VariableDeclaration|Import.*)$/.test(node.type);
 
 const getDeclared = (node: AnyNode): string[] => {
   if (node.type === "VariableDeclaration") return node.declarations.flatMap(({ id }) => getNames(id));
@@ -65,11 +66,21 @@ const getFixedName = (node: AnyNode) => {
   return node.type === "MemberExpression" ? ["property"] : ["key"];
 };
 
-export type Visit = (node: AnyNode, parent: AnyNode | undefined, isLocal: (name: string) => boolean, isNested: boolean) => void;
+export type Visit = (
+  node: AnyNode,
+  parent: AnyNode | undefined,
+  isLocal: (name: string) => boolean,
+  isNested: boolean,
+) => void;
 
 /** Calls `visit` for each node. An `Identifier` is always the use of a variable there, or its declaration. `isNested` is true inside a function of `root`. */
 export const walk = (root: AnyNode, visit: Visit) => {
-  const go = (node: AnyNode, parent: AnyNode | undefined, scopes: readonly ReadonlySet<string>[], isNested: boolean) => {
+  const go = (
+    node: AnyNode,
+    parent: AnyNode | undefined,
+    scopes: readonly ReadonlySet<string>[],
+    isNested: boolean,
+  ) => {
     const names = parent ? getScope(node) : [...getScope(node), ...getDeclared(node), ...getHoisted(node)];
     const inner = names.length > 0 ? [...scopes, new Set(names)] : scopes;
 

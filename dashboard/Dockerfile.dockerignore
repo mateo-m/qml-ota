@@ -1,0 +1,11 @@
+*
+!package.json
+!bun.lock
+!vendor
+!qml
+!src
+!dashboard
+**/node_modules
+**/dist
+dashboard/data
+dashboard/tests

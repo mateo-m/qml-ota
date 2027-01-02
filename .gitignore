@@ -1,5 +1,6 @@
 node_modules/
 dist/
+dashboard/data/
 *.tgz
 *.zip
 !vendor/*.tgz

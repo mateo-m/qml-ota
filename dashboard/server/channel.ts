@@ -1,0 +1,92 @@
+import { manageChannel } from "../../src/manage.js";
+import type { Release } from "../../src/manage.js";
+import type { Storage, StoredFile } from "../../src/storage.js";
+import type { ChannelConfig } from "./config.ts";
+import { type Database, getDay, listCounts } from "./database.ts";
+import { readIcon } from "./icon.ts";
+import { type Actor, listActivity, logChannel, readLastLive } from "./log.ts";
+
+export type { Release };
+
+type CheckAccess = () => Promise<unknown>;
+
+const DAYS_SHOWN = 14;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** A channel with what the dashboard knows about it: who changed it, and how many devices opened it. */
+export const openChannel = (config: ChannelConfig, database: Database, storage?: Storage) => {
+  const { name, organization, id, address } = config;
+  const channel = manageChannel(config, storage);
+
+  const log = (entry: Omit<Parameters<typeof logChannel>[2], "channel">) =>
+    logChannel(database, organization, { channel: name, ...entry });
+
+  const logOutsideChange = (live: Release | null) => {
+    const known = readLastLive(database, name);
+    const release = { version: live?.version ?? null, revision: live?.revision ?? null };
+
+    if ((known?.revision ?? null) !== release.revision || (known?.version ?? null) !== release.version) {
+      log({ action: "changed", ...release });
+    }
+  };
+
+  return {
+    name,
+    organization,
+    id,
+
+    read: async () => {
+      const { seen: activity, ...details } = await channel.read((live) => {
+        logOutsideChange(live);
+
+        return listActivity(database, organization, name);
+      });
+
+      return {
+        name,
+        id,
+        address,
+        ...details,
+        days: Array.from({ length: DAYS_SHOWN }, (_, index) =>
+          getDay(new Date(Date.now() - (DAYS_SHOWN - 1 - index) * DAY_MS)),
+        ),
+        counts: listCounts(database, name, getDay(new Date(Date.now() - (DAYS_SHOWN - 1) * DAY_MS))),
+        activity,
+      };
+    },
+
+    readIcon: async () => {
+      const { snapshot, revision } = await channel.openNewest();
+
+      return readIcon(snapshot, revision);
+    },
+
+    makeLive: (revision: string, actor: Actor, checkAccess: CheckAccess) =>
+      channel.makeLive(revision, {
+        checkAccess,
+        onDone: (release) => log({ action: "live", ...actor, ...release }),
+      }),
+
+    turnOff: (actor: Actor, checkAccess: CheckAccess) =>
+      channel.turnOff({
+        onLive: logOutsideChange,
+        checkAccess,
+        onDone: () => log({ action: "off", ...actor, version: null, revision: null }),
+      }),
+
+    /** The private key stays where the app is built, so a version from here never has a signature. */
+    upload: async (version: string, files: readonly StoredFile[], actor: Actor, checkAccess: CheckAccess) => {
+      const { revision, isSigned } = await channel.upload(
+        { version, source: files },
+        { checkAccess, onDone: (release) => log({ action: "uploaded", ...actor, ...release }) },
+      );
+
+      return { version, revision, isSigned };
+    },
+  };
+};
+
+export type Channel = ReturnType<typeof openChannel>;
+
+export type ChannelDetails = Awaited<ReturnType<Channel["read"]>>;

@@ -1,4 +1,4 @@
-"""Records docs/update.webp: an installed app, a real `qml-ota publish`, and the next start of the app.
+"""Records docs/update.webp: an installed app, a real `quilm publish`, and the next start of the app.
 
 Needs PyQt5, Bun and ffmpeg. Qt gets a clock that moves by one step for each frame, so a slow computer
 records the same frames as a fast one.
@@ -108,7 +108,7 @@ Rectangle {
     }
 }
 """ % (
-    " ".join(["qml-ota", *COMMAND]), " ".join(FOLDERS),
+    " ".join(["quilm", *COMMAND]), " ".join(FOLDERS),
     WIDTH * SCALE, HEIGHT * SCALE, SCALE, SCALE, SCALE,
 )
 

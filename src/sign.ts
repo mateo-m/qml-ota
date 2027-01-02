@@ -27,7 +27,9 @@ const readPrivateKey = (text: string) => {
 
 /** The public key of a private key, as the launcher wants it. */
 export const readPublicKey = (privateKey: string) =>
-  Buffer.from(`${createPublicKey(readPrivateKey(privateKey)).export({ format: "jwk" }).x}`, "base64url").toString("hex");
+  Buffer.from(`${createPublicKey(readPrivateKey(privateKey)).export({ format: "jwk" }).x}`, "base64url").toString(
+    "hex",
+  );
 
 /** Makes a new key pair. Keep the private key out of the app and out of its repository. */
 export const createKeyPair = (): KeyPair => {
@@ -50,23 +52,31 @@ export const signRelease = (release: Release, privateKeys: readonly string[]) =>
   const length = addresses.reduce((sum, address) => (address.startsWith("data:,") ? sum + address.length : sum), 0);
 
   if (length > MOST_CHARACTERS) {
-    throw new Error(`The signed update is too large for Qt: ${length} characters in the addresses of its code, and the limit is ${MOST_CHARACTERS}`);
+    throw new Error(
+      `The signed update is too large for Qt: ${length} characters in the addresses of its code, and the limit is ${MOST_CHARACTERS}`,
+    );
   }
 
   if (measureList(release.files) > MOST_STATEMENT) {
-    throw new Error(`The signed update has too many files: ${release.files.length} with ${measureList(release.files)} characters in their list, and the limit is ${MOST_STATEMENT}`);
+    throw new Error(
+      `The signed update has too many files: ${release.files.length} with ${measureList(release.files)} characters in their list, and the limit is ${MOST_STATEMENT}`,
+    );
   }
 
   const hashes = release.files.map(({ text }) => createHash("sha256").update(text).digest("hex"));
   const statement = Buffer.from(createStatement(release, hashes));
-  const signatures = privateKeys.map((key) => [readPublicKey(key), sign(null, statement, readPrivateKey(key)).toString("hex")]);
+  const signatures = privateKeys.map((key): [string, string] => [
+    readPublicKey(key),
+    sign(null, statement, readPrivateKey(key)).toString("hex"),
+  ]);
 
   const text = `${JSON.stringify({ signatures: Object.fromEntries(signatures), files: release.files }).replace(
     /[^\0-~]/g,
     (character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`,
   )}\n`;
 
-  if (text.length > MOST_TEXT) throw new Error(`The signed update is too large: ${text.length} characters, and the limit is ${MOST_TEXT}`);
+  if (text.length > MOST_TEXT)
+    throw new Error(`The signed update is too large: ${text.length} characters, and the limit is ${MOST_TEXT}`);
 
   return text;
 };

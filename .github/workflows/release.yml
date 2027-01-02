@@ -11,8 +11,32 @@ jobs:
   check:
     uses: ./.github/workflows/ci.yml
 
-  release:
+  image:
     needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check that the tag is the package version
+        run: test "$GITHUB_REF_NAME" = "v$(jq -r .version package.json)"
+      - name: Build the image of the dashboard and publish it
+        env:
+          IMAGE: ghcr.io/${{ github.repository_owner }}/quilm-dashboard
+          TOKEN: ${{ github.token }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker buildx create --use
+          tags=(-t "$IMAGE:${GITHUB_REF_NAME#v}")
+          # Neither a version such as 1.0.0-beta.1 nor a fix for an older version is the latest one.
+          newest=$(git ls-remote --tags --refs origin 'v*' | sed 's|.*/v||' | grep -v - | sort -V | tail -n 1)
+          if [ "$GITHUB_REF_NAME" = "v$newest" ]; then tags+=(-t "$IMAGE:latest"); fi
+          docker buildx build --push --platform linux/amd64,linux/arm64 -f dashboard/Dockerfile "${tags[@]}" .
+
+  release:
+    needs: [check, image]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -24,6 +48,4 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: package
-      - name: Check that the tag is the package version
-        run: test -f "qml-ota-${GITHUB_REF_NAME#v}.tgz"
-      - run: gh release create "$GITHUB_REF_NAME" "qml-ota-${GITHUB_REF_NAME#v}.zip" "qml-ota-${GITHUB_REF_NAME#v}.tgz" --verify-tag --title "$GITHUB_REF_NAME" --generate-notes
+      - run: gh release create "$GITHUB_REF_NAME" "quilm-${GITHUB_REF_NAME#v}.zip" "quilm-${GITHUB_REF_NAME#v}.tgz" --verify-tag --title "$GITHUB_REF_NAME" --generate-notes

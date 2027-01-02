@@ -3,20 +3,21 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { basename, dirname, join } from "node:path";
 
 import { type AppFile, type LinkedApp, linkApp } from "./link.js";
+import { hasPrivateKey } from "./secret.js";
 import { signRelease } from "./sign.js";
 
 const API = 1;
 
 const ID = /^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$/;
 
-const VERSION = /^\d{1,5}\.\d{1,5}\.\d{1,5}$/;
+export const VERSION = /^\d{1,5}\.\d{1,5}\.\d{1,5}$/;
 
-const REVISION = /^[a-f0-9]{16,64}$/;
+export const REVISION = /^[a-f0-9]{16,64}$/;
 
 const ENTRY = /^[A-Z][A-Za-z0-9_]*\.qml$/;
 
 // GitHub Pages leaves out names that start with a dot or an underscore, and Windows cannot keep a name that ends with a dot.
-const SERVABLE_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)*$/;
+export const SERVABLE_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)*$/;
 
 export type Update = {
   /** The identifier of the app, as in its manifest. */
@@ -53,13 +54,18 @@ export const listFiles = (folder: string) =>
 const readFiles = (folder: string, paths: readonly string[]): AppFile[] =>
   [...new Set(paths)].sort().map((path) => ({ path, bytes: readFileSync(join(folder, path)) }));
 
-// The start of a key in the PEM format, also in the quotes of some code.
-const PRIVATE_KEY = /PRIVATE KEY-----(?:\\[nr]|[\s"'`+,\\])*[A-Za-z0-9+/]{16}/;
-
 // CMake writes these lines. With `prefer`, Qt 6 takes the types of the folder from the installed app and not from the update. Qt never finds a `plugin` over HTTP, and then opens nothing.
 const removeInstalled = ({ path, bytes }: AppFile): AppFile =>
   basename(path) === "qmldir"
-    ? { path, bytes: Buffer.from(Buffer.from(bytes).toString("latin1").replace(/^[ \t]*(?:prefer|(?:optional[ \t]+)?plugin)[ \t].*$/gm, ""), "latin1") }
+    ? {
+        path,
+        bytes: Buffer.from(
+          Buffer.from(bytes)
+            .toString("latin1")
+            .replace(/^[ \t]*(?:prefer|(?:optional[ \t]+)?plugin)[ \t].*$/gm, ""),
+          "latin1",
+        ),
+      }
     : { path, bytes };
 
 const hashFiles = (files: readonly AppFile[]) => {
@@ -100,7 +106,7 @@ export const publishUpdate = (update: Update): PublishedUpdate => {
 
   check("revision", revision, REVISION);
 
-  if (files.some(({ bytes }) => PRIVATE_KEY.test(Buffer.from(bytes).toString("latin1")))) {
+  if (files.some(({ bytes }) => hasPrivateKey(bytes))) {
     throw new Error("The files of the update include a private key");
   }
 
@@ -130,10 +136,11 @@ export const publishUpdate = (update: Update): PublishedUpdate => {
 
   if (signed) writeFileSync(join(channelFolder, nameSignedFile(revision)), signed);
 
-  writeFileSync(
-    join(channelFolder, "current.json"),
-    `${JSON.stringify({ id, api: API, version, revision })}\n`,
-  );
+  const release = `${JSON.stringify({ id, api: API, version, revision })}\n`;
+
+  // `current.json` only knows the newest version. This copy keeps the version number of each revision, for the way back.
+  writeFileSync(join(channelFolder, `${revision}.json`), release);
+  writeFileSync(join(channelFolder, "current.json"), release);
 
   return { revision, folder, leftOut: linked?.leftOut ?? [], warnings: linked?.warnings ?? [] };
 };

@@ -85,3 +85,27 @@ function countFailures(record, revision) {
 
     return parts && parts[1] === revision ? Number(parts[2]) : 0;
 }
+
+// An answer without an end would fill the memory. Qt reads on after abort(), but it keeps nothing. In Qt 5.15, abort() in the event of the headers stops the app, so call this after the event. Before the headers, abort() while the HTTP/2 connection opens blocks every later request to that host.
+function stopAnswer(xhr) {
+    if (xhr.readyState === XMLHttpRequest.HEADERS_RECEIVED || xhr.readyState === XMLHttpRequest.LOADING) xhr.abort();
+}
+
+// The day in UTC, such as "2026-01-31".
+function getDay() {
+    return new Date().toISOString().slice(0, 10);
+}
+
+// The record of a day is a text such as "2026-01-31 1.0.1:opened 1.0.2:failed". It stays on the device.
+function hasReport(record, day, version, outcome) {
+    var parts = record.split(" ");
+
+    return parts[0] === day && parts.indexOf(version + ":" + outcome) > 0;
+}
+
+// An answer can come after midnight. The record then already belongs to the next day.
+function addReport(record, day, today, version, outcome) {
+    if (day !== today) return record;
+
+    return (record.split(" ")[0] === day ? record : day) + " " + version + ":" + outcome;
+}

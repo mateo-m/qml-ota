@@ -12,6 +12,7 @@ Application {
         id: saved
 
         property string otaFailures
+        property string otaReports
         property string tries
         property int count
 

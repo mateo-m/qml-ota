@@ -1,0 +1,17 @@
+[run]
+# Windows always runs the scripts in this shell, and the one of Linux finds no files for `server/**/*.ts`.
+shell = "bun"
+
+[fmt]
+printWidth = 120
+ignorePatterns = ["migrations/"]
+
+[lint]
+typeAware = true
+plugins = ["./lint/plugin.js"]
+
+[lint.rules]
+"local/no-raw-sql" = "error"
+"local/explain-disable" = "error"
+# Without `await` too, an async function turns an exception into a rejected promise.
+"@typescript-eslint/require-await" = "off"

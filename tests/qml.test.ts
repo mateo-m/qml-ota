@@ -1,11 +1,14 @@
 import { afterAll, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { createChannels } from "./channels.js";
 
-const TESTS = ["tst_release", "tst_check", "tst_loader", "tst_signed", "tst_plain", "tst_old_launchers"];
+const TESTS = ["tst_release", "tst_check", "tst_loader", "tst_signed", "tst_reports", "tst_plain", "tst_old_launchers"];
+
+// A suite needs about 80 MB. An app that keeps the large answer to a report needs more than 340 MB.
+const MOST_MEMORY_KB = 250_000;
 
 // QT_PYTHON is a Python with the PyQt5 or the PySide6 wheel, for a computer without the Qt tools. QT_BIN is the folder of those tools.
 const python = process.env.QT_PYTHON;
@@ -14,9 +17,17 @@ const runner = python
   ? [python, join(import.meta.dir, "qmltestrunner.py")]
   : [join(process.env.QT_BIN ?? "/usr/lib/qt5/bin", "qmltestrunner")];
 
-const folder = mkdtempSync(join(tmpdir(), "qml-ota-"));
+const folder = mkdtempSync(join(tmpdir(), "quilm-"));
 
-const server = createChannels(folder);
+let pid = 0;
+
+let memory: number | undefined;
+
+const server = createChannels(folder, () => {
+  // Only Linux has this file. The `resourceUsage` of Bun can also give the memory of this process, which started the other one.
+  if (process.platform === "linux")
+    memory = Number(/VmHWM:\s*(\d+)/.exec(readFileSync(`/proc/${pid}/status`, "utf8"))?.[1]);
+});
 
 afterAll(async () => {
   await server.stop(true);
@@ -43,6 +54,9 @@ test.each(TESTS)(
         stdio: ["ignore", "pipe", "pipe"],
       },
     );
+
+    pid = run.pid;
+
     const [output, errors, code] = await Promise.all([
       new Response(run.stdout).text(),
       new Response(run.stderr).text(),
@@ -54,6 +68,7 @@ test.each(TESTS)(
     expect(code).toBe(0);
     // qmltestrunner adds two passed tests of its own, and a file that it cannot open must not pass.
     expect(Number(passed)).toBeGreaterThan(2);
+    if (name === "tst_reports" && process.platform === "linux") expect(memory).toBeLessThan(MOST_MEMORY_KB);
   },
   120_000,
 );
