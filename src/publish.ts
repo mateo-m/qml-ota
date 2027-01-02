@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
 import {
@@ -15,10 +15,11 @@ import {
   writeRelease,
 } from "./current.js";
 import { DEVICES, parseDevices } from "./devices.js";
+import { readTrust } from "./launcher.js";
 import { type AppFile, type LinkedApp, linkApp } from "./link.js";
 import { hasPrivateKey } from "./secret.js";
 import { createParts, readPublicKey, signRelease } from "./sign.js";
-import { checkTrust, readTrust } from "./trust.js";
+import { checkTrust } from "./trust.js";
 
 const ID = /^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$/;
 
@@ -62,7 +63,9 @@ export type PublishedUpdate = {
   readonly folder: string;
   /** The files that a launcher with a public key or with `keep` cannot open, and why. */
   readonly leftOut: LinkedApp["leftOut"];
-  /** The launchers that trust only one key, and the places where a launcher with a public key or with `keep` can show something else. */
+  /** The launchers that trust only one key, or that refuse this update. */
+  readonly keyWarnings: readonly string[];
+  /** The places where a launcher with a public key or with `keep` can show something else, with the file and the line. */
   readonly warnings: LinkedApp["warnings"];
   /** Why a launcher with `keep` cannot keep this update. It downloads the update at each start then. */
   readonly keepProblem: string | null;
@@ -160,9 +163,9 @@ const makeParts = (release: Identity, link: () => LinkedApp, privateKeys: readon
 };
 
 /** The public keys with a signature in this file. */
-const readSigners = (path: string) => {
+export const readSigners = (bytes: Uint8Array | null) => {
   try {
-    return Object.keys((JSON.parse(readFileSync(path, "utf8")) as { signatures: object }).signatures);
+    return Object.keys((JSON.parse(Buffer.from(bytes ?? []).toString()) as { signatures: object }).signatures);
   } catch {
     return [];
   }
@@ -179,14 +182,17 @@ const writeParts = (
   for (const [hash, text] of parts) replaceFile(join(channelFolder, namePart(hash)), text);
 
   // A launcher without a key opens the signed list too.
-  if (isSigned || readSigners(path).length === 0) replaceFile(path, list);
+  if (isSigned || readSigners(existsSync(path) ? readFileSync(path) : null).length === 0) replaceFile(path, list);
 };
 
 const readLauncher = (path: string) => {
-  const found = readTrust([{ path, bytes: readFileSync(path) }]);
+  const isFile = statSync(path, { throwIfNoEntry: false })?.isFile();
+  const found = isFile ? readTrust([{ path, bytes: readFileSync(path) }]) : [];
 
   if (found.length === 0 || found.some(({ keys }) => keys === null))
-    throw new Error("Cannot read publicKeys in the file of the launcher. Write them there as a list of texts");
+    throw new Error(
+      "Cannot read publicKeys of the launcher. Give --launcher the path of the QML file with UpdateLoader, and write its publicKeys there as a list of texts",
+    );
 
   return found;
 };
@@ -228,7 +234,7 @@ export const publishUpdate = (update: Update): PublishedUpdate => {
 
     // The signature and the parts name one version number, and a launcher refuses them for another one.
     throw new Error(
-      `Devices get these files as version ${target.version}. Publish them with that version, or with another revision`,
+      `Devices get these files as version ${target.version}. Publish them with that version, or give the new version another --revision`,
     );
   }
 
@@ -237,8 +243,9 @@ export const publishUpdate = (update: Update): PublishedUpdate => {
   }
 
   const signers = privateKeys.map(readPublicKey);
-  const trustWarnings = checkTrust(update.launcher ? readLauncher(update.launcher) : readTrust(files), signers);
-  const removed = readSigners(join(channelFolder, nameSignedFile(revision))).filter((key) => !signers.includes(key));
+  const apps = update.launcher === undefined ? readTrust(files) : readLauncher(update.launcher);
+  const keyWarnings = checkTrust(apps, signers);
+  const removed = readSigners(readFile(nameSignedFile(revision))).filter((key) => !signers.includes(key));
 
   if (
     signers.length > 0 &&
@@ -246,7 +253,7 @@ export const publishUpdate = (update: Update): PublishedUpdate => {
     [before.live, before.rollout].some((now) => now?.revision === revision)
   )
     throw new Error(
-      `Devices have this version now, with a signature of ${removed.join(" and ")}. An app that trusts only that key would refuse it without that signature. Sign it with that key too, or publish another version`,
+      `Devices have this version now, with a signature of ${removed.join(" and ")}. An app that trusts only that key would refuse it without that signature. Sign it with that key too, or publish another version with another --revision`,
     );
 
   const release = { id, api: API, version, revision };
@@ -286,7 +293,8 @@ export const publishUpdate = (update: Update): PublishedUpdate => {
     revision,
     folder,
     leftOut: (signed ?? linked)?.leftOut ?? [],
-    warnings: [...trustWarnings, ...((signed ?? linked)?.warnings ?? [])],
+    keyWarnings,
+    warnings: (signed ?? linked)?.warnings ?? [],
     keepProblem,
     live: current.live,
   };

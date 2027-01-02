@@ -265,6 +265,23 @@ describe("an agent on a computer with the private key", () => {
     expect((await upload(client, "1.0.1", source)).warnings.join("\n")).toContain("trusts only one key");
   });
 
+  test("keeps each signature when it repairs a version", async () => {
+    const source = build("the app");
+    const signed = await connectWithFile("--key", writeKey());
+    const { revision } = await upload(signed, "1.0.1", source);
+    const readFiles = () => readFileSync(join(folder, `site/clock/${revision}.signed.json`), "utf8");
+    const before = readFiles();
+
+    writeFileSync(join(folder, `site/clock/${revision}.parts.json`), "{");
+
+    const other = await connectWithFile("--key", writeKey());
+
+    expect(
+      (await call(other, "upload_version", { channel: "clock", version: "1.0.1", folder: source })).text,
+    ).toContain("Sign them with that key too.");
+    expect(readFiles()).toBe(before);
+  });
+
   test("says why a launcher cannot keep a version on the device", async () => {
     const source = build("the app");
 

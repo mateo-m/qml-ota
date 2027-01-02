@@ -92,7 +92,7 @@ const makeKey = (path: string) => {
   try {
     writeFileSync(path, privateKey, { flag: "wx", mode: 0o600 });
   } catch {
-    throw new Error("Cannot write the key file. Give --key a path in a folder that exists");
+    throw new Error("Cannot write the key file. Give --key a path in a folder that exists and that you can write to");
   }
 
   return publicKey;
@@ -130,20 +130,21 @@ const showKeys = ([main = "", ...others]: readonly string[]) => {
 
   const { dir, name, ext } = parse(main);
   const backups = isAlone ? [join(dir, `${name}-backup${ext}`)] : others;
-  const backupNames = backups.map((path) => basename(path)).join(" and ");
+  const found = backups.find((path) => existsSync(path));
 
-  if (isAlone && backups.some((path) => existsSync(path)))
+  // Installed apps do not trust a new main key.
+  if (!existsSync(main) && found !== undefined)
     throw new Error(
-      `${backupNames} is here, but ${basename(main)} is not. If you lost the main key, use the backup key in its place: ${KEYS_PAGE}#when-you-lose-the-main-key`,
+      `${found} is here, but the file of the main key, the first --key, is not. If you lost the main key, use the backup key in its place: ${KEYS_PAGE}#when-you-lose-the-main-key`,
     );
 
   const paths = [main, ...backups];
   const { publicKeys, made } = makeKeys(paths);
 
-  for (const path of made) console.error(`Made ${basename(path)}. Keep it secret, and out of the repository.`);
+  for (const path of made) console.error(`Made ${path}. Keep it secret, and out of the repository.`);
 
   console.error(
-    `Sign each update with ${basename(main)}. Move ${backupNames} to a safe place that is not on this computer.`,
+    `Sign each update with ${main}. Move ${backups.join(" and ")} to a safe place that is not on this computer.`,
   );
   console.error("Give these public keys to the launcher, before people install the package:\n");
 
@@ -195,7 +196,7 @@ const readCommand = (args: readonly string[]): (() => void | Promise<void>) | nu
   const { id, version, entry, source, channel, revision, address, key = [], channels, dashboard } = values;
   const [keyFile] = key;
 
-  if (command === "key" && keyFile) return () => showKeys(key);
+  if (command === "key" && keyFile && files.length === 0) return () => showKeys(key);
 
   if (command === "check" && channel && address) {
     return async () => {
@@ -285,6 +286,7 @@ const readCommand = (args: readonly string[]): (() => void | Promise<void>) | nu
       ...published.warnings.map((warning) => `Warning: ${warning}`),
     ];
 
+    for (const warning of published.keyWarnings) console.error(`Warning: ${warning}`);
     if (published.keepProblem !== null) console.error(published.keepProblem);
 
     if (isSigned || values.details) for (const note of notes) console.error(note);
