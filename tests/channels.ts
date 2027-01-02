@@ -15,7 +15,7 @@ const LATE_MS = 400;
 
 const GONE = Symbol("the server has no such file");
 
-const LARGE_ANSWER_MB = 200;
+const LARGE_ANSWER_MB = 300;
 
 const ENDLESS = Symbol("the server never stops to send");
 
@@ -282,16 +282,21 @@ export const createChannels = (folder: string) => {
     return new Response(new ReadableStream({ start, cancel: () => clearInterval(timer) }));
   };
 
-  // It never ends. Qt goes on reading an answer that the launcher stopped, so only the memory of the app shows the difference.
+  // It never ends. Qt goes on reading an answer that the launcher stopped, so only the memory of the app shows the difference. Without the pause, Qt reads too fast to stop.
   const sendLargeAnswer = (onsent: () => void) => {
+    let timer: Timer;
     let left = LARGE_ANSWER_MB;
-    const pull = (controller: ReadableStreamDefaultController) => {
-      if (left === 0) onsent();
-      else controller.enqueue(new Uint8Array(1_000_000));
-      left -= 1;
+    const start = (controller: ReadableStreamDefaultController) => {
+      timer = setInterval(() => {
+        controller.enqueue(new Uint8Array(1_000_000));
+        left -= 1;
+        if (left > 0) return;
+        clearInterval(timer);
+        onsent();
+      }, 10);
     };
 
-    return new Response(new ReadableStream({ pull }));
+    return new Response(new ReadableStream({ start, cancel: () => clearInterval(timer) }));
   };
 
   rmSync(folder, { recursive: true, force: true });

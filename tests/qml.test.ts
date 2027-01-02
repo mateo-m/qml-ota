@@ -7,8 +7,8 @@ import { createChannels } from "./channels.js";
 
 const TESTS = ["tst_release", "tst_check", "tst_loader", "tst_signed", "tst_reports", "tst_plain", "tst_old_launchers"];
 
-// A suite needs about 100 MB. An app that keeps the large answer to a report needs more than 2 GB.
-const MOST_MEMORY = 400_000_000;
+// A suite needs up to 110 MB. An app that keeps the large answer to a report needs more than 340 MB.
+const MOST_MEMORY = 250_000_000;
 
 // QT_PYTHON is a Python with the PyQt5 or the PySide6 wheel, for a computer without the Qt tools. QT_BIN is the folder of those tools.
 const python = process.env.QT_PYTHON;
