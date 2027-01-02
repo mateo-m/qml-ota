@@ -36,6 +36,21 @@ const findProblem = async (address: string, expected: Uint8Array, signal: AbortS
   }
 };
 
+/** What the host serves in another way than these files. */
+export const findProblems = async (
+  channel: string,
+  files: readonly { readonly path: string; readonly read: () => Uint8Array }[],
+  signal?: AbortSignal,
+) => {
+  const answers = await runEach(files, async ({ path, read }) => {
+    const problem = await findProblem(channel + path, read(), signal ?? null);
+
+    return problem && `${path}: ${problem}`;
+  });
+
+  return answers.filter((answer) => answer !== null).sort();
+};
+
 export type CheckedUpdate = {
   readonly revision: string;
   /** Whether launchers already get this revision, because the host serves the same `current.json`. */
@@ -59,20 +74,17 @@ export const checkChannel = async ({ channelFolder, channel, revision, signal }:
   if (!REVISION.test(checked) || !existsSync(join(channelFolder, checked)))
     throw new Error(`There is no version ${checked} in ${channelFolder}`);
 
-  const compare = (path: string, expected: Uint8Array) => findProblem(channel + path, expected, signal ?? null);
+  const files = listRevision(channelFolder, checked).map((path) => ({
+    path,
+    read: () => readFileSync(join(channelFolder, path)),
+  }));
+  const problems = await findProblems(channel, files, signal);
 
-  const answers = await runEach(listRevision(channelFolder, checked), async (path) => {
-    const problem = await compare(path, readFileSync(join(channelFolder, path)));
-
-    return problem && `${path}: ${problem}`;
-  });
-  const problems = answers.filter((answer) => answer !== null);
-
-  if (problems.length > 0)
-    throw new Error(`The host does not serve the published files:\n${problems.sort().join("\n")}`);
+  if (problems.length > 0) throw new Error(`The host does not serve the published files:\n${problems.join("\n")}`);
 
   const isNamed = current !== null && (checked === live || checked === rollout?.revision);
-  const isCurrent = isNamed && (await compare(`${CURRENT}?check=${Date.now()}`, current)) === null;
+  const isCurrent =
+    isNamed && (await findProblem(`${channel}${CURRENT}?check=${Date.now()}`, current, signal ?? null)) === null;
 
   signal?.throwIfAborted();
 

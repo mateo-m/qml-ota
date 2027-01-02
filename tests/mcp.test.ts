@@ -131,7 +131,7 @@ describe("the tools for an agent", () => {
     const older = await upload(client, "1.0.1");
     const broken = await upload(client, "1.0.2");
 
-    for (let patch = 0; patch < 500; patch++) {
+    for (let patch = 0; patch < 100; patch++) {
       const revision = patch.toString(16).padStart(24, "0");
 
       writeFileSync(

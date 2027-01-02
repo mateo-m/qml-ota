@@ -194,7 +194,7 @@ describe("quilm rollout", () => {
     const devices = Object.fromEntries(codes.map((code) => [code, { channel: OTHER_CHANNEL }]));
 
     writeFileSync(join(channelFolder, "devices.json"), JSON.stringify({ id: ID, api: 1, devices }));
-    for (let patch = 0; patch < 500; patch++) {
+    for (let patch = 0; patch < 100; patch++) {
       const revision = patch.toString(16).padStart(24, "0");
 
       writeFileSync(

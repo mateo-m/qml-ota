@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { readAtMost } from "./answer.js";
-import { checkChannel } from "./check.js";
+import { findProblems } from "./check.js";
 import type { ChannelConfig } from "./config.js";
 import {
   CURRENT,
@@ -223,7 +223,7 @@ export const manageChannel = (
     };
   };
 
-  /** Downloads the whole version from the host, as a launcher would. */
+  /** Downloads the whole version from the host, as a launcher would. It needs no disk, which can be full. */
   const checkHost = async (snapshot: Snapshot, revision: string) => {
     const list = await snapshot.read(namePartsFile(revision));
     const isOwn = (path: string) =>
@@ -251,32 +251,24 @@ export const manageChannel = (
       );
     }
 
-    const files = await readFiles(snapshot, paths);
+    const files = (await readFiles(snapshot, paths)).map(({ path, bytes }) => ({ path, read: () => bytes }));
+    const signal = AbortSignal.timeout(CHECK_MINUTES * 60_000);
+    const problems = await findProblems(address, files, signal);
 
-    await withFolder(async (folder) => {
-      for (const file of files) writeFile(folder, file);
+    if (signal.aborted) {
+      throw new Problem(
+        409,
+        `The host did not send all files of this version within ${CHECK_MINUTES} minutes. Nothing changed. Try again in a minute.`,
+      );
+    }
 
-      const signal = AbortSignal.timeout(CHECK_MINUTES * 60_000);
-
-      try {
-        await checkChannel({ channelFolder: folder, channel: address, revision, signal });
-      } catch (error) {
-        if (signal.aborted) {
-          throw new Problem(
-            409,
-            `The host did not send all files of this version within ${CHECK_MINUTES} minutes. Nothing changed. Try again in a minute.`,
-          );
-        }
-
-        const [, ...details] = error instanceof Error ? error.message.split("\n") : [];
-
-        throw new Problem(
-          409,
-          "The host does not serve all files of this version yet. Nothing changed. Try again in a minute.",
-          details,
-        );
-      }
-    });
+    if (problems.length > 0) {
+      throw new Problem(
+        409,
+        "The host does not serve all files of this version yet. Nothing changed. Try again in a minute.",
+        problems,
+      );
+    }
   };
 
   return {

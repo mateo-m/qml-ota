@@ -185,7 +185,10 @@ describe("the github storage", () => {
       github.setMostListed(3);
     });
 
-    afterEach(() => github.setMostListed(Number.POSITIVE_INFINITY));
+    afterEach(() => {
+      github.setMostListed(Number.POSITIVE_INFINITY);
+      github.setMostRequests(Number.POSITIVE_INFINITY);
+    });
 
     test("goes back to an older version, and turns updates off", async () => {
       await write(large, "current.json", "older");
@@ -203,6 +206,23 @@ describe("the github storage", () => {
       await large.open();
       // Two for each of the branch, "large" and "large/clock".
       expect(github.requests.filter((request) => request === "GET /trees")).toHaveLength(6);
+    });
+
+    test("goes on after a try that GitHub stopped", async () => {
+      const other = createStorage({ type: "github", repository: "octocat/updates", path: "large/clock" });
+
+      // The branch itself, two for each of the three folders above the versions, and two of the four versions.
+      github.setMostRequests(9);
+      await expect(other.open()).rejects.toThrow("API rate limit exceeded");
+      github.setMostRequests(Number.POSITIVE_INFINITY);
+      github.requests.length = 0;
+      expect((await other.open()).paths).toContain("ddd/parts/Hand.qml");
+      expect(github.requests.filter((request) => request === "GET /trees")).toHaveLength(8);
+    });
+
+    test("says so when GitHub cannot list a single folder", async () => {
+      github.setMostListed(3, 3);
+      await expect(large.open()).rejects.toThrow("has a folder with too many files for GitHub to list");
     });
   });
 

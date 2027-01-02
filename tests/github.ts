@@ -24,6 +24,8 @@ export const createGitHub = (token: string) => {
   const requests: string[] = [];
   let beforeMove: (() => void) | null = null;
   let mostListed = Number.POSITIVE_INFINITY;
+  let mostInFolder = Number.POSITIVE_INFINITY;
+  let allowed = Number.POSITIVE_INFINITY;
 
   const addBlob = (bytes: Uint8Array<ArrayBuffer>) => {
     const sha = hash(bytes);
@@ -93,6 +95,9 @@ export const createGitHub = (token: string) => {
       return Response.json({ message: "Bad credentials" }, { status: 401 });
     }
 
+    if (allowed <= 0) return Response.json({ message: "API rate limit exceeded" }, { status: 403 });
+    allowed -= 1;
+
     if (kind?.startsWith("ref") && !BRANCHES.includes(decodeURIComponent(path.split("/heads/")[1] ?? ""))) {
       return Response.json({ message: "Not Found" }, { status: 404 });
     }
@@ -112,10 +117,9 @@ export const createGitHub = (token: string) => {
             return Response.json({ truncated: files.length > mostListed, tree: files.slice(0, mostListed) });
           }
 
-          return Response.json({
-            truncated: false,
-            tree: [...files.filter(({ path }) => !path.includes("/")), ...listFolders(readTree(sha))],
-          });
+          const level = [...files.filter(({ path }) => !path.includes("/")), ...listFolders(readTree(sha))];
+
+          return Response.json({ truncated: level.length > mostInFolder, tree: level.slice(0, mostInFolder) });
         }
       }
     }
@@ -171,9 +175,13 @@ export const createGitHub = (token: string) => {
     setBeforeMove: (action: (() => void) | null) => {
       beforeMove = action;
     },
-    /** GitHub cuts off the list of all files in a large branch. */
-    setMostListed: (most: number) => {
+    /** GitHub cuts off a list with more files, and the list of a single folder too. */
+    setMostListed: (most: number, inFolder = Number.POSITIVE_INFINITY) => {
       mostListed = most;
+      mostInFolder = inFolder;
+    },
+    setMostRequests: (most: number) => {
+      allowed = most;
     },
     close: () => server.stop(true),
   };

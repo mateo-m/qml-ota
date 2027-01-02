@@ -54,8 +54,8 @@ export const createGitHubStorage = ({ repository, branch = "gh-pages", path: fol
   // Git names a blob after its content, so an entry never gets old.
   const releases = new Map<string, Uint8Array>();
   let last: { readonly commit: string; readonly snapshot: Snapshot } | null = null;
-  // The folders of the last snapshot. Git names a folder after its content too.
-  let folders = new Map<string, Tree>();
+  // The folders of the last snapshot, and of the tries since then that failed. Git names a folder after its content too.
+  const folders = new Map<string, Tree>();
 
   const ref = `heads/${branch.split("/").map(encodeURIComponent).join("/")}`;
 
@@ -127,12 +127,13 @@ export const createGitHubStorage = ({ repository, branch = "gh-pages", path: fol
   };
 
   /** GitHub cuts off the list of a large branch, and then wants a request for each folder. */
-  const listFolder = async (sha: string, folder: string, seen: Map<string, Tree>): Promise<Tree["tree"]> => {
+  const listFolder = async (sha: string, folder: string, seen: Set<string>): Promise<Tree["tree"]> => {
     const addFolder = ({ tree }: Tree) => tree.map((item) => ({ ...item, path: folder + item.path }));
     const all = folders.get(sha) ?? (await get<Tree>(`/git/trees/${sha}?recursive=1`));
 
     if (!all.truncated) {
-      if (folder !== "") seen.set(sha, all);
+      if (folder !== "") folders.set(sha, all);
+      seen.add(sha);
 
       return addFolder(all);
     }
@@ -152,10 +153,10 @@ export const createGitHubStorage = ({ repository, branch = "gh-pages", path: fol
   const openAt = async (head: string) => {
     if (last?.commit === head) return last.snapshot;
 
-    const seen = new Map<string, Tree>();
+    const seen = new Set<string>();
     const files = await listFolder(head, "", seen);
 
-    folders = seen;
+    for (const sha of folders.keys()) if (!seen.has(sha)) folders.delete(sha);
 
     const blobs = new Map(
       files
