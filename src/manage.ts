@@ -32,11 +32,18 @@ const ANSWER_MS = 10_000;
 
 const CHECK_MINUTES = 2;
 
+/** A launcher refuses a longer one. */
+const MOST_CHARACTERS = 1024;
+
 const parseRelease = (bytes: Uint8Array | null, id: string): Release | null => {
   if (!bytes) return null;
 
   try {
-    const release = JSON.parse(new TextDecoder().decode(bytes)) as Record<string, unknown> | null;
+    const text = new TextDecoder().decode(bytes);
+
+    if (text.length > MOST_CHARACTERS) return null;
+
+    const release = JSON.parse(text) as Record<string, unknown> | null;
     const { version, revision } = release ?? {};
 
     if (release?.id !== id || release.api !== 1) return null;
@@ -157,6 +164,9 @@ export const manageChannel = (
     const revisions = new Set(
       snapshot.paths.map((path) => path.split("/")[0] ?? "").filter((part) => REVISION.test(part)),
     );
+    // With hundreds of versions, a search in the list for each one would hold up the whole server.
+    const paths = new Set(snapshot.paths);
+    const isSigned = (revision: string) => paths.has(nameSignedFile(revision));
     const releases = await runEach([...revisions], async (revision) => {
       const release = parseRelease(await snapshot.read(`${revision}.json`), id);
 
@@ -165,14 +175,14 @@ export const manageChannel = (
     });
     const versions = releases
       .filter((release) => release !== null)
-      .map((release) => ({ ...release, isSigned: snapshot.paths.includes(nameSignedFile(release.revision)) }));
+      .map((release) => ({ ...release, isSigned: isSigned(release.revision) }));
 
     return {
       versions: versions.sort((first, second) => compareVersions(first.version, second.version)),
       /** Revisions from a publisher that did not write the copies of `current.json` yet. */
       unnamed: revisions.size - versions.length,
       /** Whether some devices can have a public key, and then open only signed versions. */
-      hasSigned: [...revisions].some((revision) => snapshot.paths.includes(nameSignedFile(revision))),
+      hasSigned: [...revisions].some(isSigned),
     };
   };
 

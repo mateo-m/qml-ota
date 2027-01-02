@@ -432,6 +432,15 @@ describe("a signed version", () => {
     expect(await dashboard.read()).toMatchObject({ versions: [{ version: "1.0.1", revision }], unnamed: 1 });
   });
 
+  test("cannot be live with a record that is too long for a launcher", async () => {
+    const revision = publishSigned("1.0.1");
+    const record = join(host.channelFolder, `${revision}.json`);
+
+    writeFileSync(record, readFileSync(record, "utf8").trimEnd().padEnd(1025));
+    expect((await makeLive(revision)).status).toBe(404);
+    expect(await dashboard.read()).toMatchObject({ versions: [], unnamed: 1 });
+  });
+
   test("keeps its number when its record is gone", async () => {
     const revision = publishSigned("1.0.1");
 
