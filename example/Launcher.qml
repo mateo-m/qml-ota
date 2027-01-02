@@ -6,6 +6,7 @@ Rectangle {
     id: launcher
 
     property string channel
+    property string reports
     property var saved: QtObject { property string otaFailures }
 
     color: "#101418"
@@ -15,6 +16,7 @@ Rectangle {
         applicationId: "org.example.clock"
         version: "1.0.0"
         channel: launcher.channel
+        reports: launcher.reports
         entry: Qt.resolvedUrl("app/Root.qml")
         settings: launcher.saved
         settingsReady: true
