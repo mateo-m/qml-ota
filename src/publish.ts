@@ -120,7 +120,10 @@ const makeParts = (release: Release, link: () => LinkedApp, privateKeys: readonl
 
     return { linked, parts: createParts({ ...release, files: linked.files }, privateKeys), keepProblem: null };
   } catch (error) {
-    return { linked: undefined, parts: undefined, keepProblem: error instanceof Error ? error.message : String(error) };
+    const reason = error instanceof Error ? error.message : String(error);
+    const keepProblem = `Apps with "keep: true" cannot keep this update on the device. ${reason}`;
+
+    return { linked: undefined, parts: undefined, keepProblem };
   }
 };
 

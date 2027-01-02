@@ -123,6 +123,8 @@ Item {
                 internal.database.transaction(function (transaction) {
                     transaction.executeSql("CREATE TABLE IF NOT EXISTS parts (hash TEXT PRIMARY KEY, text TEXT NOT NULL)");
                     transaction.executeSql("CREATE TABLE IF NOT EXISTS releases (channel TEXT NOT NULL, version TEXT NOT NULL, revision TEXT NOT NULL, key TEXT NOT NULL, files TEXT NOT NULL, opened INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (channel, revision))");
+                    // A new package can have another channel, and nothing else removes the updates of the old one.
+                    if (transaction.executeSql("DELETE FROM releases WHERE channel <> ?", [kept.channel]).rowsAffected > 0) internal.removeUnused(transaction);
                 });
             }
 
@@ -180,15 +182,22 @@ Item {
             limit.stop();
         }
 
+        // Qt cannot stop a request in a worker, so the open ones end with their worker.
+        function stop() {
+            internal.end();
+            downloader.active = false;
+            downloader.active = true;
+        }
+
         function endWithout(error) {
             console.error("quilm: cannot keep the update on the device: " + error);
-            internal.end();
+            internal.stop();
             kept.absent();
         }
 
         function refuse(problem) {
             console.error("quilm: refused the update: " + problem);
-            internal.end();
+            internal.stop();
             kept.refused();
         }
 
@@ -199,7 +208,8 @@ Item {
             else if (answer.kind === "absent") {
                 internal.end();
                 kept.absent();
-            } else {
+            } else if (answer.kind === "progress") limit.restart();
+            else {
                 try {
                     if (answer.kind === "parts") internal.saveParts(answer.parts);
                     else internal.saveRelease(answer.key, answer.files);
@@ -228,21 +238,25 @@ Item {
                 return;
             }
 
+            var address = answer.addresses[internal.entry];
+
+            // A new package can give another name to the entry.
+            if (!address) {
+                console.error("quilm: the update on the device has no " + internal.entry);
+                kept.unlinked();
+                return;
+            }
+
             internal.addresses = answer.addresses;
-            kept.linked(answer.addresses[internal.entry]);
+            kept.linked(address);
         }
     }
 
-    // Qt cannot stop a request in a worker, so a silent host gets a new worker.
     Timer {
         id: limit
 
         interval: kept.timeout
-        onTriggered: {
-            downloader.active = false;
-            downloader.active = true;
-            internal.refuse("the host stopped to answer");
-        }
+        onTriggered: internal.refuse("the host stopped to answer")
     }
 
     Loader {

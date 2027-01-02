@@ -112,10 +112,15 @@ FocusScope {
         property string record
         readonly property string kept: (internal.isSigned && (internal.isExposed || request.isOpen || (store.item !== null && store.item.isBusy)) ? Release.MARK : "") + internal.record
 
+        // This start waited for the download that goes on.
+        property bool isAwaited: false
+
         // The complete updates on the device that this launcher can open.
         property var stored: []
         // "idle", "checking", "downloading", "failed" or "done"
         property string search: "idle"
+        // The update for apply() stays when the host does not answer the next check.
+        property bool isOffered: false
         // What the next start opens. The installed version has an empty revision.
         property var newest: null
         // The update that apply() opens, while the version before it is still on the screen.
@@ -125,8 +130,8 @@ FocusScope {
 
         function save(record) {
             loader.settings[loader.failuresProperty] = record;
-            // Settings of Qt writes after 500 ms, and a hostile answer can stop the app before that.
-            if (!internal.isSigned || typeof loader.settings.sync !== "function") return;
+            // Settings of Qt writes after 500 ms, and an update or a hostile answer can stop the app before that.
+            if (typeof loader.settings.sync !== "function") return;
             loader.settings.setValue(loader.failuresProperty, record);
             loader.settings.sync();
         }
@@ -162,6 +167,7 @@ FocusScope {
 
                 return false;
             });
+            internal.candidates = internal.candidates.filter(internal.isStored);
         }
 
         function isStored(release) {
@@ -204,6 +210,7 @@ FocusScope {
         }
 
         function check() {
+            internal.isOffered = loader.updateStatus === "available";
             if (store.item) internal.search = "checking";
             request.start();
         }
@@ -215,15 +222,18 @@ FocusScope {
             if (release || isOff) {
                 internal.isUpToDate = release !== null && !isNewer;
                 internal.newest = isNewer ? release : { version: loader.version, revision: "" };
-                // The host went back to an older version, so the newer ones may not come back without a network.
-                internal.stored.forEach(function (other) {
-                    if (!isNewer || Release.compareVersions(other.version, release.version) > 0) store.item.forget(other.revision);
+
+                var place = isNewer ? internal.stored.map(function (other) { return other.revision; }).indexOf(release.revision) : -1;
+
+                // The host went back, so what it offered after this release may not come back without a network.
+                internal.stored.forEach(function (other, index) {
+                    if (!isNewer || index < place || Release.compareVersions(other.version, release.version) > 0) store.item.forget(other.revision);
                 });
                 internal.readStore();
             }
 
             if (isStarting) internal.chooseFirst(release, isNewer, isOff);
-            else internal.search = !release && !isOff ? "failed" : isNewer ? internal.searchNewest() : "done";
+            else internal.search = !release && !isOff ? (internal.isOffered ? "done" : "failed") : isNewer ? internal.searchNewest() : "done";
         }
 
         function chooseFirst(release, isNewer, isOff) {
@@ -242,6 +252,7 @@ FocusScope {
         function searchNewest() {
             if (Release.countFailures(internal.record, internal.newest.revision) >= Release.MOST_FAILURES) return "failed";
             if (internal.isStored(internal.newest) || (internal.isUpdate && internal.offered.revision === internal.newest.revision)) return "done";
+            internal.isAwaited = false;
             store.item.download(internal.newest, loader.publicKeys, internal.nameEntry());
 
             return store.item.isBusy ? "downloading" : "failed";
@@ -283,6 +294,7 @@ FocusScope {
                 if (internal.isFromHost) internal.openFromHost();
                 else {
                     internal.search = "downloading";
+                    internal.isAwaited = true;
                     store.item.download(next, loader.publicKeys, internal.nameEntry());
                 }
             }
@@ -312,7 +324,8 @@ FocusScope {
         function keepFailure() { internal.setFailures(internal.offered.revision, internal.failures + 1); }
 
         function setFailures(revision, failures) {
-            var known = internal.stored.concat(internal.newest || []).map(function (release) { return release.revision; });
+            // Without an answer of the host, each revision in the record can still be the newest one.
+            var known = internal.newest ? internal.stored.concat(internal.newest).map(function (release) { return release.revision; }) : Release.getRevisions(internal.record);
 
             internal.record = Release.setFailures(internal.record, revision, failures, known);
         }
@@ -482,6 +495,8 @@ FocusScope {
         }
         function onRefused() {
             internal.search = "failed";
+            // Without a count, each start would wait for the same download again.
+            if (internal.isAwaited) internal.setFailures(internal.newest.revision, Release.countFailures(internal.record, internal.newest.revision) + 1);
             if (internal.phase === "downloading") internal.fail();
         }
         function onLinked(address) { internal.openLinked(address); }

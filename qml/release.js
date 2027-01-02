@@ -84,11 +84,18 @@ function removeMark(record) {
 }
 
 // The record is a text such as "0123456789abcdef 1 fedcba9876543210 3", with the failures of each revision.
-function countFailures(record, revision) {
-    var parts = /^[a-f0-9]+ \d+( [a-f0-9]+ \d+)*$/.test(record) ? record.split(" ") : [];
-    var index = parts.indexOf(revision);
+function readRecord(record) {
+    return /^[a-f0-9]+ \d+( [a-f0-9]+ \d+)*$/.test(record) ? record.split(" ") : [];
+}
 
-    return index % 2 === 0 ? Number(parts[index + 1]) : 0;
+function getRevisions(record) {
+    return readRecord(record).filter(function (part, index) { return index % 2 === 0; });
+}
+
+function countFailures(record, revision) {
+    var index = getRevisions(record).indexOf(revision);
+
+    return index === -1 ? 0 : Number(readRecord(record)[index * 2 + 1]);
 }
 
 // A record with this number of failures, without the revisions that are not `known` any more.

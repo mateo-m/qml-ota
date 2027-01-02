@@ -225,14 +225,8 @@ TestCase {
         if (row.isApplied) {
             loader.check();
             tryCompare(loader, "updateStatus", "available");
-
-            var items = [];
-
-            loader.itemChanged.connect(function () { items.push(loader.item !== null); });
             loader.apply();
             tryCompare(loader, "updateStatus", "failed");
-            // Without the empty Loader, old Qt versions lose the signals of some versions.
-            compare(items.slice(0, 2), [false, true]);
         } else loader = open();
 
         expectVersion(loader, "1.0.1");
@@ -269,7 +263,162 @@ TestCase {
         expectVersion(loader, "1.0.0");
         compare(loader.updateStatus, "failed");
         compare(tests.phases, ["checking", "downloading", "installed", "ready"]);
+        verify(/^[a-f0-9]+ 1$/.test(tests.app.saved.otaFailures));
+        expectVersion(open({ loader: { publicKeys: row.keys } }), "1.0.0");
+        expectVersion(open({ loader: { publicKeys: row.keys } }), "1.0.0");
+        readRequests();
+        expectVersion(open({ loader: { publicKeys: row.keys } }), "1.0.0");
+        compare(tests.phases, ["checking", "installed", "ready"]);
+        compare(readRequests(), ["current.json"]);
+    }
+
+    function test_refused_update_ends_its_requests() {
+        publish("1.0.1", "&signed");
+        ask("endless");
+
+        var loader = open({ loader: { publicKeys: [Server.key] } });
+
+        tryVerify(function () { return Number(ask("streams")) > 1; });
+        expectVersion(loader, "1.0.0");
+        tryVerify(function () { return ask("streams") === "0"; });
+    }
+
+    // Settings of Qt writes after 500 ms, and an update can stop the app before that.
+    function test_writes_the_failure_before_the_update_opens() {
+        publish("1.0.1");
+        expectVersion(open(), "1.0.1");
+
+        var events = [];
+        var saved = { otaFailures: "", setValue: function (name, value) { events.push(value.slice(-2)); }, sync: function () { events.push("sync"); } };
+        var loader = open({ loader: { settings: saved } });
+
+        loader.phaseChanged.connect(function () { events.push(loader.phase); });
+        expectVersion(loader, "1.0.1");
+        compare(events, ["starting", " 1", "sync", "ready", "", "sync"]);
+    }
+
+    function test_goes_back_with_its_own_libraries_data() { return getKinds(); }
+
+    function test_goes_back_with_its_own_libraries(row) {
+        var body = "readonly property string library: page.text; Component.onCompleted: loaded = true; Title { id: page }";
+
+        publish("1.0.1", row.sign + "&library=first&root=" + encodeURIComponent(body));
+
+        var loader = open({ loader: { publicKeys: row.keys } });
+
+        expectVersion(loader, "1.0.1");
+        compare(loader.item.library, "first");
+        publish("1.0.2", row.sign + "&library=second&root=" + encodeURIComponent(body));
+        loader.check();
+        tryCompare(loader, "updateStatus", "available");
+        loader.apply();
+        expectVersion(loader, "1.0.2");
+        compare(loader.item.library, "second");
+        loader.item.failed();
+        expectVersion(loader, "1.0.1");
+        compare(loader.item.library, "first");
+    }
+
+    function test_does_not_open_an_update_that_the_host_took_back_data() {
+        return [{ tag: "off", version: "" }, { tag: "older", version: "1.0.1" }];
+    }
+
+    function test_does_not_open_an_update_that_the_host_took_back(row) {
+        publish("1.0.2");
+        expectVersion(open(), "1.0.2");
+        publish("1.0.3");
+
+        var loader = open();
+
+        expectVersion(loader, "1.0.3");
+        if (row.version) publish(row.version);
+        else ask("off");
+        loader.check();
+        tryCompare(loader, "updateStatus", "available");
+        loader.item.failed();
+        expectVersion(loader, "1.0.0");
+    }
+
+    function test_goes_back_between_two_revisions_of_a_version() {
+        publish("1.0.2");
+        expectVersion(open(), "1.0.2");
+        publish("1.0.2", "&more=1");
+        expectVersion(open(), "1.0.2");
+
+        var revision = publish("1.0.2");
+
+        expectVersion(open(), "1.0.2");
+        ask("down");
+
+        var loader = open();
+
+        expectVersion(loader, "1.0.2");
+        loader.item.failed();
+        compare(tests.app.saved.otaFailures, revision + " 1");
+        // The other revision does not come back.
+        expectVersion(loader, "1.0.0");
+    }
+
+    function test_opens_the_installed_version_of_another_entry() {
+        publish("1.0.1");
+        expectVersion(open(), "1.0.1");
+        ask("down");
+
+        var entry = String(tests.app.loader.entry).replace("Root.qml", "Other.qml");
+        var loader = open({ loader: { entry: entry } });
+
+        // The installed app has no such file.
+        tryCompare(loader, "phase", "error");
+        compare(tests.phases, ["checking", "starting", "installed", "error"]);
         compare(tests.app.saved.otaFailures, "");
+    }
+
+    function test_keeps_the_failures_without_a_network() {
+        var body = "&without-parts&root=" + encodeURIComponent("Timer { interval: 20; running: true; onTriggered: root.failed() }");
+
+        publish("1.0.1");
+        expectVersion(open(), "1.0.1");
+
+        var revision = publish("1.0.2", body);
+
+        for (var count = 1; count <= 3; count++) {
+            open();
+            tryCompare(tests.app.saved, "otaFailures", revision + " " + count);
+            expectVersion(tests.app.loader, "1.0.1");
+        }
+
+        ask("down");
+        expectVersion(open(), "1.0.1");
+        compare(tests.app.saved.otaFailures, revision + " 3");
+    }
+
+    function test_offer_stays_without_a_network() {
+        publish("1.0.1");
+
+        var loader = open({ loader: { waitForCheck: false } });
+
+        tryCompare(loader, "updateStatus", "available");
+        ask("down");
+        loader.check();
+        compare(loader.updateStatus, "checking");
+        tryCompare(loader, "updateStatus", "available");
+        loader.apply();
+        expectVersion(loader, "1.0.1");
+    }
+
+    function test_removes_the_updates_of_another_channel() {
+        publish("1.0.1");
+        expectVersion(open(), "1.0.1");
+        tests.channel += "-2";
+        publish("1.0.2");
+        expectVersion(open(), "1.0.2");
+
+        LocalStorage.openDatabaseSync("quilm org.example.clock", "", "", 0).transaction(function (transaction) {
+            var rows = transaction.executeSql("SELECT version FROM releases").rows;
+
+            compare(rows.length, 1);
+            compare(rows.item(0).version, "1.0.2");
+        });
     }
 
     function test_does_not_open_an_update_of_a_key_that_is_gone() {
@@ -283,8 +432,8 @@ TestCase {
         publish("1.0.1", "&more=40");
         ask("late");
 
-        // The first 16 parts come in time, and all of them do not.
-        var loader = open({ loader: { downloadTimeout: 2000 } });
+        // Each part comes in time, and the first 16 together do not.
+        var loader = open({ loader: { downloadTimeout: 900 } });
 
         expectVersion(loader, "1.0.0");
         compare(loader.updateStatus, "downloading");

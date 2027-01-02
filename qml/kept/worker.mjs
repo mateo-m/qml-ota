@@ -80,7 +80,7 @@ const download = (request, send, attempt) => {
             if (left === 0 || parts.length === MOST_PARTS) {
               send({ kind: "parts", parts, progress: 1 - left / missing.length });
               parts = [];
-            }
+            } else send({ kind: "progress" });
 
             if (left === 0) send({ kind: "complete", key, files });
             else getNext();

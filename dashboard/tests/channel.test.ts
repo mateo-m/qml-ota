@@ -242,7 +242,10 @@ describe("make live", () => {
         message: `The storage holds a damaged file: ${first}.parts.json. Nothing changed. Publish this version again.`,
       });
       expect(readCurrent()).toMatchObject({ version: "1.0.2" });
-      // The publisher repairs it.
+      // Both ways to publish repair it.
+      expect((await dashboard.upload("1.0.1", FILES)).status).toBe(200);
+      expect((await makeLive(first)).status).toBe(200);
+      writeFileSync(list, "{");
       host.publish("1.0.1", FILES);
       host.publish("1.0.2");
       expect((await makeLive(first)).status).toBe(200);

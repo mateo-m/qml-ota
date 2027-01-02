@@ -159,8 +159,7 @@ const readCommand = (args: readonly string[]): (() => void | Promise<void>) | nu
       ...published.warnings.map((warning) => `Warning: ${warning}`),
     ];
 
-    if (published.keepProblem !== null)
-      console.error(`Apps with "keep: true" cannot keep this update on the device. ${published.keepProblem}`);
+    if (published.keepProblem !== null) console.error(published.keepProblem);
 
     if (isSigned || values.details) for (const note of notes) console.error(note);
     else if (notes.length > 0)

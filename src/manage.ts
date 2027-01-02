@@ -72,6 +72,14 @@ const parseRelease = (bytes: Uint8Array | null, id: string): Release | null => {
 const isSame = (one: Partial<Release> | null, other: Partial<Release> | null) =>
   one?.revision === other?.revision && one?.version === other?.version;
 
+const readParts = (list: Uint8Array) => {
+  try {
+    return listParts(new TextDecoder().decode(list));
+  } catch {
+    return null;
+  }
+};
+
 /** Why a host gives no answer, for a person. The code is for a search. */
 const explainSilence = (error: unknown) => {
   if (!(error instanceof Error)) return "There is no connection to it.";
@@ -204,17 +212,16 @@ export const manageChannel = (
     const list = await snapshot.read(namePartsFile(revision));
     const isOwn = (path: string) =>
       path.startsWith(`${revision}/`) || path === nameSignedFile(revision) || path === namePartsFile(revision);
-    const readParts = (bytes: Uint8Array) => {
-      try {
-        return listParts(new TextDecoder().decode(bytes));
-      } catch {
-        throw new Problem(
-          409,
-          `The storage holds a damaged file: ${namePartsFile(revision)}. Nothing changed. Publish this version again.`,
-        );
-      }
-    };
-    const paths = [...snapshot.paths.filter(isOwn), ...(list ? readParts(list) : [])];
+    const parts = list ? readParts(list) : [];
+
+    if (!parts) {
+      throw new Problem(
+        409,
+        `The storage holds a damaged file: ${namePartsFile(revision)}. Nothing changed. Publish this version again.`,
+      );
+    }
+
+    const paths = [...snapshot.paths.filter(isOwn), ...parts];
     const wrong = paths.find((path) => !isServable(path));
 
     if (wrong !== undefined) {
@@ -332,7 +339,7 @@ export const manageChannel = (
         const isSigned = privateKeys.length > 0;
         const appFolder = typeof source === "string" ? source : writeSource(folder, source);
 
-        const { revision, leftOut, warnings } = (() => {
+        const { revision, leftOut, warnings, keepProblem } = (() => {
           try {
             return publishUpdate({ id, version, entry, source: appFolder, channelFolder, privateKeys });
           } catch (error) {
@@ -352,7 +359,10 @@ export const manageChannel = (
           const hasSignature = snapshot.paths.includes(signature);
           const isNewlySigned = isSigned && !hasSignature && known?.version === version;
 
-          if (known && !isNewlySigned) {
+          const list = known?.version === version ? await snapshot.read(namePartsFile(revision)) : null;
+          const isDamaged = list !== null && readParts(list) === null;
+
+          if (known && !isNewlySigned && !isDamaged) {
             throw new Problem(409, `These files are already here as version ${known.version}.`);
           }
           // The signature is for the version number that these files had, so a launcher would refuse another one.
@@ -371,7 +381,13 @@ export const manageChannel = (
           onDone?.({ version, revision });
         });
 
-        return { version, revision, isSigned, leftOut, warnings };
+        return {
+          version,
+          revision,
+          isSigned,
+          leftOut,
+          warnings: keepProblem === null ? warnings : [...warnings, keepProblem],
+        };
       }),
   };
 };
