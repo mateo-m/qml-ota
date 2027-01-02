@@ -7,6 +7,7 @@ import { type Database, getDay, listCounts } from "./database.ts";
 import { readIcon } from "./icon.ts";
 import { openDeviceNames } from "./devices.ts";
 import { type Actor, listActivity, logChannel, readLastLive, readLastRollout } from "./log.ts";
+import { type Plan, checkUploads } from "./plan.ts";
 
 export type { Release };
 
@@ -20,14 +21,35 @@ const DAYS_SHOWN = 14;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** A channel with what the dashboard knows about it: who changed it, and how many devices opened it. */
-export const openChannel = (config: ChannelConfig, database: Database, storage?: Storage) => {
+export const openChannel = (config: ChannelConfig, database: Database, storage?: Storage, plan?: Plan) => {
   const { name, organization, id, address } = config;
   const channel = manageChannel(config, storage);
 
-  const log = (entry: Omit<Parameters<typeof logChannel>[2], "channel">) =>
-    logChannel(database, organization, { channel: name, ...entry });
+  /** A database that fails, for example on a full disk, must not stop the change of a channel. */
+  const save = (run: () => unknown, details: object = {}) => {
+    try {
+      run();
+    } catch (error) {
+      console.error(`The database did not save a change of ${name}:`, details, error);
+    }
+  };
+
+  const log = (entry: Omit<Parameters<typeof logChannel>[2], "channel">) => {
+    const { action, version, detail, subject, person, app } = entry;
+
+    save(() => logChannel(database, organization, { channel: name, ...entry }), {
+      action,
+      version,
+      detail,
+      subject,
+      person,
+      app,
+    });
+  };
 
   const names = openDeviceNames(database, organization, name);
+
+  const readCounts = () => listCounts(database, name, getDay(new Date(Date.now() - (DAYS_SHOWN - 1) * DAY_MS)));
 
   const logOutsideChange = ({ live, rollout }: Current) => {
     const known = readLastLive(database, name);
@@ -76,7 +98,7 @@ export const openChannel = (config: ChannelConfig, database: Database, storage?:
         days: Array.from({ length: DAYS_SHOWN }, (_, index) =>
           getDay(new Date(Date.now() - (DAYS_SHOWN - 1 - index) * DAY_MS)),
         ),
-        counts: listCounts(database, name, getDay(new Date(Date.now() - (DAYS_SHOWN - 1) * DAY_MS))),
+        counts: readCounts(),
         activity,
       };
     },
@@ -118,7 +140,7 @@ export const openChannel = (config: ChannelConfig, database: Database, storage?:
       return channel.assignDevice(text, isVersion ? target : { channel: target.address }, {
         checkAccess,
         onDone: ({ code, ...assigned }) => {
-          if (label !== undefined) names.save(code, label);
+          if (label !== undefined) save(() => names.save(code, label));
           log({
             action: "device-assigned",
             ...actor,
@@ -137,14 +159,14 @@ export const openChannel = (config: ChannelConfig, database: Database, storage?:
         onDone: ({ code }) => {
           const subject = names.list().get(code) ?? code;
 
-          names.remove(code);
+          save(() => names.remove(code));
           log({ action: "device-removed", ...actor, version: null, revision: null, subject });
         },
       }),
 
     turnOff: (actor: Actor, checkAccess: CheckAccess) =>
       channel.turnOff({
-        onRead: logOutsideChange,
+        onRead: (current) => save(() => logOutsideChange(current)),
         checkAccess,
         onDone: () => log({ action: "off", ...actor, version: null, revision: null }),
       }),
@@ -153,7 +175,12 @@ export const openChannel = (config: ChannelConfig, database: Database, storage?:
     upload: async (version: string, files: readonly StoredFile[], actor: Actor, checkAccess: CheckAccess) => {
       const { revision, isSigned } = await channel.upload(
         { version, source: files },
-        { checkAccess, onDone: (release) => log({ action: "uploaded", ...actor, ...release }) },
+        {
+          checkAccess,
+          checkLimit:
+            plan && (() => checkUploads(plan, () => readCounts().some(({ outcome }) => outcome === "failed"))),
+          onDone: (release) => log({ action: "uploaded", ...actor, ...release }),
+        },
       );
 
       return { version, revision, isSigned };

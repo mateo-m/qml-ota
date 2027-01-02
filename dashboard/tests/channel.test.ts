@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { type Mock, afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { generateKeyPairSync } from "node:crypto";
 import { copyFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -680,6 +680,65 @@ describe("upload", () => {
 
     expect(answer.status).toBe(422);
     expect(((await answer.json()) as { message: string }).message).toContain("Root.qml");
+  });
+});
+
+describe("a full disk, where the database and the temporary folder take nothing", () => {
+  const PLACES = ["TMPDIR", "TEMP", "TMP"];
+
+  const before = PLACES.map((name) => process.env[name]);
+
+  let logged: Mock<typeof console.error>;
+
+  beforeEach(() => {
+    logged = spyOn(console, "error").mockImplementation(() => undefined);
+  });
+
+  afterEach(() => {
+    logged.mockRestore();
+    for (const [index, name] of PLACES.entries()) {
+      const place = before[index];
+
+      if (place === undefined) Reflect.deleteProperty(process.env, name);
+      else process.env[name] = place;
+    }
+  });
+
+  const fillDisk = () => {
+    // eslint-disable-next-line local/no-raw-sql -- Drizzle has no helper for the settings of SQLite.
+    dashboard.database.$client.run("PRAGMA query_only = ON");
+    for (const name of PLACES) process.env[name] = join(host.channelFolder, "no-such-folder");
+  };
+
+  const send = async (method: string, path: string, body?: object) =>
+    (await dashboard.send(method, `/api/channels/clock/${path}`, body)).status;
+
+  test("does not stop a person who goes back, stops a rollout or turns updates off", async () => {
+    const second = host.publish("1.0.2");
+    const first = host.publish("1.0.1");
+
+    fillDisk();
+    expect(await send("PUT", "live", { revision: second, share: 10 })).toBe(200);
+    expect(await send("DELETE", "rollout")).toBe(204);
+    expect(await send("PUT", "live", { revision: first, share: 100 })).toBe(200);
+    expect(await dashboard.read()).toMatchObject({ live: { version: "1.0.1" }, rollout: null });
+    expect(logged).toHaveBeenCalledWith(
+      expect.stringContaining("clock"),
+      expect.objectContaining({ action: "live", version: "1.0.1", person: "octocat" }),
+      expect.anything(),
+    );
+    expect(await send("DELETE", "live")).toBe(204);
+    expect(host.list()).not.toContain("current.json");
+  });
+
+  test("does not stop a person who gives a test device another version", async () => {
+    const revision = host.publish("1.0.1");
+
+    fillDisk();
+    expect(await send("PUT", "devices/ACDEFGHJ", { name: "Kitchen", target: { revision } })).toBe(204);
+    expect((await dashboard.read()).devices).toMatchObject([{ code: "ACDEFGHJ", revision }]);
+    expect(await send("DELETE", "devices/ACDEFGHJ")).toBe(204);
+    expect((await dashboard.read()).devices).toEqual([]);
   });
 });
 

@@ -188,6 +188,30 @@ describe("quilm rollout", () => {
     expect(run("rollout", "--share", "20")).toEqual({ exitCode: 1, text: "This channel has no rollout." });
   });
 
+  test("goes back and stops, however many versions and test devices the channel has", () => {
+    const older = publish("1.0.1").revision;
+    const codes = Array.from({ length: 100 }, launcher.createCode);
+    const devices = Object.fromEntries(codes.map((code) => [code, { channel: OTHER_CHANNEL }]));
+
+    writeFileSync(join(channelFolder, "devices.json"), JSON.stringify({ id: ID, api: 1, devices }));
+    for (let patch = 0; patch < 100; patch++) {
+      const revision = patch.toString(16).padStart(24, "0");
+
+      writeFileSync(
+        join(channelFolder, `${revision}.json`),
+        JSON.stringify({ id: ID, api: 1, version: `0.9.${patch}`, revision }),
+      );
+    }
+    publish("1.0.2");
+    publish("1.0.3", 10);
+    expect(run("rollout", "--share", "0")).toEqual({ exitCode: 0, text: "All devices get version 1.0.2." });
+
+    const args = ["--id", ID, "--version", "1.0.1", "--entry", "Root.qml", "--source", join(folder, "1.0.1")];
+
+    expect(run("publish", ...args).exitCode).toBe(0);
+    expect(JSON.parse(readText("current.json"))).toEqual({ id: ID, api: 1, version: "1.0.1", revision: older });
+  });
+
   test("without a live version, stops by removing current.json, and says so", () => {
     publish("1.0.1", 10);
     expect(run("rollout", "--share", "0").text).toBe(

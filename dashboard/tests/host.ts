@@ -9,6 +9,7 @@ import { createApp } from "../server/app.ts";
 import { type ChannelDetails, openChannel } from "../server/channel.ts";
 import type { ChannelConfig } from "../server/config.ts";
 import { type Database, openDatabase } from "../server/database.ts";
+import type { Plan } from "../server/plan.ts";
 import { PICTURE_SIZE } from "../shared/limits.ts";
 
 export const ID = "org.example.clock";
@@ -150,16 +151,24 @@ export const createDashboard = (
     address = host.address,
     channels = [CLOCK],
     database = openDatabase(":memory:"),
+    plan,
     store,
     url = URL_OF_DASHBOARD,
-  }: { address?: string; channels?: readonly Channel[]; database?: Database; store?: Storage; url?: string } = {},
+  }: {
+    address?: string;
+    channels?: readonly Channel[];
+    database?: Database;
+    plan?: Plan;
+    store?: Storage;
+    url?: string;
+  } = {},
 ) => {
   const storage = { type: "folder" as const, path: host.channelFolder };
   const { app, join } = createApp({
     database,
     url,
     secret: "a secret that is only for the tests",
-    channels: channels.map((channel) => openChannel({ id: ID, ...channel, address, storage }, database, store)),
+    channels: channels.map((channel) => openChannel({ id: ID, ...channel, address, storage }, database, store, plan)),
     pages: `${host.folder}/pages`,
     isProxy: () => false,
   });
