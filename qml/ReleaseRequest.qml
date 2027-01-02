@@ -55,8 +55,7 @@ Item {
             }
 
             if (found) request.assign([request.locate(found, request.channel)]);
-            // Most channels have no such file, and some hosts answer with 403 or with a page then.
-            request.end(isKnown && status !== 0 && status !== 429 && status < 500);
+            request.end(isKnown && !Release.isMissing(status));
         });
     }
 
