@@ -20,7 +20,8 @@ test("a build asks for each setting that is missing", () => {
 });
 
 test.each([
-  ['{ "qt": "5.15.2" }', "6.5.0 or later"],
+  ['{ "qt": "5.15.2" }', "6.8.0 or later"],
+  ['{ "qt": "6.7.3" }', "6.8.0 or later"],
   ['{ "qt": "6.12" }', "the full version of Qt"],
   ['{ "qt": "6.12.1", "modules": ["qtmultimedia\\nqt=6.5.0"] }', "the names of aqtinstall"],
   ['{ "qt": "6.12.1", "target": "--clean-first" }', "the name of a CMake target"],

@@ -74,6 +74,7 @@ qt6_deploy_qml_imports(TARGET ${app} PLUGINS_FOUND plugins)
 qt6_deploy_runtime_dependencies(EXECUTABLE \"${executable}\" ADDITIONAL_MODULES \${plugins} ${options})
 ")
     install(SCRIPT "${script}")
+    file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/quilm-executable.txt" CONTENT "$<TARGET_FILE_NAME:${app}>")
 endfunction()
 
 function(quilm_prepare)

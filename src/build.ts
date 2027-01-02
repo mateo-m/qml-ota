@@ -40,7 +40,7 @@ const DESKTOP_QT = { windows: "msvc2022_64", linux: "gcc_64", macos: "macos" } a
 const settingsSchema = z.strictObject({
   qt: z
     .string({ error: 'Add the version of Qt, such as "qt": "6.12.1"' })
-    .regex(/^6\.([5-9]|\d\d)\.\d{1,2}$/, "Give the full version of Qt, 6.5.0 or later, such as 6.12.1"),
+    .regex(/^6\.([89]|\d\d)\.\d{1,2}$/, "Give the full version of Qt, 6.8.0 or later, such as 6.12.1"),
   modules: z.array(z.string().regex(/^[a-z0-9]+$/, "Give the names of aqtinstall, such as qtmultimedia")).default([]),
   target: z
     .string()
@@ -404,13 +404,16 @@ const buildLinux = (build: Build): [ConfiguredApp, Made[]] => {
   compile(build);
   installApp(build, join(appFolder, "usr"));
 
+  // An app can give its executable another name than its target.
+  const executable = readFileSync(join(folder, "quilm-executable.txt"), "utf8");
+
   // The deployment of Qt leaves out the libraries of the system, and a plugin such as the one for X11 needs some that not every computer has.
   const plugins = new Set(find(join(appFolder, "usr"), "{plugins,qml}/**/*.so").map(dirname));
 
   run(
     [
-      ...["linuxdeploy", "--appdir", appFolder, "--executable", join(appFolder, "usr/bin", app.target)],
-      ...["--create-desktop-file", "--icon-file", icon, "--icon-filename", app.target, "--output", "appimage"],
+      ...["linuxdeploy", "--appdir", appFolder, "--executable", join(appFolder, "usr/bin", executable)],
+      ...["--create-desktop-file", "--icon-file", icon, "--icon-filename", executable, "--output", "appimage"],
       ...[...plugins].flatMap((plugin) => ["--deploy-deps-only", plugin]),
     ],
     {
