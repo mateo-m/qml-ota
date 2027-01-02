@@ -570,6 +570,15 @@ describe("an organization of the server", () => {
     ]);
   });
 
+  test("goes away without the account of a person who joins another one right now", async () => {
+    const { slug } = await create("Initech");
+
+    // The account comes first and its organization a moment later.
+    dashboard.database.insert(user).values({ id: "ada", name: "ada", email: "ada@example.com" }).run();
+    expect((await dashboard.send("DELETE", `/api/organizations/${slug}`)).status).toBe(204);
+    expect(dashboard.database.select().from(user).all()).toHaveLength(2);
+  });
+
   test("stays while it has channels", async () => {
     expect((await dashboard.send("DELETE", "/api/organizations/acme")).status).toBe(409);
     expect(dashboard.database.select().from(organization).all()).toHaveLength(2);

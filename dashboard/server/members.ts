@@ -127,7 +127,7 @@ export const removeMember = (database: Database, viewer: Viewer, id: string) => 
   database.delete(member).where(eq(member.id, id)).run();
   cancelLostInvitations(database, actor, organizationId);
 
-  const isGone = removeUsersWithoutOrganization(database, found.userId).length > 0;
+  const isGone = removeUsersWithoutOrganization(database, [found.userId]).length > 0;
 
   logOrganization(database, {
     organizationId,

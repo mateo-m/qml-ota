@@ -1,4 +1,4 @@
-import { and, asc, count, eq, isNull, ne, notExists, or } from "drizzle-orm";
+import { and, asc, count, eq, inArray, isNull, ne, notExists, or } from "drizzle-orm";
 
 import { Problem } from "../../src/problem.js";
 import { BUILT_IN, canGive, type Role } from "../shared/permissions.ts";
@@ -113,12 +113,12 @@ export const findMember = (database: Database, organizationId: string, id: strin
     .get();
 
 /** Every account belongs to an organization, so an account goes away with its last one. A server admin stays. */
-export const removeUsersWithoutOrganization = (database: Database, userId?: string) =>
+export const removeUsersWithoutOrganization = (database: Database, userIds?: readonly string[]) =>
   database
     .delete(user)
     .where(
       and(
-        userId === undefined ? undefined : eq(user.id, userId),
+        userIds && inArray(user.id, userIds),
         or(isNull(user.role), ne(user.role, "admin")),
         notExists(database.select({ id: member.id }).from(member).where(eq(member.userId, user.id))),
       ),
@@ -176,7 +176,15 @@ export const deleteOrganization = (database: Database, actor: Actor, slug: strin
 
   if (!found) throw new Problem(404, "This organization does not exist any more.");
 
+  // Another person without an organization can be in the middle of a sign-up.
+  const people = database
+    .select({ id: member.userId })
+    .from(member)
+    .where(eq(member.organizationId, found.id))
+    .all()
+    .map(({ id }) => id);
+
   database.delete(organization).where(eq(organization.id, found.id)).run();
-  removeUsersWithoutOrganization(database);
+  removeUsersWithoutOrganization(database, people);
   logServer(database, { action: "organization-deleted", subject: found.name, ...actor });
 };

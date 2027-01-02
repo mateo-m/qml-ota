@@ -34,7 +34,7 @@ export const createJoin = (auth: Auth, database: Database) => {
     try {
       await join(response.user, cookies.map((cookie) => cookie.split(";")[0]).join("; "));
     } catch (error) {
-      removeUsersWithoutOrganization(database, response.user.id);
+      removeUsersWithoutOrganization(database, [response.user.id]);
       throw error;
     }
 
