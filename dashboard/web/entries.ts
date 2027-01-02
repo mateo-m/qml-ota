@@ -53,6 +53,10 @@ export const describeEntry = ({ action, organization, channel, version, subject,
       return FAILURES[detail ?? ""] ?? "Sign-in failed";
     case "signed-out":
       return "Signed out";
+    case "session-ended":
+      return `Signed out ${subject ?? "another browser"}`;
+    case "other-sessions-ended":
+      return "Signed out all other browsers";
     case "password-changed":
       return "Changed the password";
     case "reset-asked":

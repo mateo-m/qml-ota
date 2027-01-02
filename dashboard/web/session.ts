@@ -75,11 +75,6 @@ export const signOutMutation = mutationOptions({
   onSuccess: (_data, _values, _result, { client }) => refreshSession(client),
 });
 
-export const changePasswordMutation = mutationOptions({
-  mutationFn: (values: { currentPassword: string; newPassword: string }) =>
-    readAuthAnswer(auth.changePassword({ ...values, revokeOtherSessions: true })),
-});
-
 export const askForLinkMutation = mutationOptions({
   mutationFn: (email: string) => readAuthAnswer(auth.requestPasswordReset({ email })),
 });

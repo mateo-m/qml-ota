@@ -1544,6 +1544,31 @@ describe("an app that was connected with single sign-on", () => {
   });
 });
 
+test("a session with single sign-on sees and ends only the sessions of the same way in", async () => {
+  const path = "/api/account/sessions";
+  const read = (browser: Browser) =>
+    readJson<{ id: string; isCurrent: boolean; organization: string | null }[]>(browser.send("GET", path));
+  const ada = await createAda();
+
+  await setUp();
+  await connectAda(ada);
+
+  const [inside, other] = [await openAda(), await openAda()];
+  const whole = await read(ada);
+
+  expect(whole.map(({ organization }) => organization)).toEqual([null, "acme", "acme"]);
+  expect(await read(inside)).toMatchObject([
+    { isCurrent: true, organization: "acme" },
+    { isCurrent: false, organization: "acme" },
+  ]);
+  await inside.send("DELETE", `${path}/${whole[0]?.id}`);
+  expect((await readSession(ada)).status).toBe("signed-in");
+  await inside.send("DELETE", path);
+  expect((await readSession(ada)).status).toBe("signed-in");
+  expect((await readSession(other)).status).toBe("signed-out");
+  expect((await readSession(inside)).status).toBe("signed-in");
+});
+
 describe("the rules of the other ways to sign in", () => {
   test("keep a blocked person out", async () => {
     await setUp();

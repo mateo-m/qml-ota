@@ -100,9 +100,10 @@
     0 0 0 1px light-dark(oklch(0% 0 none / 0.08), oklch(100% 0 none / 0.1)), 0 0.25rem 0.75rem oklch(0% 0 none / 0.08),
     0 1rem 2.5rem oklch(0% 0 none / 0.14);
 
-  --layer-bar: 3;
-  --layer-menu: 4;
-  --layer-skip: 5;
+  --layer-header: 3;
+  --layer-bar: 4;
+  --layer-menu: 5;
+  --layer-skip: 6;
   --layer-drop: 9;
   --layer-backdrop: 10;
   --layer-tray: 11;
@@ -499,6 +500,18 @@ tbody tr {
 
   > :not(table, .show-all) + :not(table, .show-all) {
     margin-block-start: 0;
+  }
+
+  .intro {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem 1rem;
+
+    p {
+      flex: 1 1 18rem;
+    }
   }
 
   :is(th, td):first-child {

@@ -7,6 +7,7 @@ import { refreshSession } from "./session.ts";
 const accountKeys = {
   all: ["account"] as const,
   passkeys: () => [...accountKeys.all, "passkeys"] as const,
+  sessions: () => [...accountKeys.all, "sessions"] as const,
 };
 
 const readPasskeys = () => readAnswer(api.passkeys.get());
@@ -33,6 +34,30 @@ export const removePasskeyMutation = (id: string) =>
     mutationFn: () => readAuthAnswer(auth.passkey.deletePasskey({ id })),
     onSuccess: (_data, _values, _result, { client }) => refreshPasskeys(client),
   });
+
+const readSessions = () => readAnswer(api.account.sessions.get());
+
+/** A browser where the account is open. */
+export type OpenSession = Awaited<ReturnType<typeof readSessions>>[number];
+
+export const sessionsQuery = queryOptions({ queryKey: accountKeys.sessions(), queryFn: readSessions });
+
+export const getSessionName = ({ admin, browser }: OpenSession) => admin ?? browser ?? "Unknown browser";
+
+const refreshSessions = (client: QueryClient) => client.invalidateQueries({ queryKey: accountKeys.sessions() });
+
+/** `null` ends all sessions except the one of this browser. */
+export const endSessionMutation = (id: string | null) =>
+  mutationOptions({
+    mutationFn: () => readAnswer(id === null ? api.account.sessions.delete() : api.account.sessions({ id }).delete()),
+    onSuccess: (_data, _values, _result, { client }) => refreshSessions(client),
+  });
+
+export const changePasswordMutation = mutationOptions({
+  mutationFn: (values: { currentPassword: string; newPassword: string }) =>
+    readAuthAnswer(auth.changePassword({ ...values, revokeOtherSessions: true })),
+  onSuccess: (_data, _values, _result, { client }) => refreshSessions(client),
+});
 
 /** Nothing changes for the account before a first code proves that the app has the key. */
 export const startTwoStepsMutation = mutationOptions({
