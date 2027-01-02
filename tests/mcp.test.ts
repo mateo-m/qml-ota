@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 
-import { createKeyPair } from "../src/sign.js";
+import { createKeyPair, readPublicKey } from "../src/sign.js";
 
 const CLI = join(import.meta.dir, "../src/cli.ts");
 
@@ -248,6 +248,21 @@ describe("an agent on a computer with the private key", () => {
     expect(isSigned).toBe(true);
     expect(readFileSync(join(folder, `site/clock/${revision}.signed.json`), "utf8")).toContain("signatures");
     expect(await read(client, "read_channel", { channel: "clock" })).toMatchObject({ versions: [{ isSigned: true }] });
+  });
+
+  test("learns that the launcher trusts only one key, or not this one", async () => {
+    const source = build("the app");
+    const key = writeKey();
+    const client = await connectWithFile("--key", key);
+    const trust = (publicKey: string) =>
+      writeFileSync(join(source, "main.qml"), `import "ota"\nUpdateLoader { publicKeys: ["${publicKey}"] }\n`);
+
+    trust(createKeyPair().publicKey);
+    expect(
+      (await call(client, "upload_version", { channel: "clock", version: "1.0.1", folder: source })).text,
+    ).toContain("main.qml, line 2: this app does not trust the key of this update");
+    trust(readPublicKey(readFileSync(key, "utf8")));
+    expect((await upload(client, "1.0.1", source)).warnings.join("\n")).toContain("trusts only one key");
   });
 
   test("says why a launcher cannot keep a version on the device", async () => {
