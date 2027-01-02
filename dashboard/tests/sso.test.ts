@@ -9,6 +9,7 @@ import { createAttempt, createSignInAddress, discover, readPerson, setsAddresses
 import {
   activity,
   deviceCode,
+  invitation,
   member,
   oauthAccessToken,
   oauthConsent,
@@ -19,6 +20,7 @@ import {
   ssoLink,
   ssoRemoval,
   user,
+  verification,
 } from "../server/schema.ts";
 import {
   ACCOUNT,
@@ -636,17 +638,34 @@ describe("a new person", () => {
     expect(dashboard.database.select().from(user).all()).toHaveLength(2);
   });
 
-  test("uses up their invitation, which then gives no second place", async () => {
+  test("gets the role of their invitation, which then gives no second place", async () => {
     await setUp();
     await dashboard.invite("acme", ADA.email, "owner");
     await signIn(dashboard.openBrowser());
+
+    const { entries } = await readJson<{ entries: { action: string }[] }>(
+      dashboard.send("GET", "/api/organizations/acme/log"),
+    );
 
     const { invitations } = await readJson<{ invitations: unknown[] }>(
       dashboard.send("GET", "/api/organizations/acme/people"),
     );
 
     expect(invitations).toEqual([]);
-    expect((await readSession(await openAda())).organizations[0]?.role.name).toBe("member");
+    expect(entries[0]).toMatchObject({ action: "joined", detail: "owner" });
+    expect((await readSession(await openAda())).organizations.map(({ role }) => role.name)).toEqual(["owner"]);
+  });
+
+  test("gets no role of an invitation that an admin cancels at the same moment", async () => {
+    await setUp();
+    await dashboard.invite("acme", ADA.email, "owner");
+
+    const browser = dashboard.openBrowser();
+    const address = await goToProvider(browser);
+
+    interrupt(ssoLink, () => dashboard.database.update(invitation).set({ status: "canceled" }).run());
+    expect(await comeBack(browser, address)).toBe("expired");
+    expect(findUser(ADA.email)).toBeUndefined();
   });
 
   test("gets their email address from the provider when the token has none", async () => {
@@ -894,6 +913,11 @@ describe("the answer of the provider", () => {
 
     await save({ clientSecret: "wrong" });
     await expectRefusal("setup");
+  });
+
+  test.each([429, 500, 503])("does not blame the settings when the provider answers with %p", async (status) => {
+    provider.break("/token", status);
+    await expectRefusal("failed");
   });
 
   test("cannot lead the server into its own network later", async () => {
@@ -1420,6 +1444,22 @@ describe("an app that was connected with single sign-on", () => {
 
     expect((await askAgent(next.token)).status).toBe(200);
     expect((await askAgent(token)).status).toBe(401);
+  });
+
+  test("gets nothing from a code that it kept when the person connects the app again", async () => {
+    const { id } = await connectApp(inside);
+    const code = await allow(inside, id);
+    const [consent] = await dashboard.database.select().from(oauthConsent);
+
+    await inside.send("DELETE", `/api/apps/${consent?.id}`);
+    expect(await dashboard.database.select().from(verification)).toEqual([]);
+    await connectApp(inside, id);
+    expect((await tradeCode(id, code)).access_token).toBeUndefined();
+
+    const [first, second] = [await allow(inside, id), await allow(inside, id)];
+
+    expect((await tradeCode(id, first)).access_token).toBeUndefined();
+    expect((await tradeCode(id, second)).access_token).toBeString();
   });
 
   test("keeps its token when the person connects it again", async () => {

@@ -25,7 +25,7 @@
   import Roles from "./Roles.svelte";
   import SecurityLog from "./SecurityLog.svelte";
   import ServerLog from "./ServerLog.svelte";
-  import { sessionQuery } from "./session.ts";
+  import { getReach, sessionQuery } from "./session.ts";
   import Settings from "./Settings.svelte";
   import Setup from "./Setup.svelte";
   import SignIn from "./SignIn.svelte";
@@ -141,7 +141,7 @@
     )}
     {const channel = $derived(channels[number - 1]?.name)}
     <!-- Another person can sign in from another tab, and must not see what the one before had open. -->
-    {#key user.id}
+    {#key getReach(user)}
       <div class="app">
         <Navigation {organizations} {locked} {organization} {channel} {user} />
         {const link = $derived(place.page ? channels.length + AFTER_CHANNELS[place.page] : number)}

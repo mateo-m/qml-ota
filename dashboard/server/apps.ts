@@ -151,6 +151,29 @@ type Decision = {
   readonly isSameReach?: boolean;
 };
 
+/** Ends what an app can still trade for access. The session of a decision can already have a code for it. */
+export const endCodes = (database: Pick<Database, "delete">, userId: string, clientId?: string, sessionId?: string) => [
+  database
+    .delete(verification)
+    .where(
+      and(
+        like(verification.value, '{"type":"authorization_code"%'),
+        like(verification.value, `%"userId":${JSON.stringify(userId)}%`),
+        clientId === undefined ? undefined : like(verification.value, `%"client_id":${JSON.stringify(clientId)}%`),
+        sessionId === undefined ? undefined : notLike(verification.value, `%"sessionId":${JSON.stringify(sessionId)}%`),
+      ),
+    ),
+  database
+    .delete(deviceCode)
+    .where(
+      and(
+        eq(deviceCode.userId, userId),
+        eq(deviceCode.status, "approved"),
+        clientId === undefined ? undefined : eq(deviceCode.oauthClientId, clientId),
+      ),
+    ),
+];
+
 /**
  * An app keeps its access when the person connects it again, but not when that opens more or other organizations. So
  * these run together with the statement that writes down the decision, and before it.
@@ -162,21 +185,7 @@ export const endOtherAccess = (
   { sessionId, isSameReach = true }: Decision = {},
 ) => [
   // A code from before would give what the person decides now.
-  database
-    .delete(verification)
-    .where(
-      and(
-        like(verification.value, '{"type":"authorization_code"%'),
-        like(verification.value, `%"client_id":${JSON.stringify(clientId)}%`),
-        like(verification.value, `%"userId":${JSON.stringify(viewer.id)}%`),
-        sessionId === undefined ? undefined : notLike(verification.value, `%"sessionId":${JSON.stringify(sessionId)}%`),
-      ),
-    ),
-  database
-    .delete(deviceCode)
-    .where(
-      and(eq(deviceCode.oauthClientId, clientId), eq(deviceCode.userId, viewer.id), eq(deviceCode.status, "approved")),
-    ),
+  ...endCodes(database, viewer.id, clientId, sessionId),
   ...TOKENS.map((table) =>
     database
       .delete(table)
@@ -217,6 +226,8 @@ const disconnect = (database: Database, userId: string, clientId?: string) =>
         .where(and(eq(table.userId, userId), clientId === undefined ? undefined : eq(table.clientId, clientId)))
         .run();
     }
+    // A code from before would work again with the next consent.
+    for (const statement of endCodes(transaction, userId, clientId)) statement.run();
   });
 
 /** Someone who knew the old password can have connected an app. */

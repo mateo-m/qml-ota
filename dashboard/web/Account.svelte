@@ -74,7 +74,7 @@
       <h2 id="sign-in">Sign-in</h2>
       <p class="quiet">
         You came in with single sign-on. To change your password, two-step sign-in or passkeys, sign in the way you did
-        before.
+        before. If you have no password or passkey, ask a server admin for a password link.
       </p>
     </section>
     <Apps />

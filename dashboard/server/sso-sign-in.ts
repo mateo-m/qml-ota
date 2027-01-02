@@ -2,7 +2,7 @@ import type { GenericEndpointContext } from "@better-auth/core";
 import { APIError, createAuthEndpoint, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
 import { setSessionCookie } from "better-auth/cookies";
 import type { BetterAuthPlugin } from "better-auth/types";
-import { and, eq, exists, isNotNull, ne, notExists, or } from "drizzle-orm";
+import { and, eq, exists, isNotNull, ne, notExists } from "drizzle-orm";
 
 import { Problem } from "../../src/problem.js";
 import { NAME } from "../shared/limits.ts";
@@ -154,11 +154,18 @@ export const createSsoSignIn = ({ database, vault, outside, url }: Options) => {
     return found?.role;
   };
 
-  const selectInvited = (organizationId: string, email: string) =>
+  const selectInvited = (organizationId: string, email: string, role?: string) =>
     database
       .select({ role: invitation.role })
       .from(invitation)
-      .where(and(eq(invitation.organizationId, organizationId), eq(invitation.email, email), isOpen()));
+      .where(
+        and(
+          eq(invitation.organizationId, organizationId),
+          eq(invitation.email, email),
+          role === undefined ? undefined : eq(invitation.role, role),
+          isOpen(),
+        ),
+      );
 
   /** Whether an admin removed the person, and nobody invited them since. */
   const isRemoved = async (
@@ -222,7 +229,7 @@ export const createSsoSignIn = ({ database, vault, outside, url }: Options) => {
     actor: Actor,
     { first = [], isOnlyLink = false }: LinkOptions = {},
   ): Promise<boolean> => {
-    const { organizationId, version, role } = settings;
+    const { organizationId, version } = settings;
     const { id: userId, email } = person;
     const isMember = (await readRole(organizationId, userId)) !== undefined;
     const membership = database
@@ -230,8 +237,9 @@ export const createSsoSignIn = ({ database, vault, outside, url }: Options) => {
       .from(member)
       .where(and(eq(member.organizationId, organizationId), eq(member.userId, userId)));
     const removal = selectRemoval(database, organizationId, { email, subject });
-    // They are in now, and a second way in would give them a second place.
     const invitations = await selectInvited(organizationId, email);
+    const invited = invitations[0]?.role ?? null;
+    const role = invited ?? settings.role;
 
     const isOfOther = database
       .select({ id: ssoLink.userId })
@@ -253,7 +261,8 @@ export const createSsoSignIn = ({ database, vault, outside, url }: Options) => {
             ]),
         database
           .update(invitation)
-          .set({ status: "canceled" })
+          // A second way in would give them a second place.
+          .set({ status: isMember ? "canceled" : "accepted" })
           .where(and(eq(invitation.organizationId, organizationId), eq(invitation.email, email), isOpen())),
       ],
       database
@@ -265,9 +274,10 @@ export const createSsoSignIn = ({ database, vault, outside, url }: Options) => {
             isMember
               ? exists(membership)
               : and(
-                  eq(sso.role, role),
                   notExists(membership),
-                  or(notExists(removal), exists(selectInvited(organizationId, email))),
+                  invited === null
+                    ? and(eq(sso.role, role), notExists(removal))
+                    : exists(selectInvited(organizationId, email, invited)),
                 ),
             notExists(isOfOther),
             isOnlyLink ? notExists(anyLink) : undefined,
@@ -282,7 +292,7 @@ export const createSsoSignIn = ({ database, vault, outside, url }: Options) => {
       return isMemberNow && link(settings, subject, person, actor, { first, isOnlyLink });
     }
 
-    for (const { role } of invitations) {
+    for (const { role } of isMember ? invitations : []) {
       logOrganization(database, {
         organizationId,
         action: "invitation-canceled",

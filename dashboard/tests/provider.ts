@@ -31,6 +31,7 @@ export const createProvider = () => {
     new SignJWT(payload).setProtectedHeader({ alg: "RS256", kid: "1" }).sign(keyPair.privateKey);
   let userInfo: () => object = () => person;
   let keys: readonly object[] = [publicKey, shortPublicKey];
+  const broken = new Map<string, number>();
   const held = new Map<string, { arrive: () => void; wait: Promise<void> }>();
 
   const trade = async (form: URLSearchParams, login: string | null) => {
@@ -92,6 +93,10 @@ export const createProvider = () => {
     held.delete(pathname);
     stop?.arrive();
     await stop?.wait;
+
+    const status = broken.get(pathname);
+
+    if (status !== undefined) return new Response("Try again later", { status });
     switch (pathname) {
       case "/.well-known/openid-configuration":
         return Response.json({
@@ -138,6 +143,10 @@ export const createProvider = () => {
     },
     setUserInfo: (next: typeof userInfo) => {
       userInfo = next;
+    },
+    /** Answers this path only with the status from now on. */
+    break: (path: string, status: number) => {
+      broken.set(path, status);
     },
     /** Holds up the next answer of this path, until the test goes on. */
     hold: (path: string) => {

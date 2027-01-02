@@ -192,6 +192,8 @@ export const readPerson = async (
   });
   const token = readText(answer.body?.["id_token"]);
 
+  // The settings are fine, and the same sign-in can work in a minute.
+  if (answer.status === 429 || answer.status >= 500) throw new Error(`${tokenUrl} answered with ${answer.status}.`);
   if (answer.status !== 200 || !token) {
     throw new ProviderRefusal(`${tokenUrl} answered with ${answer.status}: ${readText(answer.body?.["error"])}`);
   }

@@ -20,6 +20,9 @@ export const sessionQuery = queryOptions({ queryKey: SESSION, queryFn: readSessi
 
 export const refreshSession = (client: QueryClient) => client.invalidateQueries({ queryKey: SESSION });
 
+/** What the session can open. Single sign-on opens less than the password of the same person. */
+export const getReach = ({ id, ssoOrganizationId }: User) => `${id} ${ssoOrganizationId ?? ""}`;
+
 /** Another person must not see the data of the one before. They can sign in here or in another tab. */
 export const createForget = (getClient: () => QueryClient) => {
   let last: string | undefined;
@@ -31,12 +34,15 @@ export const createForget = (getClient: () => QueryClient) => {
     const session = client.getQueryData(sessionQuery.queryKey);
 
     if (session?.status !== "signed-in") return;
-    if (last !== undefined && last !== session.user.id) {
+
+    const reach = getReach(session.user);
+
+    if (last !== undefined && last !== reach) {
       void client.resetQueries({
         predicate: ({ queryKey: [kind] }) => kind !== SESSION[0] && kind !== joinKeys.all[0],
       });
     }
-    last = session.user.id;
+    last = reach;
   };
 };
 

@@ -59,7 +59,7 @@
       <Form action="Sign out" sending="Signing out" mutation={signOut} send={() => signOut.mutate()}>
         <p>
           Single sign-on opens only its own organization. Sign out, and then sign in with your password or passkey to
-          join {organization}.
+          join {organization}. If you have neither, ask a server admin for a password link.
         </p>
       </Form>
     {:else if session.data.user.email === email}
