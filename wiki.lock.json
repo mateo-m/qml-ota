@@ -161,7 +161,7 @@
   "src/secret.ts": "082636b93a28",
   "src/sign.ts": "cc5050ccabea",
   "src/signed-format.d.ts": "96a296d224f2",
-  "src/storage.ts": "b15653012dfd",
+  "src/storage.ts": "03575934a892",
   "tsconfig.build.json": "eab9b7685508",
   "tsconfig.json": "795501b0eb8e",
   "wiki.json": "b374230efd5e"
@@ -329,7 +329,7 @@
     "src/storage.ts#Storage": "5391879ea918",
     "src/storage.ts#StoredFile": "a516f3775663",
     "src/storage.ts#createFolderStorage": "d122012377aa",
-    "src/storage.ts#createS3Storage": "2345ab6b2643",
+    "src/storage.ts#createS3Storage": "60e860ca3f7a",
     "src/storage.ts#createStorage": "55322608e00a"
    }
   },
@@ -652,12 +652,12 @@
     "dashboard/web/CheckField.svelte": "4e40db217dc8",
     "dashboard/web/EditRole.svelte": "f2efad0bf53e",
     "dashboard/web/Invitation.svelte": "0b7bf9c24f75",
-    "dashboard/web/Invite.svelte": "d0a77b69e945",
+    "dashboard/web/Invite.svelte": "ae94f6769cfb",
     "dashboard/web/OpenInvitation.svelte": "d8da477a45ba",
     "dashboard/web/People.svelte": "b3a21a56ec15",
     "dashboard/web/Person.svelte": "f174f264b3d4",
     "dashboard/web/RenameOrganization.svelte": "64413f814daa",
-    "dashboard/web/RoleField.svelte": "b343e2bbb399",
+    "dashboard/web/RoleField.svelte": "701090beacb5",
     "dashboard/web/Roles.svelte": "b3a280f221a9",
     "dashboard/web/SendLink.svelte": "56e891f4e7f4",
     "dashboard/web/Settings.svelte": "ed8e66a981e5",
@@ -836,7 +836,7 @@
     "src/storage.ts#Storage": "5391879ea918",
     "src/storage.ts#StoredFile": "a516f3775663",
     "src/storage.ts#createFolderStorage": "d122012377aa",
-    "src/storage.ts#createS3Storage": "2345ab6b2643",
+    "src/storage.ts#createS3Storage": "60e860ca3f7a",
     "src/storage.ts#createStorage": "55322608e00a"
    }
   },
@@ -941,7 +941,7 @@
     "src/storage.ts#Storage": "5391879ea918",
     "src/storage.ts#StoredFile": "a516f3775663",
     "src/storage.ts#createFolderStorage": "d122012377aa",
-    "src/storage.ts#createS3Storage": "2345ab6b2643",
+    "src/storage.ts#createS3Storage": "60e860ca3f7a",
     "src/storage.ts#createStorage": "55322608e00a"
    }
   },

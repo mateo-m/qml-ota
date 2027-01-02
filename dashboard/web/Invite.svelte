@@ -42,7 +42,7 @@
           send={(values) => invite.mutate({ email: getText(values, "email"), role: getText(values, "role") })}
         >
           <EmailField autocomplete="off" />
-          <RoleField {people} value={people.members.length === 0 ? "owner" : "member"} />
+          <RoleField {people} />
         </Form>
       </Step>
     {/if}
