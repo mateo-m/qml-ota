@@ -10,7 +10,7 @@ const TOKEN = "a-token-for-the-test";
 
 const github = createGitHub(TOKEN);
 
-const folder = mkdtempSync(join(tmpdir(), "qml-ota-storage-"));
+const folder = mkdtempSync(join(tmpdir(), "quilm-storage-"));
 
 // Before the first storage exists, or a test would write to the real GitHub.
 process.env.GITHUB_API_URL = github.address;

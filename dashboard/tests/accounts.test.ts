@@ -42,7 +42,7 @@ describe("the second step", () => {
 
     const { totpURI } = await readJson<{ totpURI: string }>(askForSecret());
 
-    expect(totpURI).toStartWith("otpauth://totp/qml-ota:");
+    expect(totpURI).toStartWith("otpauth://totp/Quilm:");
     expect((await sendCode(dashboard.owner, "000000")).status).toBe(401);
     expect(await readSession(dashboard.owner)).toMatchObject({ user: { hasTwoSteps: false } });
     expect((await sendCode(dashboard.owner, getCode(totpURI))).status).toBe(200);
@@ -143,7 +143,7 @@ describe("a passkey", () => {
     );
 
     expect(register).toMatchObject({
-      rp: { id: "dashboard.example.org", name: "qml-ota" },
+      rp: { id: "dashboard.example.org", name: "Quilm" },
       authenticatorSelection: { residentKey: "required", userVerification: "required" },
     });
     expect(signIn).toMatchObject({ rpId: "dashboard.example.org", userVerification: "required" });

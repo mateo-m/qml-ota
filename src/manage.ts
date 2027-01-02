@@ -67,7 +67,7 @@ const compareVersions = (first: string, second: string) => {
 };
 
 const withFolder = async <Result>(use: (folder: string) => Promise<Result>) => {
-  const folder = mkdtempSync(join(tmpdir(), "qml-ota-channel-"));
+  const folder = mkdtempSync(join(tmpdir(), "quilm-channel-"));
 
   try {
     return await use(folder);

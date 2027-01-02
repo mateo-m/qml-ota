@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 import { createKeyPair, publishUpdate } from "../src/index.js";
 
-const folder = mkdtempSync(join(tmpdir(), "qml-ota-open-"));
+const folder = mkdtempSync(join(tmpdir(), "quilm-open-"));
 
 const site = join(folder, "site");
 

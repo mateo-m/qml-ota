@@ -17,7 +17,7 @@ let site: Bun.Server<undefined>;
 let clients: Client[];
 
 beforeEach(() => {
-  folder = mkdtempSync(join(tmpdir(), "qml-ota-mcp-test-"));
+  folder = mkdtempSync(join(tmpdir(), "quilm-mcp-test-"));
   clients = [];
   site = Bun.serve({
     hostname: "127.0.0.1",
@@ -137,7 +137,7 @@ describe("the tools for an agent", () => {
 
   test("can only look with --read-only, also without the key", async () => {
     const client = await connect(["--channels", join(folder, "channels.json"), "--read-only"], {
-      QML_OTA_PRIVATE_KEY: "no key",
+      QUILM_PRIVATE_KEY: "no key",
     });
     const { tools } = await client.listTools();
 

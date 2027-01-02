@@ -71,7 +71,7 @@ const checkAnswer = <Answer extends object>(answer: Answer | Refusal) => {
 
 /** What this computer keeps about one dashboard, for all agents on it. */
 const openFile = (address: string, isReadOnly: boolean) => {
-  const folder = join(homedir(), ".qml-ota");
+  const folder = join(homedir(), ".quilm");
   const name = new URL(address).host.replaceAll(/[^\w.-]/g, "_");
   const path = join(folder, `${name}${isReadOnly ? ".read-only" : ""}.json`);
 
@@ -143,7 +143,7 @@ export const createConnection = (address: string, isReadOnly: boolean) => {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        client_name: `qml-ota on ${hostname().replace(/\.local$/, "")}`,
+        client_name: `Quilm on ${hostname().replace(/\.local$/, "")}`,
         grant_types: [DEVICE_GRANT, "refresh_token"],
         response_types: [],
         token_endpoint_auth_method: "none",

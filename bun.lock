@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "qml-ota",
+      "name": "quilm",
       "dependencies": {
         "@modelcontextprotocol/client": "2.6.0",
         "@modelcontextprotocol/server": "2.6.0",

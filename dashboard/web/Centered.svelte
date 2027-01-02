@@ -11,7 +11,7 @@
 <svelte:head><title>{title} · Updates</title></svelte:head>
 
 <main>
-  <p class="quiet" translate="no"><img src={icon} alt="" width="24" height="24" />qml-ota</p>
+  <p class="quiet" translate="no"><img src={icon} alt="" width="24" height="24" />Quilm</p>
   <div class="card">
     <h1 tabindex="-1">{title}</h1>
     {@render children()}

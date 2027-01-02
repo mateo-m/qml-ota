@@ -20,7 +20,7 @@ export type AgentChannel = {
 
 /** Where the channels come from: the computer of a person, or the dashboard with the rights of one person. */
 export type AgentHost = {
-  /** The version of qml-ota. */
+  /** The version of Quilm. */
   readonly version: string;
   /** Without the rights to change something, the agent does not get the tools for it. */
   readonly canChange: boolean;
@@ -32,7 +32,7 @@ export type AgentHost = {
   readonly explain: (error: unknown) => string;
 };
 
-const INSTRUCTIONS = `qml-ota sends updates to apps that are written in QML.
+const INSTRUCTIONS = `Quilm sends updates to apps that are written in QML.
 Each app has a channel. A channel has versions, and at most one of them is live. Devices open the live one.
 To send an update, upload a version and then make it live. An upload alone changes nothing on the devices.
 To go back, make an older version live again.`;
@@ -68,7 +68,7 @@ const SOURCES = {
         .min(1)
         .describe("All files of the app, also those that did not change."),
     }),
-    note: "For a large app, use the page of the dashboard or the command qml-ota mcp on the computer that has the files.",
+    note: "For a large app, use the page of the dashboard or the command quilm mcp on the computer that has the files.",
   },
 } as const;
 
@@ -85,7 +85,7 @@ const readFolder = (folder: string) => {
 
 const createAgentServer = (host: AgentHost) => {
   const server = new McpServer(
-    { name: "qml-ota", version: host.version },
+    { name: "quilm", version: host.version },
     { instructions: INSTRUCTIONS, capabilities: { tools: { listChanged: false } } },
   );
 

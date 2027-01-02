@@ -25,7 +25,7 @@ Item {
         if (request.address === "" || !Release.isVersion(version)) return;
 
         if (!Release.isChannel(request.address)) {
-            console.warn("qml-ota: no report to an invalid address: " + request.address);
+            console.warn("quilm: no report to an invalid address: " + request.address);
             return;
         }
 
@@ -38,7 +38,7 @@ Item {
         var sent = request.settings ? request.settings[request.reportsProperty] : undefined;
 
         if (typeof sent !== "string") {
-            console.warn("qml-ota: no report, because the settings have no text property " + request.reportsProperty);
+            console.warn("quilm: no report, because the settings have no text property " + request.reportsProperty);
             return;
         }
 

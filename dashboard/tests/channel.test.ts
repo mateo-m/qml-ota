@@ -353,7 +353,7 @@ describe("make live", () => {
 
   test("writes nothing outside its folder for a name that someone put in the storage", async () => {
     const revision = host.publish("1.0.1");
-    const planted = `qml-ota-planted-${crypto.randomUUID()}`;
+    const planted = `quilm-planted-${crypto.randomUUID()}`;
     const config = { type: "folder", path: host.channelFolder } as const;
     const storage = createStorage(config);
     const channel = openChannel(

@@ -16,9 +16,9 @@
   const apps = createQuery(() => appsQuery);
 
   const address = `${location.origin}/mcp`;
-  // It works on a computer without qml-ota, and has the same tools as this dashboard.
-  const release = `https://github.com/mateo-m/qml-ota/releases/download/v${version}/qml-ota-${version}.tgz`;
-  const command = `bunx --package ${release} qml-ota mcp --dashboard ${location.origin}`;
+  // It works on a computer without Quilm, and has the same tools as this dashboard.
+  const release = `https://github.com/mateo-m/quilm/releases/download/v${version}/quilm-${version}.tgz`;
+  const command = `bunx --package ${release} quilm mcp --dashboard ${location.origin}`;
 </script>
 
 <section class="card rows" aria-labelledby="apps">

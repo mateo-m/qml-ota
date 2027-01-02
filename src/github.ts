@@ -44,7 +44,7 @@ export const createGitHubStorage = ({ repository, branch = "gh-pages", path: fol
         headers: {
           Accept: accept,
           Authorization: `Bearer ${process.env.GITHUB_TOKEN ?? ""}`,
-          "User-Agent": "qml-ota",
+          "User-Agent": "quilm",
           "X-GitHub-Api-Version": "2022-11-28",
         },
       });

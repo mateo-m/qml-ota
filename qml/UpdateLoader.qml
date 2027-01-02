@@ -44,10 +44,10 @@ FocusScope {
 
         if (loader.channel === "") internal.openInstalled();
         else if (!Release.isVersion(loader.version)) {
-            console.error("qml-ota: the version is not three numbers: " + loader.version);
+            console.error("quilm: the version is not three numbers: " + loader.version);
             internal.openInstalled();
         } else if (!Release.isUnsigned(loader.publicKeys) && !Release.areKeys(loader.publicKeys)) {
-            console.error("qml-ota: publicKeys is not a list of public keys that \"qml-ota key\" printed");
+            console.error("quilm: publicKeys is not a list of public keys that \"quilm key\" printed");
             internal.openInstalled();
         } else {
             internal.phase = "checking";
@@ -99,7 +99,7 @@ FocusScope {
             var record = loader.settings ? loader.settings[loader.failuresProperty] : undefined;
 
             if (typeof record !== "string") {
-                console.error("qml-ota: the settings have no text property " + loader.failuresProperty);
+                console.error("quilm: the settings have no text property " + loader.failuresProperty);
                 internal.openInstalled();
                 return null;
             }
@@ -115,7 +115,7 @@ FocusScope {
             internal.record = Release.removeMark(record);
 
             if (internal.record !== record) {
-                console.warn("qml-ota: the last start ended during its check, so this start does not check for an update");
+                console.warn("quilm: the last start ended during its check, so this start does not check for an update");
                 internal.save(internal.record);
                 internal.openInstalled();
                 return;
@@ -192,7 +192,7 @@ FocusScope {
 
         function load(address) {
             if (String(address) === "") {
-                console.error("qml-ota: the loader has no entry");
+                console.error("quilm: the loader has no entry");
                 internal.phase = "error";
                 return;
             }

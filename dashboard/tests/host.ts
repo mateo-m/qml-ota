@@ -29,7 +29,7 @@ export type Files = Readonly<Record<string, string | Uint8Array<ArrayBuffer>>>;
 
 /** A folder for a test, and a web server for the `site` folder in it. */
 export const createHost = () => {
-  const folder = mkdtempSync(join(tmpdir(), "qml-ota-dashboard-test-"));
+  const folder = mkdtempSync(join(tmpdir(), "quilm-dashboard-test-"));
   const site = join(folder, "site");
   const server = Bun.serve({
     hostname: "127.0.0.1",

@@ -90,7 +90,7 @@ type Options = {
 
 export const createAuth = ({ database, url, secret }: Options) =>
   betterAuth({
-    appName: "qml-ota",
+    appName: "Quilm",
     baseURL: url,
     secret,
     database: drizzleAdapter(database, { provider: "sqlite" }),

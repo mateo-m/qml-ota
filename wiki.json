@@ -11,13 +11,12 @@
         "bun",
         "src/cli.ts"
       ],
-      "name": "qml-ota"
+      "name": "quilm"
     }
   ],
   "ignore": [
     "tests",
     "dashboard/migrations",
-    "dashboard/server/queue.ts",
     "dashboard/shared/limits.ts",
     "dashboard/tests",
     "dashboard/web/App.svelte",
@@ -51,6 +50,7 @@
     "dashboard/web/drag.ts",
     "dashboard/web/form.ts",
     "dashboard/web/format.ts",
+    "dashboard/web/icon.png",
     "dashboard/web/icon.svg",
     "dashboard/web/index.html",
     "dashboard/web/join.ts",

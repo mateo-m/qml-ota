@@ -31,7 +31,7 @@ const listPublished = (revision: string) =>
     .sort();
 
 beforeEach(() => {
-  folder = mkdtempSync(join(tmpdir(), "qml-ota-publish-"));
+  folder = mkdtempSync(join(tmpdir(), "quilm-publish-"));
   source = join(folder, "app");
   channelFolder = join(folder, "site", "org.example.clock", "1");
   write("Root.qml", "import QtQuick 2.15\nItem {}\n");
@@ -290,7 +290,7 @@ describe("a check of the host", () => {
   });
 });
 
-describe("qml-ota publish", () => {
+describe("quilm publish", () => {
   const run = (...args: string[]) => {
     const { exitCode, stdout, stderr } = Bun.spawnSync([
       ...[process.execPath, join(import.meta.dir, "..", "src", "cli.ts")],

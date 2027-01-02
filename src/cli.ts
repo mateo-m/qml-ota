@@ -8,18 +8,18 @@ import { openSignedUpdate } from "./open.js";
 import { publishUpdate } from "./publish.js";
 import { createKeyPair, readPublicKey } from "./sign.js";
 
-const USAGE = `Usage: qml-ota publish --id <id> --version <x.y.z> --entry <file.qml>
+const USAGE = `Usage: quilm publish --id <id> --version <x.y.z> --entry <file.qml>
          --source <folder> --channel <folder> [--revision <hex>]
          [--key <file>] [file ...]
-       qml-ota check --channel <folder> --address <url>
-       qml-ota key --key <file>
-       qml-ota mcp [--channels <file>] [--key <file>] [--read-only]
-       qml-ota mcp --dashboard <url> [--read-only]
+       quilm check --channel <folder> --address <url>
+       quilm key --key <file>
+       quilm mcp [--channels <file>] [--key <file>] [--read-only]
+       quilm mcp --dashboard <url> [--read-only]
 
 publish  Writes the files of <source> as a new revision in the <channel> folder,
          and then names it in current.json. Without a list, it takes all the files.
          It signs the update with the private key in the <key> file, or in the
-         variable QML_OTA_PRIVATE_KEY. Repeat --key to sign with more keys.
+         variable QUILM_PRIVATE_KEY. Repeat --key to sign with more keys.
 check    Downloads the newest update from <url>, and compares each file with
          the <channel> folder. Run it before you upload current.json.
          With Qt, it also opens a signed app once. QT_BIN is the folder of Qt.
@@ -49,10 +49,11 @@ const readKey = (path: string) => {
 };
 
 const readKeys = (paths: readonly string[]) => {
-  const text = process.env.QML_OTA_PRIVATE_KEY;
+  // Without the name from before 0.3.0, a CI that still sets it would publish updates without a signature.
+  const text = process.env.QUILM_PRIVATE_KEY ?? process.env.QML_OTA_PRIVATE_KEY;
 
   if (paths.length > 0) return paths.map(readKey);
-  if (text === "") throw new Error("QML_OTA_PRIVATE_KEY is empty. Remove it to publish without a signature");
+  if (text === "") throw new Error("QUILM_PRIVATE_KEY is empty. Remove it to publish without a signature");
 
   return text === undefined ? [] : [text];
 };

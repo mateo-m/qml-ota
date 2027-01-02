@@ -46,7 +46,7 @@ Item {
         request.pending = null;
         if (xhr) request.stop(xhr);
         limit.stop();
-        if (!release) console.warn("qml-ota: no valid release at " + (request.channel || "an empty address"));
+        if (!release) console.warn("quilm: no valid release at " + (request.channel || "an empty address"));
         request.answered(release);
     }
 

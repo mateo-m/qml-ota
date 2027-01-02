@@ -17,7 +17,7 @@
 </ul>
 <div class="ways">
   <CopyButton label="Copy codes" {text} />
-  <a class="button" download="qml-ota-backup-codes.txt" href="data:text/plain;charset=utf-8,{encodeURIComponent(text)}">
+  <a class="button" download="quilm-backup-codes.txt" href="data:text/plain;charset=utf-8,{encodeURIComponent(text)}">
     Download
   </a>
 </div>

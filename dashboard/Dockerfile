@@ -14,7 +14,7 @@ COPY dashboard ./
 RUN bun run build && bun build server/main.ts --target=bun --outfile=main.js && mkdir /data
 
 FROM oven/bun:1.5.0-alpine
-LABEL org.opencontainers.image.source=https://github.com/mateo-m/qml-ota
+LABEL org.opencontainers.image.source=https://github.com/mateo-m/quilm
 LABEL org.opencontainers.image.licenses=MIT
 WORKDIR /app
 COPY --from=build /build/dashboard/main.js ./server/main.js

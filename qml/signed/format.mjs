@@ -1,4 +1,5 @@
 // The publisher and the launcher both use this file. An installed launcher keeps its copy, so a change here needs a new domain line.
+// The line has the name of this project from before 0.3.0, because the installed launchers expect it.
 export const DOMAIN = "qml-ota signed update 1";
 
 /** The most characters in a signed file. A larger one from a hostile host would keep the launcher busy for too long. */

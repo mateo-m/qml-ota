@@ -106,7 +106,7 @@ describe("an agent on another computer", () => {
     const code = await askForLink(agent);
     const request = await readJson<{ name: string }>(dashboard.owner.send("GET", `/api/codes/${code}`));
 
-    expect(request).toMatchObject({ name: expect.stringContaining("qml-ota on ") as string, canChange: true });
+    expect(request).toMatchObject({ name: expect.stringContaining("Quilm on ") as string, canChange: true });
     expect((await answer(code, "change")).status).toBe(204);
     expect((await agent.call("list_channels")).text).toContain('"name":"clock"');
 
@@ -159,7 +159,7 @@ describe("an agent on another computer", () => {
     await answer(await askForLink(first), "change");
     await first.call("list_channels");
 
-    const folder = join(host.folder, ".qml-ota");
+    const folder = join(host.folder, ".quilm");
     const path = join(folder, readdirSync(folder)[0] ?? "");
     const saved = JSON.parse(readFileSync(path, "utf8")) as { tokens: { access: string; expires: number } };
 

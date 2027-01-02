@@ -473,7 +473,7 @@ describe("a published signed update", () => {
   };
 
   beforeEach(() => {
-    folder = mkdtempSync(join(tmpdir(), "qml-ota-signed-"));
+    folder = mkdtempSync(join(tmpdir(), "quilm-signed-"));
     source = join(folder, "app");
     channelFolder = join(folder, "site");
     mkdirSync(source);
@@ -548,24 +548,26 @@ describe("a published signed update", () => {
     const revision = run([...createArgs(), "--key", keyFile, "--key", otherFile]).stdout;
 
     expect(readSigners(revision).sort()).toEqual([publicKey, other.publicKey].sort());
-    expect(run(createArgs(), { QML_OTA_PRIVATE_KEY: other.privateKey }).exitCode).toBe(0);
+    expect(run(createArgs(), { QUILM_PRIVATE_KEY: other.privateKey }).exitCode).toBe(0);
     expect(readSigners(revision)).toEqual([other.publicKey]);
+    expect(run(createArgs(), { QML_OTA_PRIVATE_KEY: privateKey }).exitCode).toBe(0);
+    expect(readSigners(revision)).toEqual([publicKey]);
   });
 
   test("does not print a wrong key", () => {
     const expected = { exitCode: 1, stdout: "", stderr: "The private key is not an Ed25519 key in the PEM format" };
 
-    expect(run(createArgs(), { QML_OTA_PRIVATE_KEY: "secret-text" })).toEqual(expected);
+    expect(run(createArgs(), { QUILM_PRIVATE_KEY: "secret-text" })).toEqual(expected);
   });
 
   test("stops when the variable of the key is empty", () => {
     const expected = {
       exitCode: 1,
       stdout: "",
-      stderr: "QML_OTA_PRIVATE_KEY is empty. Remove it to publish without a signature",
+      stderr: "QUILM_PRIVATE_KEY is empty. Remove it to publish without a signature",
     };
 
-    expect(run(createArgs(), { QML_OTA_PRIVATE_KEY: "" })).toEqual(expected);
+    expect(run(createArgs(), { QUILM_PRIVATE_KEY: "" })).toEqual(expected);
     expect(existsSync(channelFolder)).toBe(false);
   });
 
@@ -600,14 +602,14 @@ describe("a published signed update", () => {
   test("prints each warning", () => {
     writeFileSync(join(source, "a.png"), "x");
     writeFileSync(join(source, "Root.qml"), root('Binding { property: "source"; value: "a.png" }'));
-    expect(run(createArgs(), { QML_OTA_PRIVATE_KEY: privateKey }).stderr).toStartWith(
+    expect(run(createArgs(), { QUILM_PRIVATE_KEY: privateKey }).stderr).toStartWith(
       'Warning: Root.qml, line 3: "a.png"',
     );
   });
 
   test("names each file that it leaves out", () => {
     writeFileSync(join(source, "Late.qml"), root('WorkerScript { source: "a.js" }'));
-    expect(run(createArgs(), { QML_OTA_PRIVATE_KEY: privateKey }).stderr).toStartWith(
+    expect(run(createArgs(), { QUILM_PRIVATE_KEY: privateKey }).stderr).toStartWith(
       "Not in the signed update: Late.qml (Late.qml, line 3:",
     );
   });

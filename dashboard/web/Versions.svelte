@@ -69,8 +69,8 @@
   {#if channel.unnamed > 0}
     <p class="quiet small">
       {channel.unnamed === 1
-        ? "1 older version is not in this list. An older qml-ota published it without the version number."
-        : `${channel.unnamed} older versions are not in this list. An older qml-ota published them without the version number.`}
+        ? "1 older version is not in this list. An old release of Quilm published it without the version number."
+        : `${channel.unnamed} older versions are not in this list. An old release of Quilm published them without the version number.`}
     </p>
   {/if}
 </section>

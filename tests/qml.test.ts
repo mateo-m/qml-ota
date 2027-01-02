@@ -14,7 +14,7 @@ const runner = python
   ? [python, join(import.meta.dir, "qmltestrunner.py")]
   : [join(process.env.QT_BIN ?? "/usr/lib/qt5/bin", "qmltestrunner")];
 
-const folder = mkdtempSync(join(tmpdir(), "qml-ota-"));
+const folder = mkdtempSync(join(tmpdir(), "quilm-"));
 
 const server = createChannels(folder);
 

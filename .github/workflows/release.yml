@@ -24,7 +24,7 @@ jobs:
         run: test "$GITHUB_REF_NAME" = "v$(jq -r .version package.json)"
       - name: Build the image of the dashboard and publish it
         env:
-          IMAGE: ghcr.io/${{ github.repository_owner }}/qml-ota-dashboard
+          IMAGE: ghcr.io/${{ github.repository_owner }}/quilm-dashboard
           TOKEN: ${{ github.token }}
         run: |
           echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
@@ -48,4 +48,4 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: package
-      - run: gh release create "$GITHUB_REF_NAME" "qml-ota-${GITHUB_REF_NAME#v}.zip" "qml-ota-${GITHUB_REF_NAME#v}.tgz" --verify-tag --title "$GITHUB_REF_NAME" --generate-notes
+      - run: gh release create "$GITHUB_REF_NAME" "quilm-${GITHUB_REF_NAME#v}.zip" "quilm-${GITHUB_REF_NAME#v}.tgz" --verify-tag --title "$GITHUB_REF_NAME" --generate-notes

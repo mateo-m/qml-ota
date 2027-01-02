@@ -36,7 +36,7 @@ export const serveRemoteAgent = ({ version, address, isReadOnly }: Options) => {
 
     if (isChange && !canChange) throw new Problem(403, ONLY_LOOK);
 
-    const client = new Client({ name: "qml-ota", version });
+    const client = new Client({ name: "quilm", version });
 
     try {
       await client.connect(

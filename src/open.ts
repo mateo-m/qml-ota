@@ -8,7 +8,7 @@ import { nameSignedFile } from "./publish.js";
 
 const MOST_MS = 60_000;
 
-const OPENED = "qml-ota: the update opened";
+const OPENED = "quilm: the update opened";
 
 // Since Qt 6.10, Qt prints this for each WorkerScript. The launcher has one only for a signed update.
 const WORKER_MESSAGE = "QObject::connect(QJSEngine, QtObject): invalid nullptr parameter";
@@ -132,7 +132,7 @@ export const openSignedUpdate = async (channelFolder: string, revision: string):
   };
   const { id } = JSON.parse(readFileSync(join(channelFolder, "current.json"), "utf8")) as { id: string };
   const entry = files.at(-1)?.name ?? "";
-  const folder = mkdtempSync(join(tmpdir(), "qml-ota-check-"));
+  const folder = mkdtempSync(join(tmpdir(), "quilm-check-"));
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
