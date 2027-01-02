@@ -225,8 +225,14 @@ TestCase {
         if (row.isApplied) {
             loader.check();
             tryCompare(loader, "updateStatus", "available");
+
+            var items = [];
+
+            loader.itemChanged.connect(function () { items.push(loader.item !== null); });
             loader.apply();
             tryCompare(loader, "updateStatus", "failed");
+            // Without the empty Loader, old Qt versions lose the signals of some versions.
+            compare(items.slice(0, 2), [false, true]);
         } else loader = open();
 
         expectVersion(loader, "1.0.1");

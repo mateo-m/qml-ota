@@ -386,6 +386,8 @@ FocusScope {
             }
 
             if (store.item) store.item.useLinked();
+            // Before Qt 6.4, Connections misses the signals of a new item that gets the memory address of the item before it. An empty Loader between the two prevents that.
+            slot.setSource("");
             // Qt keeps the files of the component, so the Loader reads none of them again. It can stop a creation that takes too long, and createObject() cannot.
             slot.setSource(internal.component.url, Object.assign({}, internal.isUpdate ? loader.updateProperties : loader.installedProperties, {
                 saved: loader.settings,
