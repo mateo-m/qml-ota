@@ -10,6 +10,9 @@ import { ACCOUNT, createDashboard, createFiles, createHost, type Host, readJson 
 
 const CLI = join(import.meta.dir, "../../src/cli.ts");
 
+/** An agent asks for the answer of the person every 5 seconds, which is as long as a test can take by default. */
+const WAIT_MS = 30_000;
+
 let host: Host;
 
 let server: Bun.Server<undefined>;
@@ -127,30 +130,38 @@ describe("an agent on another computer", () => {
     expect((await (await openAgent()).call("list_channels")).isError).toBe(false);
   });
 
-  test("gets the answer of the person while it waits", async () => {
-    const agent = await openAgent();
-    const code = await askForLink(agent);
-    const waiting = agent.call("list_channels");
+  test(
+    "gets the answer of the person while it waits",
+    async () => {
+      const agent = await openAgent();
+      const code = await askForLink(agent);
+      const waiting = agent.call("list_channels");
 
-    await Bun.sleep(1000);
-    await answer(code, "change");
+      await Bun.sleep(1000);
+      await answer(code, "change");
 
-    expect((await waiting).isError).toBe(false);
-  });
+      expect((await waiting).isError).toBe(false);
+    },
+    WAIT_MS,
+  );
 
-  test("gives the same link to each agent on the computer", async () => {
-    const [first, second] = [await openAgent(), await openAgent()];
-    const [code, other] = await Promise.all([askForLink(first), askForLink(second)]);
+  test(
+    "gives the same link to each agent on the computer",
+    async () => {
+      const [first, second] = [await openAgent(), await openAgent()];
+      const [code, other] = await Promise.all([askForLink(first), askForLink(second)]);
 
-    expect(other).toBe(code);
+      expect(other).toBe(code);
 
-    await answer(code, "change");
+      await answer(code, "change");
 
-    const answers = await Promise.all([first.call("list_channels"), second.call("list_channels")]);
+      const answers = await Promise.all([first.call("list_channels"), second.call("list_channels")]);
 
-    expect(answers.map(({ isError }) => isError)).toEqual([false, false]);
-    expect(await listApps()).toHaveLength(1);
-  });
+      expect(answers.map(({ isError }) => isError)).toEqual([false, false]);
+      expect(await listApps()).toHaveLength(1);
+    },
+    WAIT_MS,
+  );
 
   test("renews its access, also when two agents do it at the same moment", async () => {
     const agents = [await openAgent(), await openAgent()];
@@ -160,7 +171,7 @@ describe("an agent on another computer", () => {
     await first.call("list_channels");
 
     const folder = join(host.folder, ".quilm");
-    const path = join(folder, readdirSync(folder)[0] ?? "");
+    const path = join(folder, readdirSync(folder).find((name) => name.endsWith(".json")) ?? "");
     const saved = JSON.parse(readFileSync(path, "utf8")) as { tokens: { access: string; expires: number } };
 
     writeFileSync(path, JSON.stringify({ ...saved, tokens: { ...saved.tokens, expires: 0 } }));
