@@ -11,6 +11,7 @@ Item {
     property bool settingsReady: false
     property string reportsProperty
     property var waiting: []
+    property var tried: []
 
     onSettingsReadyChanged: {
         if (!settingsReady) return;
@@ -42,7 +43,11 @@ Item {
             return;
         }
 
-        if (Release.hasReport(sent, day, version, outcome)) return;
+        var key = day + " " + version + ":" + outcome;
+
+        // An update can have the version of the installed app, and both can open before the server answers.
+        if (Release.hasReport(sent, day, version, outcome) || request.tried.indexOf(key) >= 0) return;
+        request.tried = request.tried.concat([key]);
 
         var xhr = new XMLHttpRequest();
 

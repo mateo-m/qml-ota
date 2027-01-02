@@ -166,6 +166,14 @@ const channels: Readonly<Record<string, Channel>> = {
       ),
     },
   },
+  "same-fails-late": {
+    version: "1.0.0",
+    files: {
+      "Root.qml": root(
+        "Component.onCompleted: loaded = true\n    Timer { interval: 100; running: true; onTriggered: root.failed() }",
+      ),
+    },
+  },
   silent: answer(SILENT),
   endless: answer(ENDLESS),
   "late-endless": answer(LATE_ENDLESS),

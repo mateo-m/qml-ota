@@ -102,6 +102,15 @@ TestCase {
         compare(listOutcomes("repeated"), ["1.0.1:opened"]);
     }
 
+    function test_once_for_two_revisions_of_a_version() {
+        var loader = open("same-fails-late", addressOf("silent-twice"), { loader: { revision: "fedcba9876543210" } });
+
+        tryCompare(loader, "isUpdate", true);
+        tryVerify(function () { return loader.ready && !loader.isUpdate; });
+        wait(200);
+        compare(listOutcomes("silent-twice"), ["1.0.0:failed", "1.0.0:opened"]);
+    }
+
     function test_again_on_another_day() {
         open("newer", addressOf("next-day"), { saved: { otaReports: "2026-01-31 1.0.1:opened 1.0.0:opened" } });
         expectRecord(["1.0.1:opened"]);
