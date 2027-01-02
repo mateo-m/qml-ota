@@ -355,6 +355,25 @@ TestCase {
         expectVersion(loader, "1.0.1");
     }
 
+    function test_running_update_that_fails_does_not_open_again_data() { return [{ tag: "after an apply() that failed", isApplied: true }, { tag: "during apply()", isApplied: false }]; }
+
+    function test_running_update_that_fails_does_not_open_again(row) {
+        publish("1.0.1");
+        expectVersion(open(), "1.0.1");
+        publish("1.0.2");
+
+        var loader = open();
+
+        expectVersion(loader, "1.0.2");
+        publish("1.0.3", "&root=" + encodeURIComponent("Gone {}"));
+        loader.check();
+        tryCompare(loader, "updateStatus", "available");
+        loader.apply();
+        if (row.isApplied) tryCompare(loader, "updateStatus", "failed");
+        loader.item.failed();
+        expectVersion(loader, "1.0.1");
+    }
+
     function test_keeps_an_update_that_still_starts() {
         var options = { loader: { waitForCheck: false } };
 

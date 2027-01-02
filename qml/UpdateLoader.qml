@@ -338,7 +338,10 @@ FocusScope {
         }
 
         function fail() {
-            if (internal.isUpdate) internal.openNext();
+            if (!internal.isUpdate) return;
+            // apply() lists the running update as the one to go back to.
+            if (internal.phase === "ready") internal.candidates = internal.candidates.filter(function (release) { return release.revision !== internal.offered.revision; });
+            internal.openNext();
         }
 
         function leaveUpdate() {
