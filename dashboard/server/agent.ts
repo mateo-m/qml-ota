@@ -49,10 +49,17 @@ export const createAgent = ({ auth, database, url, listChannels, findChannel }: 
       };
     };
 
-    const openChannel = (name: string, ability?: Ability) => {
+    const openConnected = () => {
       const opened = open();
 
       if (!opened) throw new Problem(401, "The person disconnected this app from the dashboard.");
+
+      return opened;
+    };
+
+    const openChannel = (name: string, ability?: Ability) => {
+      const opened = openConnected();
+
       if (ability && !opened.canChange) throw new Problem(403, ONLY_LOOK);
 
       return findChannel(opened.account, name, ability);
@@ -67,7 +74,7 @@ export const createAgent = ({ auth, database, url, listChannels, findChannel }: 
       canChange: opened.canChange,
       uploads: "files",
       list: () =>
-        listChannels(opened.account.user).flatMap(({ name: organization, role, channels }) =>
+        listChannels(openConnected().account.user).flatMap(({ name: organization, role, channels }) =>
           channels.map(({ name, id }) => ({ name, id, organization, abilities: role.abilities })),
         ),
       open: (name) => ({

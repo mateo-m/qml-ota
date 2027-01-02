@@ -402,6 +402,44 @@ describe("the end of the access", () => {
     expect(await listTools(await open())).toHaveLength(5);
   });
 
+  test("comes while the dashboard still reads the question of the app", async () => {
+    const { saved } = await connect();
+    const [app] = await listApps();
+    const question = JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name: "list_channels", arguments: {} },
+    });
+    const body = new ReadableStream(
+      {
+        pull: async (controller) => {
+          await dashboard.owner.send("DELETE", `/api/apps/${app?.id}`);
+          controller.enqueue(Buffer.from(question));
+          controller.close();
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    const answer = await dashboard.app.handle(
+      new Request(ADDRESS, {
+        method: "POST",
+        headers: {
+          Accept: "application/json, text/event-stream",
+          Authorization: `Bearer ${saved.tokens?.access_token}`,
+          "Content-Length": String(question.length),
+          "Content-Type": "application/json",
+        },
+        body,
+      }),
+    );
+    const text = await answer.text();
+
+    expect(answer.status).toBe(200);
+    expect(text).toContain("The person disconnected this app from the dashboard.");
+    expect(text).not.toContain("clock");
+  });
+
   test("does not come from another person", async () => {
     const person = await dashboard.createPerson("member");
 
