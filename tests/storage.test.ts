@@ -31,18 +31,20 @@ const write = async (storage: Storage, path: string, value: string, message = `W
 
 const IMAGE = new Uint8Array([0x89, 0x50, 0xff, 0x00, 0x0d, 0x0a]);
 
-const stores: Record<string, () => Storage> = {
-  folder: () => createStorage({ type: "folder", path: join(folder, "clock") }),
-  github: () => createStorage({ type: "github", repository: "octocat/updates", path: "updates/clock" }),
-  // A real S3 server, for example versitygw, with an empty bucket named "updates".
-  ...(process.env.S3_ENDPOINT && { s3: () => createStorage({ type: "s3", bucket: "updates", path: "updates/clock" }) }),
+const stores: Record<string, (name: string) => Storage> = {
+  folder: (name) => createStorage({ type: "folder", path: join(folder, name) }),
+  github: (name) => createStorage({ type: "github", repository: "octocat/updates", path: `updates/${name}` }),
+  // A real S3 server, for example versitygw, with a bucket named "updates".
+  ...(process.env.S3_ENDPOINT && {
+    s3: (name) => createStorage({ type: "s3", bucket: "updates", path: `updates/${name}` }),
+  }),
 };
 
 describe.each(Object.entries(stores))("the %s storage", (_, create) => {
   let storage: Storage;
 
   beforeEach(() => {
-    storage = create();
+    storage = create(crypto.randomUUID());
   });
 
   test("starts empty", async () => {
@@ -70,12 +72,13 @@ describe.each(Object.entries(stores))("the %s storage", (_, create) => {
   });
 
   test("replaces and removes one file", async () => {
+    await write(storage, "abc.json", "{}");
     await write(storage, "current.json", "first");
     await write(storage, "current.json", "second");
     expect((await readBuffer(storage, "current.json")).toString()).toBe("second");
 
     await storage.remove("current.json", "Turn updates off", await storage.open());
-    expect([...(await storage.open()).paths].sort()).toEqual(["abc.json", "abc/Root.qml", "abc/parts/hand.png"]);
+    expect([...(await storage.open()).paths]).toEqual(["abc.json"]);
   });
 });
 
