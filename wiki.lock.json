@@ -1,5 +1,5 @@
 {
- "wiki": "02fef392c4be2bfa5bb017a8a71cb2f22aa25d7a",
+ "wiki": "3b758e476128679d1806fc6cc22eb71d455395b5",
  "files": {
   ".github/workflows/ci.yml": "c2dbf8ae6583",
   ".github/workflows/release.yml": "5aa1453cf748",
@@ -158,13 +158,14 @@
   "src/devices.ts": "9026b8601281",
   "src/github.ts": "88e1607d3090",
   "src/index.ts": "53d53fe02170",
+  "src/launcher.ts": "c5965105e278",
   "src/link.ts": "abe496dc9739",
   "src/local.ts": "d572432688ef",
-  "src/manage.ts": "62249f660a0f",
+  "src/manage.ts": "8b1fa1f4099e",
   "src/mcp.ts": "d7eae1c1294c",
   "src/open.ts": "8a2e24b20bde",
   "src/problem.ts": "9682d9a846cf",
-  "src/publish.ts": "8b6b77a785f3",
+  "src/publish.ts": "9d37decf51ef",
   "src/queue.ts": "467ea8426a5f",
   "src/read.ts": "e692e1857fdd",
   "src/remote.ts": "10654e3aaa7a",
@@ -173,7 +174,7 @@
   "src/sign.ts": "c9ba6b1776c4",
   "src/signed-format.d.ts": "96a296d224f2",
   "src/storage.ts": "77c0bd051091",
-  "src/trust.ts": "c7b8819ccb9e",
+  "src/trust.ts": "e49a2a14ddd6",
   "tsconfig.build.json": "eab9b7685508",
   "tsconfig.json": "795501b0eb8e",
   "wiki.json": "b374230efd5e"
@@ -289,15 +290,15 @@
     "src/answer.ts#readAtMost": "8934b05ee90e",
     "src/cli.ts": "dcfa4d1fc33b",
     "src/cli.ts#USAGE": "db1782341272",
-    "src/cli.ts#makeKey": "a0f297a3acd1",
+    "src/cli.ts#makeKey": "3c2fe6ad514a",
     "src/cli.ts#makeKeys": "aa3af1583961",
     "src/cli.ts#readChannelList": "b4ec910ca600",
-    "src/cli.ts#readCommand": "7d978dfa150e",
+    "src/cli.ts#readCommand": "0f7fc2583db3",
     "src/cli.ts#readKey": "12904915b1d4",
     "src/cli.ts#readKeys": "b368c493642b",
     "src/cli.ts#readShare": "2d6ae8c88f83",
     "src/cli.ts#readVersion": "12f852817b60",
-    "src/cli.ts#showKeys": "6251c3ca1d3a",
+    "src/cli.ts#showKeys": "b7fcb94ab4d4",
     "src/config.ts#ChannelConfig": "c27cc158a8ed",
     "src/config.ts#PATH": "6f7f85172e17",
     "src/config.ts#SLUG": "a4bc7800db10",
@@ -329,7 +330,7 @@
     "src/manage.ts#isSame": "7df69009aff8",
     "src/manage.ts#isSameCurrent": "6583178f89c0",
     "src/manage.ts#isServable": "647494311251",
-    "src/manage.ts#manageChannel": "a4ff4df1184d",
+    "src/manage.ts#manageChannel": "0a5cf6fc6566",
     "src/manage.ts#readFiles": "d207dc0a62af",
     "src/manage.ts#readParts": "5a7be3c19be5",
     "src/manage.ts#withFolder": "eb3dda81da4a",
@@ -339,6 +340,7 @@
     "src/problem.ts#Problem.constructor": "cda15e9321ad",
     "src/publish.ts#listFiles": "5f0a242755d8",
     "src/publish.ts#listRevision": "1657c2be8d98",
+    "src/publish.ts#readSigners": "fb4831c6d4dc",
     "src/publish.ts#replaceFile": "e7c1a1983e33",
     "src/queue.ts#AT_ONCE": "5eae575a1856",
     "src/queue.ts#createQueue": "8f6672fd2f7b",
@@ -1080,7 +1082,7 @@
    }
   },
   "Dashboard#versions": {
-   "text": "5899a5fbd007",
+   "text": "f0c98248f067",
    "code": {
     "dashboard/server/channel.ts#Channel": "5e9e6f6ea5cb",
     "dashboard/server/channel.ts#ChannelDetails": "acbd335e6e01",
@@ -1122,7 +1124,7 @@
     "src/manage.ts#isSame": "7df69009aff8",
     "src/manage.ts#isSameCurrent": "6583178f89c0",
     "src/manage.ts#isServable": "647494311251",
-    "src/manage.ts#manageChannel": "a4ff4df1184d",
+    "src/manage.ts#manageChannel": "0a5cf6fc6566",
     "src/manage.ts#readFiles": "d207dc0a62af",
     "src/manage.ts#readParts": "5a7be3c19be5",
     "src/manage.ts#withFolder": "eb3dda81da4a",
@@ -1130,6 +1132,7 @@
     "src/manage.ts#writeSource": "6b626e4fb18f",
     "src/publish.ts#listFiles": "5f0a242755d8",
     "src/publish.ts#listRevision": "1657c2be8d98",
+    "src/publish.ts#readSigners": "fb4831c6d4dc",
     "src/secret.ts#BETWEEN": "28680550e04c",
     "src/secret.ts#LETTERS": "1686d36e008e",
     "src/secret.ts#START": "2a646810d8cf",
@@ -1190,7 +1193,7 @@
     "package.json#version": "",
     "src/cli.ts": "dcfa4d1fc33b",
     "src/cli.ts#USAGE": "db1782341272",
-    "src/cli.ts#readCommand": "7d978dfa150e",
+    "src/cli.ts#readCommand": "0f7fc2583db3",
     "src/open.ts#findRunner": "fe6f0549d531",
     "tools/record.py": "c83896cb1de6",
     "tools/record.py#COMMAND": "bc86e478c0cb",
@@ -1353,15 +1356,16 @@
    }
   },
   "Getting-started#before-people-install-the-app": {
-   "text": "9fd499465519",
+   "text": "101c0608365a",
    "code": {
     "qml/UpdateLoader.qml#publicKeys": "f18e3c12dafe",
+    "src/launcher.ts#isKey": "4d092954d382",
+    "src/launcher.ts#readKeys": "aebca0823847",
+    "src/launcher.ts#readObjects": "8ad1e916f678",
+    "src/launcher.ts#readTrust": "f3694085f94d",
     "src/trust.ts#KEYS_PAGE": "7e08fdd50b2a",
     "src/trust.ts#Trust": "4f030f3ccb3b",
-    "src/trust.ts#checkTrust": "c3d9214177ec",
-    "src/trust.ts#readObjects": "8ad1e916f678",
-    "src/trust.ts#readTexts": "6e98aba26ec5",
-    "src/trust.ts#readTrust": "7ad849f912d5"
+    "src/trust.ts#checkTrust": "6574523be3c7"
    }
   },
   "Getting-started#example": {
@@ -1381,7 +1385,7 @@
     "qml/release.js": "77ffd13de724",
     "src/cli.ts": "dcfa4d1fc33b",
     "src/cli.ts#USAGE": "db1782341272",
-    "src/cli.ts#readCommand": "7d978dfa150e"
+    "src/cli.ts#readCommand": "0f7fc2583db3"
    }
   },
   "Getting-started#install": {
@@ -1635,7 +1639,7 @@
     "qml/signed/SignedUpdate.qml#start": "d928f0689730",
     "src/cli.ts": "dcfa4d1fc33b",
     "src/cli.ts#USAGE": "db1782341272",
-    "src/cli.ts#readCommand": "7d978dfa150e",
+    "src/cli.ts#readCommand": "0f7fc2583db3",
     "src/index.ts#Update": "f1ef20e8c778",
     "src/link.ts#Draft": "9f0f15a5bd18",
     "src/link.ts#Draft.fail": "1c12ba2a94fa",
@@ -1699,6 +1703,7 @@
     "src/current.ts#writeRelease": "f35283945bd8",
     "src/devices.ts#DEVICES": "567ce3fc5efd",
     "src/devices.ts#parseDevices": "d5442a468cbc",
+    "src/launcher.ts#readTrust": "f3694085f94d",
     "src/link.ts#AppFile": "bf0b40576227",
     "src/link.ts#linkApp": "3d823492b04b",
     "src/publish.ts#ENTRY": "df57c620dc68",
@@ -1709,18 +1714,17 @@
     "src/publish.ts#listFiles": "5f0a242755d8",
     "src/publish.ts#makeParts": "d18d74cbf28a",
     "src/publish.ts#namePart": "4d283533de81",
-    "src/publish.ts#publishUpdate": "266a068bbb9f",
-    "src/publish.ts#readSigners": "0c6f52bade63",
+    "src/publish.ts#publishUpdate": "68e2d6ab1937",
+    "src/publish.ts#readSigners": "fb4831c6d4dc",
     "src/publish.ts#removeInstalled": "86a1d7de1d9c",
     "src/publish.ts#replaceFile": "e7c1a1983e33",
-    "src/publish.ts#writeParts": "dc8be07a3e70",
+    "src/publish.ts#writeParts": "a941ed9db864",
     "src/secret.ts#BETWEEN": "28680550e04c",
     "src/secret.ts#LETTERS": "1686d36e008e",
     "src/secret.ts#START": "2a646810d8cf",
     "src/secret.ts#WHOLE": "616fd0bd172e",
     "src/secret.ts#hasPrivateKey": "12ce69435301",
-    "src/sign.ts#readPublicKey": "cc82eb3461a2",
-    "src/trust.ts#readTrust": "7ad849f912d5"
+    "src/sign.ts#readPublicKey": "cc82eb3461a2"
    }
   },
   "Limits#signed-updates": {
@@ -1944,7 +1948,7 @@
     "qml/signed/format.mjs#MOST_STATEMENT": "5026d767134f",
     "src/cli.ts": "dcfa4d1fc33b",
     "src/cli.ts#USAGE": "db1782341272",
-    "src/cli.ts#readCommand": "7d978dfa150e",
+    "src/cli.ts#readCommand": "0f7fc2583db3",
     "src/link.ts#Draft": "9f0f15a5bd18",
     "src/link.ts#Draft.edits": "35abd80891fe",
     "src/link.ts#Draft.replace": "3bb2cf192c64",
@@ -2149,6 +2153,7 @@
     "src/current.ts#writeRelease": "f35283945bd8",
     "src/devices.ts#DEVICES": "567ce3fc5efd",
     "src/devices.ts#parseDevices": "d5442a468cbc",
+    "src/launcher.ts#readTrust": "f3694085f94d",
     "src/link.ts#AppFile": "bf0b40576227",
     "src/link.ts#linkApp": "3d823492b04b",
     "src/publish.ts#ENTRY": "df57c620dc68",
@@ -2160,19 +2165,18 @@
     "src/publish.ts#listFiles": "5f0a242755d8",
     "src/publish.ts#makeParts": "d18d74cbf28a",
     "src/publish.ts#namePart": "4d283533de81",
-    "src/publish.ts#publishUpdate": "266a068bbb9f",
+    "src/publish.ts#publishUpdate": "68e2d6ab1937",
     "src/publish.ts#readFiles": "a0787e72220e",
-    "src/publish.ts#readSigners": "0c6f52bade63",
+    "src/publish.ts#readSigners": "fb4831c6d4dc",
     "src/publish.ts#removeInstalled": "86a1d7de1d9c",
     "src/publish.ts#replaceFile": "e7c1a1983e33",
-    "src/publish.ts#writeParts": "dc8be07a3e70",
+    "src/publish.ts#writeParts": "a941ed9db864",
     "src/secret.ts#BETWEEN": "28680550e04c",
     "src/secret.ts#LETTERS": "1686d36e008e",
     "src/secret.ts#START": "2a646810d8cf",
     "src/secret.ts#WHOLE": "616fd0bd172e",
     "src/secret.ts#hasPrivateKey": "12ce69435301",
     "src/sign.ts#readPublicKey": "cc82eb3461a2",
-    "src/trust.ts#readTrust": "7ad849f912d5",
     "tests/old-launchers/property/ReleaseLoader.qml": "16f1187ef8ad",
     "tests/old-launchers/property/main.qml": "6faad90fe8e3",
     "tests/old-launchers/signals/App.qml": "80ad66883994",
@@ -2308,6 +2312,7 @@
     "src/current.ts#writeRelease": "f35283945bd8",
     "src/devices.ts#DEVICES": "567ce3fc5efd",
     "src/devices.ts#parseDevices": "d5442a468cbc",
+    "src/launcher.ts#readTrust": "f3694085f94d",
     "src/link.ts#AppFile": "bf0b40576227",
     "src/link.ts#Draft.replace": "3bb2cf192c64",
     "src/link.ts#FOLDER": "5be4fb16f38f",
@@ -2325,11 +2330,11 @@
     "src/publish.ts#makeParts": "d18d74cbf28a",
     "src/publish.ts#namePart": "4d283533de81",
     "src/publish.ts#namePartsFile": "96223bb7d0eb",
-    "src/publish.ts#publishUpdate": "266a068bbb9f",
-    "src/publish.ts#readSigners": "0c6f52bade63",
+    "src/publish.ts#publishUpdate": "68e2d6ab1937",
+    "src/publish.ts#readSigners": "fb4831c6d4dc",
     "src/publish.ts#removeInstalled": "86a1d7de1d9c",
     "src/publish.ts#replaceFile": "e7c1a1983e33",
-    "src/publish.ts#writeParts": "dc8be07a3e70",
+    "src/publish.ts#writeParts": "a941ed9db864",
     "src/secret.ts#BETWEEN": "28680550e04c",
     "src/secret.ts#LETTERS": "1686d36e008e",
     "src/secret.ts#START": "2a646810d8cf",
@@ -2341,8 +2346,7 @@
     "src/sign.ts#createParts": "aae2904bea25",
     "src/sign.ts#readPublicKey": "cc82eb3461a2",
     "src/sign.ts#signFiles": "160431ee10d2",
-    "src/sign.ts#writeJson": "22629d618366",
-    "src/trust.ts#readTrust": "7ad849f912d5"
+    "src/sign.ts#writeJson": "22629d618366"
    }
   },
   "Protocol#reports": {
@@ -2394,6 +2398,7 @@
     "src/current.ts#writeRelease": "f35283945bd8",
     "src/devices.ts#DEVICES": "567ce3fc5efd",
     "src/devices.ts#parseDevices": "d5442a468cbc",
+    "src/launcher.ts#readTrust": "f3694085f94d",
     "src/link.ts#AppFile": "bf0b40576227",
     "src/link.ts#linkApp": "3d823492b04b",
     "src/publish.ts#ENTRY": "df57c620dc68",
@@ -2405,19 +2410,18 @@
     "src/publish.ts#listFiles": "5f0a242755d8",
     "src/publish.ts#makeParts": "d18d74cbf28a",
     "src/publish.ts#namePart": "4d283533de81",
-    "src/publish.ts#publishUpdate": "266a068bbb9f",
+    "src/publish.ts#publishUpdate": "68e2d6ab1937",
     "src/publish.ts#readFiles": "a0787e72220e",
-    "src/publish.ts#readSigners": "0c6f52bade63",
+    "src/publish.ts#readSigners": "fb4831c6d4dc",
     "src/publish.ts#removeInstalled": "86a1d7de1d9c",
     "src/publish.ts#replaceFile": "e7c1a1983e33",
-    "src/publish.ts#writeParts": "dc8be07a3e70",
+    "src/publish.ts#writeParts": "a941ed9db864",
     "src/secret.ts#BETWEEN": "28680550e04c",
     "src/secret.ts#LETTERS": "1686d36e008e",
     "src/secret.ts#START": "2a646810d8cf",
     "src/secret.ts#WHOLE": "616fd0bd172e",
     "src/secret.ts#hasPrivateKey": "12ce69435301",
-    "src/sign.ts#readPublicKey": "cc82eb3461a2",
-    "src/trust.ts#readTrust": "7ad849f912d5"
+    "src/sign.ts#readPublicKey": "cc82eb3461a2"
    }
   },
   "Protocol#revisionjson": {
@@ -2434,6 +2438,7 @@
     "src/current.ts#writeRelease": "f35283945bd8",
     "src/devices.ts#DEVICES": "567ce3fc5efd",
     "src/devices.ts#parseDevices": "d5442a468cbc",
+    "src/launcher.ts#readTrust": "f3694085f94d",
     "src/link.ts#AppFile": "bf0b40576227",
     "src/link.ts#linkApp": "3d823492b04b",
     "src/publish.ts#ENTRY": "df57c620dc68",
@@ -2444,18 +2449,17 @@
     "src/publish.ts#listFiles": "5f0a242755d8",
     "src/publish.ts#makeParts": "d18d74cbf28a",
     "src/publish.ts#namePart": "4d283533de81",
-    "src/publish.ts#publishUpdate": "266a068bbb9f",
-    "src/publish.ts#readSigners": "0c6f52bade63",
+    "src/publish.ts#publishUpdate": "68e2d6ab1937",
+    "src/publish.ts#readSigners": "fb4831c6d4dc",
     "src/publish.ts#removeInstalled": "86a1d7de1d9c",
     "src/publish.ts#replaceFile": "e7c1a1983e33",
-    "src/publish.ts#writeParts": "dc8be07a3e70",
+    "src/publish.ts#writeParts": "a941ed9db864",
     "src/secret.ts#BETWEEN": "28680550e04c",
     "src/secret.ts#LETTERS": "1686d36e008e",
     "src/secret.ts#START": "2a646810d8cf",
     "src/secret.ts#WHOLE": "616fd0bd172e",
     "src/secret.ts#hasPrivateKey": "12ce69435301",
-    "src/sign.ts#readPublicKey": "cc82eb3461a2",
-    "src/trust.ts#readTrust": "7ad849f912d5"
+    "src/sign.ts#readPublicKey": "cc82eb3461a2"
    }
   },
   "Protocol#rollout": {
@@ -2540,6 +2544,7 @@
     "src/devices.ts#DEVICES": "567ce3fc5efd",
     "src/devices.ts#parseDevices": "d5442a468cbc",
     "src/index.ts#publishUpdate": "c9429255785d",
+    "src/launcher.ts#readTrust": "f3694085f94d",
     "src/link.ts#AppFile": "bf0b40576227",
     "src/link.ts#linkApp": "3d823492b04b",
     "src/publish.ts#ENTRY": "df57c620dc68",
@@ -2550,18 +2555,17 @@
     "src/publish.ts#listFiles": "5f0a242755d8",
     "src/publish.ts#makeParts": "d18d74cbf28a",
     "src/publish.ts#namePart": "4d283533de81",
-    "src/publish.ts#publishUpdate": "266a068bbb9f",
-    "src/publish.ts#readSigners": "0c6f52bade63",
+    "src/publish.ts#publishUpdate": "68e2d6ab1937",
+    "src/publish.ts#readSigners": "fb4831c6d4dc",
     "src/publish.ts#removeInstalled": "86a1d7de1d9c",
     "src/publish.ts#replaceFile": "e7c1a1983e33",
-    "src/publish.ts#writeParts": "dc8be07a3e70",
+    "src/publish.ts#writeParts": "a941ed9db864",
     "src/secret.ts#BETWEEN": "28680550e04c",
     "src/secret.ts#LETTERS": "1686d36e008e",
     "src/secret.ts#START": "2a646810d8cf",
     "src/secret.ts#WHOLE": "616fd0bd172e",
     "src/secret.ts#hasPrivateKey": "12ce69435301",
-    "src/sign.ts#readPublicKey": "cc82eb3461a2",
-    "src/trust.ts#readTrust": "7ad849f912d5"
+    "src/sign.ts#readPublicKey": "cc82eb3461a2"
    }
   },
   "Publishing#before-you-publish": {
@@ -2570,7 +2574,7 @@
     "qml/qmldir": "bdc46066e7e0",
     "qml/release.js#compareVersions": "8cfee6999800",
     "qml/release.js#isNewer": "bd266d62e941",
-    "src/publish.ts#PublishedUpdate": "6a4f4c26527b",
+    "src/publish.ts#PublishedUpdate": "97b61605a856",
     "src/publish.ts#SERVABLE_NAME": "bb3398d03bcc",
     "src/publish.ts#Update": "f6628ef9efc8"
    }
@@ -2589,6 +2593,7 @@
     "src/current.ts#writeRelease": "f35283945bd8",
     "src/devices.ts#DEVICES": "567ce3fc5efd",
     "src/devices.ts#parseDevices": "d5442a468cbc",
+    "src/launcher.ts#readTrust": "f3694085f94d",
     "src/link.ts#AppFile": "bf0b40576227",
     "src/link.ts#linkApp": "3d823492b04b",
     "src/publish.ts#ENTRY": "df57c620dc68",
@@ -2600,19 +2605,18 @@
     "src/publish.ts#listFiles": "5f0a242755d8",
     "src/publish.ts#makeParts": "d18d74cbf28a",
     "src/publish.ts#namePart": "4d283533de81",
-    "src/publish.ts#publishUpdate": "266a068bbb9f",
+    "src/publish.ts#publishUpdate": "68e2d6ab1937",
     "src/publish.ts#readFiles": "a0787e72220e",
-    "src/publish.ts#readSigners": "0c6f52bade63",
+    "src/publish.ts#readSigners": "fb4831c6d4dc",
     "src/publish.ts#removeInstalled": "86a1d7de1d9c",
     "src/publish.ts#replaceFile": "e7c1a1983e33",
-    "src/publish.ts#writeParts": "dc8be07a3e70",
+    "src/publish.ts#writeParts": "a941ed9db864",
     "src/secret.ts#BETWEEN": "28680550e04c",
     "src/secret.ts#LETTERS": "1686d36e008e",
     "src/secret.ts#START": "2a646810d8cf",
     "src/secret.ts#WHOLE": "616fd0bd172e",
     "src/secret.ts#hasPrivateKey": "12ce69435301",
-    "src/sign.ts#readPublicKey": "cc82eb3461a2",
-    "src/trust.ts#readTrust": "7ad849f912d5"
+    "src/sign.ts#readPublicKey": "cc82eb3461a2"
    }
   },
   "Publishing#github-pages": {
@@ -2622,7 +2626,7 @@
     "dashboard/package.json#scripts.build": "cdec1dcae18f",
     "src/cli.ts": "dcfa4d1fc33b",
     "src/cli.ts#USAGE": "db1782341272",
-    "src/cli.ts#readCommand": "7d978dfa150e"
+    "src/cli.ts#readCommand": "0f7fc2583db3"
    }
   },
   "Publishing#give-an-update-to-a-part-of-the-devices": {
@@ -2725,15 +2729,15 @@
     "qml/release.js#setFailures": "6fbc4841c53d",
     "src/cli.ts": "dcfa4d1fc33b",
     "src/cli.ts#USAGE": "db1782341272",
-    "src/cli.ts#makeKey": "a0f297a3acd1",
+    "src/cli.ts#makeKey": "3c2fe6ad514a",
     "src/cli.ts#makeKeys": "aa3af1583961",
     "src/cli.ts#readChannelList": "b4ec910ca600",
-    "src/cli.ts#readCommand": "7d978dfa150e",
+    "src/cli.ts#readCommand": "0f7fc2583db3",
     "src/cli.ts#readKey": "12904915b1d4",
     "src/cli.ts#readKeys": "b368c493642b",
     "src/cli.ts#readShare": "2d6ae8c88f83",
     "src/cli.ts#readVersion": "12f852817b60",
-    "src/cli.ts#showKeys": "6251c3ca1d3a",
+    "src/cli.ts#showKeys": "b7fcb94ab4d4",
     "src/current.ts#API": "01874ef52a00",
     "src/current.ts#CURRENT": "cbad8716bc1b",
     "src/current.ts#Current": "6c297f1bed1b",
@@ -2760,6 +2764,7 @@
     "src/current.ts#writeRelease": "f35283945bd8",
     "src/devices.ts#DEVICES": "567ce3fc5efd",
     "src/devices.ts#parseDevices": "d5442a468cbc",
+    "src/launcher.ts#readTrust": "f3694085f94d",
     "src/link.ts#AppFile": "bf0b40576227",
     "src/link.ts#linkApp": "3d823492b04b",
     "src/local.ts#openLocalChannel": "cfc02d115f1e",
@@ -2771,18 +2776,17 @@
     "src/publish.ts#listFiles": "5f0a242755d8",
     "src/publish.ts#makeParts": "d18d74cbf28a",
     "src/publish.ts#namePart": "4d283533de81",
-    "src/publish.ts#publishUpdate": "266a068bbb9f",
-    "src/publish.ts#readSigners": "0c6f52bade63",
+    "src/publish.ts#publishUpdate": "68e2d6ab1937",
+    "src/publish.ts#readSigners": "fb4831c6d4dc",
     "src/publish.ts#removeInstalled": "86a1d7de1d9c",
     "src/publish.ts#replaceFile": "e7c1a1983e33",
-    "src/publish.ts#writeParts": "dc8be07a3e70",
+    "src/publish.ts#writeParts": "a941ed9db864",
     "src/secret.ts#BETWEEN": "28680550e04c",
     "src/secret.ts#LETTERS": "1686d36e008e",
     "src/secret.ts#START": "2a646810d8cf",
     "src/secret.ts#WHOLE": "616fd0bd172e",
     "src/secret.ts#hasPrivateKey": "12ce69435301",
-    "src/sign.ts#readPublicKey": "cc82eb3461a2",
-    "src/trust.ts#readTrust": "7ad849f912d5"
+    "src/sign.ts#readPublicKey": "cc82eb3461a2"
    }
   },
   "Publishing#go-back-to-an-older-version": {
@@ -2801,30 +2805,30 @@
     "src/current.ts#writeRelease": "f35283945bd8",
     "src/devices.ts#DEVICES": "567ce3fc5efd",
     "src/devices.ts#parseDevices": "d5442a468cbc",
+    "src/launcher.ts#readTrust": "f3694085f94d",
     "src/link.ts#AppFile": "bf0b40576227",
     "src/link.ts#linkApp": "3d823492b04b",
     "src/publish.ts#ENTRY": "df57c620dc68",
     "src/publish.ts#ID": "3b96fb56d90c",
     "src/publish.ts#Identity": "70a83ec83fd6",
-    "src/publish.ts#PublishedUpdate": "6a4f4c26527b",
+    "src/publish.ts#PublishedUpdate": "97b61605a856",
     "src/publish.ts#Update": "f6628ef9efc8",
     "src/publish.ts#check": "5150bb6ac96c",
     "src/publish.ts#hashFolder": "6ddb6a4800d2",
     "src/publish.ts#listFiles": "5f0a242755d8",
     "src/publish.ts#makeParts": "d18d74cbf28a",
     "src/publish.ts#namePart": "4d283533de81",
-    "src/publish.ts#publishUpdate": "266a068bbb9f",
-    "src/publish.ts#readSigners": "0c6f52bade63",
+    "src/publish.ts#publishUpdate": "68e2d6ab1937",
+    "src/publish.ts#readSigners": "fb4831c6d4dc",
     "src/publish.ts#removeInstalled": "86a1d7de1d9c",
     "src/publish.ts#replaceFile": "e7c1a1983e33",
-    "src/publish.ts#writeParts": "dc8be07a3e70",
+    "src/publish.ts#writeParts": "a941ed9db864",
     "src/secret.ts#BETWEEN": "28680550e04c",
     "src/secret.ts#LETTERS": "1686d36e008e",
     "src/secret.ts#START": "2a646810d8cf",
     "src/secret.ts#WHOLE": "616fd0bd172e",
     "src/secret.ts#hasPrivateKey": "12ce69435301",
-    "src/sign.ts#readPublicKey": "cc82eb3461a2",
-    "src/trust.ts#readTrust": "7ad849f912d5"
+    "src/sign.ts#readPublicKey": "cc82eb3461a2"
    }
   },
   "Publishing#old-revisions": {
@@ -2842,6 +2846,7 @@
     "src/devices.ts#DEVICES": "567ce3fc5efd",
     "src/devices.ts#parseDevices": "d5442a468cbc",
     "src/index.ts#publishUpdate": "c9429255785d",
+    "src/launcher.ts#readTrust": "f3694085f94d",
     "src/link.ts#AppFile": "bf0b40576227",
     "src/link.ts#linkApp": "3d823492b04b",
     "src/publish.ts#ENTRY": "df57c620dc68",
@@ -2852,18 +2857,17 @@
     "src/publish.ts#listFiles": "5f0a242755d8",
     "src/publish.ts#makeParts": "d18d74cbf28a",
     "src/publish.ts#namePart": "4d283533de81",
-    "src/publish.ts#publishUpdate": "266a068bbb9f",
-    "src/publish.ts#readSigners": "0c6f52bade63",
+    "src/publish.ts#publishUpdate": "68e2d6ab1937",
+    "src/publish.ts#readSigners": "fb4831c6d4dc",
     "src/publish.ts#removeInstalled": "86a1d7de1d9c",
     "src/publish.ts#replaceFile": "e7c1a1983e33",
-    "src/publish.ts#writeParts": "dc8be07a3e70",
+    "src/publish.ts#writeParts": "a941ed9db864",
     "src/secret.ts#BETWEEN": "28680550e04c",
     "src/secret.ts#LETTERS": "1686d36e008e",
     "src/secret.ts#START": "2a646810d8cf",
     "src/secret.ts#WHOLE": "616fd0bd172e",
     "src/secret.ts#hasPrivateKey": "12ce69435301",
-    "src/sign.ts#readPublicKey": "cc82eb3461a2",
-    "src/trust.ts#readTrust": "7ad849f912d5"
+    "src/sign.ts#readPublicKey": "cc82eb3461a2"
    }
   },
   "Publishing#other-static-hosts": {
@@ -2873,7 +2877,7 @@
     "qml/UpdateLoader.qml#revision": "6e525ab2a4d1",
     "src/cli.ts": "dcfa4d1fc33b",
     "src/cli.ts#USAGE": "db1782341272",
-    "src/cli.ts#readCommand": "7d978dfa150e"
+    "src/cli.ts#readCommand": "0f7fc2583db3"
    }
   },
   "Publishing#signed-updates": {
@@ -3038,15 +3042,15 @@
     "qml/signed/worker.mjs#readUpdate": "1dfdc51a4f0c",
     "src/cli.ts": "dcfa4d1fc33b",
     "src/cli.ts#USAGE": "db1782341272",
-    "src/cli.ts#makeKey": "a0f297a3acd1",
+    "src/cli.ts#makeKey": "3c2fe6ad514a",
     "src/cli.ts#makeKeys": "aa3af1583961",
     "src/cli.ts#readChannelList": "b4ec910ca600",
-    "src/cli.ts#readCommand": "7d978dfa150e",
+    "src/cli.ts#readCommand": "0f7fc2583db3",
     "src/cli.ts#readKey": "12904915b1d4",
     "src/cli.ts#readKeys": "b368c493642b",
     "src/cli.ts#readShare": "2d6ae8c88f83",
     "src/cli.ts#readVersion": "12f852817b60",
-    "src/cli.ts#showKeys": "6251c3ca1d3a",
+    "src/cli.ts#showKeys": "b7fcb94ab4d4",
     "src/current.ts#API": "01874ef52a00",
     "src/current.ts#CURRENT": "cbad8716bc1b",
     "src/current.ts#REVISION": "879a98b3ed03",
@@ -3058,6 +3062,7 @@
     "src/current.ts#writeRelease": "f35283945bd8",
     "src/devices.ts#DEVICES": "567ce3fc5efd",
     "src/devices.ts#parseDevices": "d5442a468cbc",
+    "src/launcher.ts#readTrust": "f3694085f94d",
     "src/link.ts#AppFile": "bf0b40576227",
     "src/link.ts#linkApp": "3d823492b04b",
     "src/publish.ts#ENTRY": "df57c620dc68",
@@ -3068,11 +3073,11 @@
     "src/publish.ts#listFiles": "5f0a242755d8",
     "src/publish.ts#makeParts": "d18d74cbf28a",
     "src/publish.ts#namePart": "4d283533de81",
-    "src/publish.ts#publishUpdate": "266a068bbb9f",
-    "src/publish.ts#readSigners": "0c6f52bade63",
+    "src/publish.ts#publishUpdate": "68e2d6ab1937",
+    "src/publish.ts#readSigners": "fb4831c6d4dc",
     "src/publish.ts#removeInstalled": "86a1d7de1d9c",
     "src/publish.ts#replaceFile": "e7c1a1983e33",
-    "src/publish.ts#writeParts": "dc8be07a3e70",
+    "src/publish.ts#writeParts": "a941ed9db864",
     "src/secret.ts#BETWEEN": "28680550e04c",
     "src/secret.ts#LETTERS": "1686d36e008e",
     "src/secret.ts#START": "2a646810d8cf",
@@ -3090,8 +3095,7 @@
     "src/sign.ts#readPublicKey": "cc82eb3461a2",
     "src/sign.ts#signFiles": "160431ee10d2",
     "src/sign.ts#signRelease": "91142eea88ac",
-    "src/sign.ts#writeJson": "22629d618366",
-    "src/trust.ts#readTrust": "7ad849f912d5"
+    "src/sign.ts#writeJson": "22629d618366"
    }
   },
   "Publishing#test-devices": {
@@ -3110,15 +3114,15 @@
     "qml/release.js#readFile": "af0c021a88aa",
     "src/cli.ts": "dcfa4d1fc33b",
     "src/cli.ts#USAGE": "db1782341272",
-    "src/cli.ts#makeKey": "a0f297a3acd1",
+    "src/cli.ts#makeKey": "3c2fe6ad514a",
     "src/cli.ts#makeKeys": "aa3af1583961",
     "src/cli.ts#readChannelList": "b4ec910ca600",
-    "src/cli.ts#readCommand": "7d978dfa150e",
+    "src/cli.ts#readCommand": "0f7fc2583db3",
     "src/cli.ts#readKey": "12904915b1d4",
     "src/cli.ts#readKeys": "b368c493642b",
     "src/cli.ts#readShare": "2d6ae8c88f83",
     "src/cli.ts#readVersion": "12f852817b60",
-    "src/cli.ts#showKeys": "6251c3ca1d3a",
+    "src/cli.ts#showKeys": "b7fcb94ab4d4",
     "src/devices.ts#CODE": "a506e531c274",
     "src/devices.ts#DEVICES": "567ce3fc5efd",
     "src/devices.ts#DEVICES_BYTES": "989e5527c261",
@@ -3145,7 +3149,7 @@
     "qml/qmldir": "bdc46066e7e0",
     "src/cli.ts": "dcfa4d1fc33b",
     "src/cli.ts#USAGE": "db1782341272",
-    "src/cli.ts#readCommand": "7d978dfa150e",
+    "src/cli.ts#readCommand": "0f7fc2583db3",
     "src/config.ts#PATH": "6f7f85172e17",
     "src/open.ts#ADDRESSES": "b37d52daa34e",
     "src/open.ts#Launch": "dc438b970842",
@@ -3994,21 +3998,18 @@
    "code": {
     "src/cli.ts": "dcfa4d1fc33b",
     "src/cli.ts#USAGE": "db1782341272",
-    "src/cli.ts#makeKey": "a0f297a3acd1",
+    "src/cli.ts#makeKey": "3c2fe6ad514a",
     "src/cli.ts#makeKeys": "aa3af1583961",
     "src/cli.ts#readChannelList": "b4ec910ca600",
-    "src/cli.ts#readCommand": "7d978dfa150e",
+    "src/cli.ts#readCommand": "0f7fc2583db3",
     "src/cli.ts#readKey": "12904915b1d4",
     "src/cli.ts#readKeys": "b368c493642b",
     "src/cli.ts#readShare": "2d6ae8c88f83",
     "src/cli.ts#readVersion": "12f852817b60",
-    "src/cli.ts#showKeys": "6251c3ca1d3a",
+    "src/cli.ts#showKeys": "b7fcb94ab4d4",
     "src/trust.ts#KEYS_PAGE": "7e08fdd50b2a",
     "src/trust.ts#Trust": "4f030f3ccb3b",
-    "src/trust.ts#checkTrust": "c3d9214177ec",
-    "src/trust.ts#readObjects": "8ad1e916f678",
-    "src/trust.ts#readTexts": "6e98aba26ec5",
-    "src/trust.ts#readTrust": "7ad849f912d5"
+    "src/trust.ts#checkTrust": "6574523be3c7"
    }
   },
   "Signing-keys#add-a-backup-key-later": {
@@ -4016,7 +4017,7 @@
    "code": {
     "src/cli.ts": "dcfa4d1fc33b",
     "src/cli.ts#USAGE": "db1782341272",
-    "src/cli.ts#readCommand": "7d978dfa150e"
+    "src/cli.ts#readCommand": "0f7fc2583db3"
    }
   },
   "Signing-keys#apps-that-are-not-in-qml": {
@@ -4024,10 +4025,7 @@
    "code": {
     "src/trust.ts#KEYS_PAGE": "7e08fdd50b2a",
     "src/trust.ts#Trust": "4f030f3ccb3b",
-    "src/trust.ts#checkTrust": "c3d9214177ec",
-    "src/trust.ts#readObjects": "8ad1e916f678",
-    "src/trust.ts#readTexts": "6e98aba26ec5",
-    "src/trust.ts#readTrust": "7ad849f912d5"
+    "src/trust.ts#checkTrust": "6574523be3c7"
    }
   },
   "Signing-keys#before-the-first-package": {
@@ -4039,7 +4037,7 @@
     "qml/release.js#isWeak": "b1bb997210e5",
     "src/cli.ts": "dcfa4d1fc33b",
     "src/cli.ts#USAGE": "db1782341272",
-    "src/cli.ts#readCommand": "7d978dfa150e",
+    "src/cli.ts#readCommand": "0f7fc2583db3",
     "src/sign.ts#createKeyPair": "5569877d54b9",
     "src/sign.ts#readPublicKey": "cc82eb3461a2"
    }
@@ -4051,7 +4049,7 @@
     "qml/signed/worker.mjs#readUpdate": "1dfdc51a4f0c",
     "src/cli.ts": "dcfa4d1fc33b",
     "src/cli.ts#USAGE": "db1782341272",
-    "src/cli.ts#readCommand": "7d978dfa150e",
+    "src/cli.ts#readCommand": "0f7fc2583db3",
     "src/sign.ts#Release": "df0bd058bf1d",
     "src/sign.ts#checkLength": "fa18795475b1",
     "src/sign.ts#checkSize": "e973ecacbda1",
@@ -4061,11 +4059,11 @@
    }
   },
   "Signing-keys#test-the-backup-key": {
-   "text": "10bfd684fd6c",
+   "text": "7780f7534998",
    "code": {
     "src/cli.ts": "dcfa4d1fc33b",
     "src/cli.ts#USAGE": "db1782341272",
-    "src/cli.ts#readCommand": "7d978dfa150e",
+    "src/cli.ts#readCommand": "0f7fc2583db3",
     "src/current.ts#API": "01874ef52a00",
     "src/current.ts#CURRENT": "cbad8716bc1b",
     "src/current.ts#REVISION": "879a98b3ed03",
@@ -4088,6 +4086,7 @@
     "src/devices.ts#readTarget": "279efc0fb90c",
     "src/devices.ts#removeDevice": "915adaa9a469",
     "src/devices.ts#writeDevices": "2795b8b11c69",
+    "src/launcher.ts#readTrust": "f3694085f94d",
     "src/link.ts#AppFile": "bf0b40576227",
     "src/link.ts#linkApp": "3d823492b04b",
     "src/publish.ts#ENTRY": "df57c620dc68",
@@ -4098,18 +4097,17 @@
     "src/publish.ts#listFiles": "5f0a242755d8",
     "src/publish.ts#makeParts": "d18d74cbf28a",
     "src/publish.ts#namePart": "4d283533de81",
-    "src/publish.ts#publishUpdate": "266a068bbb9f",
-    "src/publish.ts#readSigners": "0c6f52bade63",
+    "src/publish.ts#publishUpdate": "68e2d6ab1937",
+    "src/publish.ts#readSigners": "fb4831c6d4dc",
     "src/publish.ts#removeInstalled": "86a1d7de1d9c",
     "src/publish.ts#replaceFile": "e7c1a1983e33",
-    "src/publish.ts#writeParts": "dc8be07a3e70",
+    "src/publish.ts#writeParts": "a941ed9db864",
     "src/secret.ts#BETWEEN": "28680550e04c",
     "src/secret.ts#LETTERS": "1686d36e008e",
     "src/secret.ts#START": "2a646810d8cf",
     "src/secret.ts#WHOLE": "616fd0bd172e",
     "src/secret.ts#hasPrivateKey": "12ce69435301",
-    "src/sign.ts#readPublicKey": "cc82eb3461a2",
-    "src/trust.ts#readTrust": "7ad849f912d5"
+    "src/sign.ts#readPublicKey": "cc82eb3461a2"
    }
   },
   "Signing-keys#what-a-backup-key-does-not-solve": {
@@ -4117,12 +4115,13 @@
    "code": {}
   },
   "Signing-keys#what-the-publisher-checks": {
-   "text": "f381b4b49818",
+   "text": "d4a47940555b",
    "code": {
+    "qml/UpdateLoader.qml": "430b7e66a1a3",
     "qml/UpdateLoader.qml#publicKeys": "f18e3c12dafe",
     "src/cli.ts": "dcfa4d1fc33b",
     "src/cli.ts#USAGE": "db1782341272",
-    "src/cli.ts#readCommand": "7d978dfa150e",
+    "src/cli.ts#readCommand": "0f7fc2583db3",
     "src/current.ts#API": "01874ef52a00",
     "src/current.ts#CURRENT": "cbad8716bc1b",
     "src/current.ts#REVISION": "879a98b3ed03",
@@ -4134,6 +4133,10 @@
     "src/current.ts#writeRelease": "f35283945bd8",
     "src/devices.ts#DEVICES": "567ce3fc5efd",
     "src/devices.ts#parseDevices": "d5442a468cbc",
+    "src/launcher.ts#isKey": "4d092954d382",
+    "src/launcher.ts#readKeys": "aebca0823847",
+    "src/launcher.ts#readObjects": "8ad1e916f678",
+    "src/launcher.ts#readTrust": "f3694085f94d",
     "src/link.ts#AppFile": "bf0b40576227",
     "src/link.ts#getObjects": "db67858d953e",
     "src/link.ts#linkApp": "3d823492b04b",
@@ -4145,12 +4148,12 @@
     "src/publish.ts#listFiles": "5f0a242755d8",
     "src/publish.ts#makeParts": "d18d74cbf28a",
     "src/publish.ts#namePart": "4d283533de81",
-    "src/publish.ts#publishUpdate": "266a068bbb9f",
-    "src/publish.ts#readLauncher": "867f4f822c64",
-    "src/publish.ts#readSigners": "0c6f52bade63",
+    "src/publish.ts#publishUpdate": "68e2d6ab1937",
+    "src/publish.ts#readLauncher": "d011cb533911",
+    "src/publish.ts#readSigners": "fb4831c6d4dc",
     "src/publish.ts#removeInstalled": "86a1d7de1d9c",
     "src/publish.ts#replaceFile": "e7c1a1983e33",
-    "src/publish.ts#writeParts": "dc8be07a3e70",
+    "src/publish.ts#writeParts": "a941ed9db864",
     "src/read.ts#Base": "73c8aa2d7ace",
     "src/read.ts#Code": "0f5df2c4f9ff",
     "src/read.ts#Core": "cecf17244fd4",
@@ -4210,30 +4213,29 @@
     "src/secret.ts#START": "2a646810d8cf",
     "src/secret.ts#WHOLE": "616fd0bd172e",
     "src/secret.ts#hasPrivateKey": "12ce69435301",
-    "src/sign.ts#readPublicKey": "cc82eb3461a2",
-    "src/trust.ts#readTrust": "7ad849f912d5"
+    "src/sign.ts#readPublicKey": "cc82eb3461a2"
    }
   },
   "Signing-keys#when-somebody-has-a-key": {
-   "text": "bcdcd3dd46f0",
+   "text": "3b35752d60c1",
    "code": {
     "qml/signed/worker.mjs": "13a99adc6f04",
     "qml/signed/worker.mjs#readUpdate": "1dfdc51a4f0c",
     "src/cli.ts": "dcfa4d1fc33b",
     "src/cli.ts#USAGE": "db1782341272",
-    "src/cli.ts#readCommand": "7d978dfa150e"
+    "src/cli.ts#readCommand": "0f7fc2583db3"
    }
   },
   "Signing-keys#when-you-lose-the-main-key": {
-   "text": "40fb07b4c4c7",
+   "text": "3131d96270fe",
    "code": {
     "src/cli.ts#makeKeys": "aa3af1583961",
     "src/cli.ts#readKey": "12904915b1d4",
-    "src/cli.ts#showKeys": "6251c3ca1d3a",
+    "src/cli.ts#showKeys": "b7fcb94ab4d4",
     "src/sign.ts#readPublicKey": "cc82eb3461a2",
     "src/trust.ts#KEYS_PAGE": "7e08fdd50b2a",
     "src/trust.ts#Trust": "4f030f3ccb3b",
-    "src/trust.ts#checkTrust": "c3d9214177ec"
+    "src/trust.ts#checkTrust": "6574523be3c7"
    }
   },
   "The-publisher#checkchannel": {
@@ -4259,6 +4261,7 @@
     "src/index.ts#CheckedUpdate": "fa542c44862f",
     "src/index.ts#checkChannel": "f7b886bd9a8c",
     "src/index.ts#publishUpdate": "c9429255785d",
+    "src/launcher.ts#readTrust": "f3694085f94d",
     "src/link.ts#AppFile": "bf0b40576227",
     "src/link.ts#linkApp": "3d823492b04b",
     "src/publish.ts#ENTRY": "df57c620dc68",
@@ -4270,19 +4273,18 @@
     "src/publish.ts#listRevision": "1657c2be8d98",
     "src/publish.ts#makeParts": "d18d74cbf28a",
     "src/publish.ts#namePart": "4d283533de81",
-    "src/publish.ts#publishUpdate": "266a068bbb9f",
-    "src/publish.ts#readSigners": "0c6f52bade63",
+    "src/publish.ts#publishUpdate": "68e2d6ab1937",
+    "src/publish.ts#readSigners": "fb4831c6d4dc",
     "src/publish.ts#removeInstalled": "86a1d7de1d9c",
     "src/publish.ts#replaceFile": "e7c1a1983e33",
-    "src/publish.ts#writeParts": "dc8be07a3e70",
+    "src/publish.ts#writeParts": "a941ed9db864",
     "src/queue.ts#runEach": "9908550b007b",
     "src/secret.ts#BETWEEN": "28680550e04c",
     "src/secret.ts#LETTERS": "1686d36e008e",
     "src/secret.ts#START": "2a646810d8cf",
     "src/secret.ts#WHOLE": "616fd0bd172e",
     "src/secret.ts#hasPrivateKey": "12ce69435301",
-    "src/sign.ts#readPublicKey": "cc82eb3461a2",
-    "src/trust.ts#readTrust": "7ad849f912d5"
+    "src/sign.ts#readPublicKey": "cc82eb3461a2"
    }
   },
   "The-publisher#createkeypair": {
@@ -4291,7 +4293,7 @@
     "qml/UpdateLoader.qml#publicKeys": "f18e3c12dafe",
     "src/cli.ts": "dcfa4d1fc33b",
     "src/cli.ts#USAGE": "db1782341272",
-    "src/cli.ts#readCommand": "7d978dfa150e",
+    "src/cli.ts#readCommand": "0f7fc2583db3",
     "src/index.ts#KeyPair": "0929eb84ba25",
     "src/index.ts#createKeyPair": "d9ef96bf9a40",
     "src/sign.ts#KeyPair": "6f456c470982",
@@ -4317,7 +4319,7 @@
    }
   },
   "The-publisher#publishupdate": {
-   "text": "3e999fdad0fd",
+   "text": "ba15e18385e1",
    "code": {
     "qml/UpdateLoader.qml#keep": "3f022f2245e1",
     "src/current.ts#API": "01874ef52a00",
@@ -4335,31 +4337,31 @@
     "src/index.ts#PublishedUpdate": "a8cb1740ad26",
     "src/index.ts#Update": "f1ef20e8c778",
     "src/index.ts#publishUpdate": "c9429255785d",
+    "src/launcher.ts#readTrust": "f3694085f94d",
     "src/link.ts#AppFile": "bf0b40576227",
     "src/link.ts#LinkedApp": "5b23a16309b2",
     "src/link.ts#linkApp": "3d823492b04b",
     "src/publish.ts#ENTRY": "df57c620dc68",
     "src/publish.ts#ID": "3b96fb56d90c",
     "src/publish.ts#Identity": "70a83ec83fd6",
-    "src/publish.ts#PublishedUpdate": "6a4f4c26527b",
+    "src/publish.ts#PublishedUpdate": "97b61605a856",
     "src/publish.ts#Update": "f6628ef9efc8",
     "src/publish.ts#check": "5150bb6ac96c",
     "src/publish.ts#hashFolder": "6ddb6a4800d2",
     "src/publish.ts#listFiles": "5f0a242755d8",
     "src/publish.ts#makeParts": "d18d74cbf28a",
     "src/publish.ts#namePart": "4d283533de81",
-    "src/publish.ts#publishUpdate": "266a068bbb9f",
-    "src/publish.ts#readSigners": "0c6f52bade63",
+    "src/publish.ts#publishUpdate": "68e2d6ab1937",
+    "src/publish.ts#readSigners": "fb4831c6d4dc",
     "src/publish.ts#removeInstalled": "86a1d7de1d9c",
     "src/publish.ts#replaceFile": "e7c1a1983e33",
-    "src/publish.ts#writeParts": "dc8be07a3e70",
+    "src/publish.ts#writeParts": "a941ed9db864",
     "src/secret.ts#BETWEEN": "28680550e04c",
     "src/secret.ts#LETTERS": "1686d36e008e",
     "src/secret.ts#START": "2a646810d8cf",
     "src/secret.ts#WHOLE": "616fd0bd172e",
     "src/secret.ts#hasPrivateKey": "12ce69435301",
-    "src/sign.ts#readPublicKey": "cc82eb3461a2",
-    "src/trust.ts#readTrust": "7ad849f912d5"
+    "src/sign.ts#readPublicKey": "cc82eb3461a2"
    }
   },
   "The-publisher#qmlfolder": {
@@ -4379,7 +4381,7 @@
     "src/check.ts#findProblem": "f1cd0831174c",
     "src/cli.ts": "dcfa4d1fc33b",
     "src/cli.ts#USAGE": "db1782341272",
-    "src/cli.ts#readCommand": "7d978dfa150e",
+    "src/cli.ts#readCommand": "0f7fc2583db3",
     "src/current.ts#API": "01874ef52a00",
     "src/current.ts#CURRENT": "cbad8716bc1b",
     "src/current.ts#REVISION": "879a98b3ed03",
@@ -4393,6 +4395,7 @@
     "src/devices.ts#parseDevices": "d5442a468cbc",
     "src/index.ts#checkChannel": "f7b886bd9a8c",
     "src/index.ts#publishUpdate": "c9429255785d",
+    "src/launcher.ts#readTrust": "f3694085f94d",
     "src/link.ts#AppFile": "bf0b40576227",
     "src/link.ts#linkApp": "3d823492b04b",
     "src/publish.ts#ENTRY": "df57c620dc68",
@@ -4404,19 +4407,18 @@
     "src/publish.ts#listRevision": "1657c2be8d98",
     "src/publish.ts#makeParts": "d18d74cbf28a",
     "src/publish.ts#namePart": "4d283533de81",
-    "src/publish.ts#publishUpdate": "266a068bbb9f",
-    "src/publish.ts#readSigners": "0c6f52bade63",
+    "src/publish.ts#publishUpdate": "68e2d6ab1937",
+    "src/publish.ts#readSigners": "fb4831c6d4dc",
     "src/publish.ts#removeInstalled": "86a1d7de1d9c",
     "src/publish.ts#replaceFile": "e7c1a1983e33",
-    "src/publish.ts#writeParts": "dc8be07a3e70",
+    "src/publish.ts#writeParts": "a941ed9db864",
     "src/queue.ts#runEach": "9908550b007b",
     "src/secret.ts#BETWEEN": "28680550e04c",
     "src/secret.ts#LETTERS": "1686d36e008e",
     "src/secret.ts#START": "2a646810d8cf",
     "src/secret.ts#WHOLE": "616fd0bd172e",
     "src/secret.ts#hasPrivateKey": "12ce69435301",
-    "src/sign.ts#readPublicKey": "cc82eb3461a2",
-    "src/trust.ts#readTrust": "7ad849f912d5"
+    "src/sign.ts#readPublicKey": "cc82eb3461a2"
    }
   },
   "_Sidebar": {
