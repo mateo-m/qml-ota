@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { type Storage, createStorage } from "../src/storage.js";
 import { answerEndlessly } from "./endless.js";
 import { createGitHub } from "./github.js";
+import { shortenMinutes } from "./minutes.js";
 
 const TOKEN = "a-token-for-the-test";
 
@@ -222,8 +223,7 @@ describe("a host of files that stops in the middle", () => {
 
   test.each(Object.entries(ANSWERS))("does not hold up the next change (%s)", async (_, fetch) => {
     const silent = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch });
-    const timeout = AbortSignal.timeout.bind(AbortSignal);
-    const spy = spyOn(AbortSignal, "timeout").mockImplementation((ms) => timeout(ms / 1000));
+    const spy = shortenMinutes(1000);
     const { GITHUB_API_URL } = process.env;
 
     process.env.GITHUB_API_URL = silent.url.origin;
@@ -276,9 +276,8 @@ describe("the s3 storage", () => {
         return new Promise<Response>(() => undefined);
       },
     });
-    const timeout = AbortSignal.timeout.bind(AbortSignal);
 
-    spyOn(AbortSignal, "timeout").mockImplementation((ms) => timeout(ms / 300));
+    shortenMinutes(300);
 
     try {
       expect(await change(openStorage(silent.url.origin)).catch(String)).toContain("did not answer within 1 minute");
@@ -344,9 +343,8 @@ describe("the s3 storage", () => {
         return answerEndlessly();
       },
     });
-    const timeout = AbortSignal.timeout.bind(AbortSignal);
 
-    spyOn(AbortSignal, "timeout").mockImplementation((ms) => timeout(ms / 300));
+    shortenMinutes(300);
 
     try {
       const snapshot = await openStorage(slow.url.origin).open();

@@ -1,11 +1,11 @@
-import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, expect, mock, test } from "bun:test";
 
 import { withDeadline } from "../src/deadline.js";
-
-const timeout = AbortSignal.timeout.bind(AbortSignal);
+import { createQueue } from "../src/queue.js";
+import { shortenMinutes } from "./minutes.js";
 
 beforeEach(() => {
-  spyOn(AbortSignal, "timeout").mockImplementation((ms) => timeout(ms / 2000));
+  shortenMinutes(2000);
 });
 
 afterEach(() => mock.restore());
@@ -32,4 +32,22 @@ test("gives the answer and the error of the host", async () => {
   ).toContain("no credentials");
   // A late end of the time must not become an error that nobody handles.
   await Bun.sleep(60);
+});
+
+test.each([
+  ["the time limit", () => (answer: () => Promise<Uint8Array>) => withDeadline({ host: "The host" }, answer)],
+  ["the queue of a channel", createQueue],
+])("keeps no answer in memory after the work (%s)", async (_, create) => {
+  mock.restore();
+
+  const runs = Array.from({ length: 20 }, create);
+  const answers = await Promise.all(
+    runs.map(async (run) => new WeakRef(await run(async () => new Uint8Array(1_000_000)))),
+  );
+
+  await Bun.sleep(0);
+  Bun.gc(true);
+  // The collector can miss one that is still on the stack.
+  expect(answers.filter((answer) => answer.deref()).length).toBeLessThan(5);
+  expect(runs).toHaveLength(20);
 });

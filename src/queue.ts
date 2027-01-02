@@ -5,7 +5,11 @@ export const createQueue = () => {
   return <Result>(task: () => Promise<Result>) => {
     const result = last.then(task, task);
 
-    last = result.catch(() => undefined);
+    // The queue of a channel stays as long as the server, so it must not hold the last result.
+    last = result.then(
+      () => undefined,
+      () => undefined,
+    );
 
     return result;
   };
