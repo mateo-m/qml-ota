@@ -1,5 +1,5 @@
 import { type AppFile, getObjects } from "./link.js";
-import { type QmlObject, type Value, findLine, readQml } from "./read.js";
+import { type Value, findLine, readQml } from "./read.js";
 import type { Trust } from "./trust.js";
 
 // A person can write zeros until there is a second key. The launcher refuses them.
@@ -18,25 +18,26 @@ const readKeys = (value: Value) => {
   };
 };
 
-const readObjects = (path: string, text: string): readonly QmlObject[] | null => {
-  try {
-    return getObjects(readQml(path, text).root);
-  } catch {
-    // The link gives this error when the update needs the file.
-    return null;
-  }
-};
+/** The `publicKeys` of each launcher in these files, and why it cannot read them in a file. */
+export const readTrust = (files: readonly AppFile[]) => {
+  const problems: string[] = [];
 
-/** The `publicKeys` of each launcher in these files. */
-export const readTrust = (files: readonly AppFile[]): Trust[] =>
-  files.flatMap(({ path, bytes }) => {
+  const readLaunchers = (path: string, text: string) => {
+    try {
+      return getObjects(readQml(path, text).root).filter(({ type }) => /(^|\.)UpdateLoader$/.test(type));
+    } catch (error) {
+      problems.push(`${(error as Error).message}. The publisher cannot check publicKeys in this file`);
+
+      return [];
+    }
+  };
+
+  const apps = files.flatMap(({ path, bytes }) => {
     const text = path.endsWith(".qml") ? Buffer.from(bytes).toString() : "";
 
     if (!text.includes("UpdateLoader")) return [];
 
-    const launchers = readObjects(path, text)?.filter(({ type }) => /(^|\.)UpdateLoader$/.test(type)) ?? [];
-
-    return launchers.map(({ start, members }) => {
+    return readLaunchers(path, text).map(({ start, members }): Trust => {
       const [value] = members.flatMap((member) =>
         member.kind === "binding" && member.path.join(".") === "publicKeys" ? [member.value] : [],
       );
@@ -56,3 +57,6 @@ export const readTrust = (files: readonly AppFile[]): Trust[] =>
       return { place, keys };
     });
   });
+
+  return { apps, problems };
+};

@@ -17,7 +17,6 @@ import {
 import { DEVICES, parseDevices } from "./devices.js";
 import { readTrust } from "./launcher.js";
 import { type AppFile, type LinkedApp, linkApp } from "./link.js";
-import { readQml } from "./read.js";
 import { hasPrivateKey } from "./secret.js";
 import { createParts, readPublicKey, signRelease } from "./sign.js";
 import { checkTrust } from "./trust.js";
@@ -64,7 +63,7 @@ export type PublishedUpdate = {
   readonly folder: string;
   /** The files that a launcher with a public key or with `keep` cannot open, and why. */
   readonly leftOut: LinkedApp["leftOut"];
-  /** The launchers that trust only one key, or that refuse this update. */
+  /** The launchers that trust only one key, that refuse this update, or whose file has a mistake. */
   readonly keyWarnings: readonly string[];
   /** The places where a launcher with a public key or with `keep` can show something else, with the file and the line. */
   readonly warnings: LinkedApp["warnings"];
@@ -188,16 +187,13 @@ const writeParts = (
 
 const readLauncher = (path: string) => {
   const isFile = statSync(path, { throwIfNoEntry: false })?.isFile();
-  const bytes = isFile ? readFileSync(path) : null;
+  const found = readTrust(isFile ? [{ path, bytes: readFileSync(path) }] : []);
+  const { apps, problems } = found;
 
-  // `readTrust` skips a file with a mistake in its code.
-  if (bytes) readQml(path, bytes.toString());
-
-  const found = bytes ? readTrust([{ path, bytes }]) : [];
-
-  if (found.length === 0 || found.some(({ keys }) => keys === null))
+  if (apps.length === 0 || apps.some(({ keys }) => keys === null))
     throw new Error(
-      "Cannot read publicKeys of the launcher. Give --launcher the path of the QML file with UpdateLoader, and write its publicKeys there as a list of texts",
+      problems[0] ??
+        "Cannot read publicKeys of the launcher. Give --launcher the path of the QML file with UpdateLoader, and write its publicKeys there as a list of texts",
     );
 
   return found;
@@ -249,8 +245,8 @@ export const publishUpdate = (update: Update): PublishedUpdate => {
   }
 
   const signers = privateKeys.map(readPublicKey);
-  const apps = update.launcher === undefined ? readTrust(files) : readLauncher(update.launcher);
-  const keyWarnings = checkTrust(apps, signers);
+  const { apps, problems } = update.launcher === undefined ? readTrust(files) : readLauncher(update.launcher);
+  const keyWarnings = [...problems, ...checkTrust(apps, signers)];
   const removed = readSigners(readFile(nameSignedFile(revision))).filter((key) => !signers.includes(key));
 
   if (
