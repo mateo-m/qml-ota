@@ -49,6 +49,9 @@ const expectText = (output: string, text: string) => {
   if (!output.includes(text)) fail(`Expected ${text} in:\n${output}`);
 };
 
+const checkAppleVersion = async (plist: string) =>
+  expectText(await run(["plutil", "-extract", "CFBundleShortVersionString", "raw", plist]), app.version);
+
 /** Each one checks the signature, and gives the command that starts the app. */
 const PREPARE: Record<string, () => Promise<string[]>> = {
   android: async () => {
@@ -80,6 +83,8 @@ const PREPARE: Record<string, () => Promise<string[]>> = {
     cpSync(join(volume, "clock.app"), join(folder, "clock.app"), { recursive: true, verbatimSymlinks: true });
     await run(["hdiutil", "detach", volume]);
 
+    await checkAppleVersion(join(folder, "clock.app/Contents/Info.plist"));
+
     const signature = await run(["codesign", "--display", "--verbose=4", join(folder, "clock.app")]);
 
     await run(["codesign", "--verify", "--deep", "--strict", join(folder, "clock.app")]);
@@ -89,6 +94,7 @@ const PREPARE: Record<string, () => Promise<string[]>> = {
   },
   ios: async () => {
     await run(["ditto", "-x", "-k", getPackage("simulator"), folder]);
+    await checkAppleVersion(join(folder, "clock.app/Info.plist"));
 
     const list = JSON.parse(await run(["xcrun", "simctl", "list", "devices", "available", "--json"])) as {
       devices: Record<string, { udid: string; name: string }[]>;

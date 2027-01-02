@@ -451,7 +451,7 @@
   "App-builds#quilmjson": {
    "text": "3db2ada8cb08",
    "code": {
-    "cmake/app.cmake": "602f8577119c",
+    "cmake/app.cmake": "1c4fb9fed214",
     "cmake/icon.svg": "158a1f686714",
     "src/build.ts#settingsSchema": "91b57804ab7e"
    }
@@ -1269,11 +1269,12 @@
     "tests/build/start.ts#MOST_MS": "e4df94a1f944",
     "tests/build/start.ts#NAME": "9fed252868a5",
     "tests/build/start.ts#PORT": "c88f1c8d7cde",
-    "tests/build/start.ts#PREPARE": "a52a7d1de0c4",
+    "tests/build/start.ts#PREPARE": "d494b434b9d7",
     "tests/build/start.ts#[platform = \"\", packages = \"\"]": "2f9eca22993a",
     "tests/build/start.ts#answer": "b57b20722546",
     "tests/build/start.ts#app": "b129e7e4f04e",
     "tests/build/start.ts#channelFolder": "2cfe8b5eedc5",
+    "tests/build/start.ts#checkAppleVersion": "54f0dab31691",
     "tests/build/start.ts#checkFiles": "b21bcb2b6e09",
     "tests/build/start.ts#child": "0a2a67ef27d0",
     "tests/build/start.ts#command": "4106cf0da98e",
@@ -1982,7 +1983,7 @@
   "Protocol#compatibility-promise": {
    "text": "ea0f1f6e9e5a",
    "code": {
-    "cmake/app.cmake": "602f8577119c",
+    "cmake/app.cmake": "1c4fb9fed214",
     "dashboard/web/BackupCodes.svelte": "b05fef90641e",
     "qml/UpdateLoader.qml": "5465ee993228",
     "qml/UpdateLoader.qml#Connections": "2ae0d04e5fd5",
