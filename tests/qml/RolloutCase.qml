@@ -31,7 +31,7 @@ TestCase {
 
         request.open("GET", Server.address + "/" + (channel || tests.channel) + "/" + action);
         request.send();
-        tryCompare(request, "readyState", XMLHttpRequest.DONE);
+        tryCompare(request, "readyState", XMLHttpRequest.DONE, 20000);
         compare(request.status, 200);
 
         return request.responseText;

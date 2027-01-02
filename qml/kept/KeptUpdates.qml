@@ -9,6 +9,8 @@ Item {
     property string applicationId
     property string channel
     property int timeout
+    // The revision that opens or runs. An update that still starts does not count as opened yet.
+    property string opening
     readonly property bool isBusy: internal.coming !== null
     readonly property real progress: internal.progress
 
@@ -170,7 +172,7 @@ Item {
                     if (internal.getRows(transaction, "SELECT hash FROM parts WHERE hash = ?", [file.hash]).length === 0) throw new Error("a part is not on the device any more");
                 });
                 transaction.executeSql("REPLACE INTO releases (channel, version, revision, key, files) VALUES (?, ?, ?, ?, ?)", [kept.channel, release.version, release.revision, key, JSON.stringify(files)]);
-                transaction.executeSql("DELETE FROM releases WHERE channel = ? AND revision <> ? AND revision NOT IN (SELECT revision FROM releases WHERE channel = ? AND opened > 0 ORDER BY opened DESC LIMIT 2)", [kept.channel, release.revision, kept.channel]);
+                transaction.executeSql("DELETE FROM releases WHERE channel = ? AND revision NOT IN (?, ?) AND revision NOT IN (SELECT revision FROM releases WHERE channel = ? AND opened > 0 ORDER BY opened DESC LIMIT 2)", [kept.channel, release.revision, kept.opening, kept.channel]);
                 internal.removeUnused(transaction);
             });
         }

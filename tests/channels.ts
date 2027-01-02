@@ -242,7 +242,7 @@ const createLiveChannels = (folder: string) => {
     const library = options.get("library");
     const title = readFileSync(join(testsFolder, "app", "Title.qml"), "utf8").replace(
       "{",
-      `{ objectName: "${version}";`,
+      `{ objectName: "${options.get("files") ?? version}";`,
     );
 
     createSource("app", source, {
@@ -264,6 +264,8 @@ const createLiveChannels = (folder: string) => {
     });
 
     if (options.has("without-parts")) rmSync(join(channelFolder, `${revision}.parts.json`));
+
+    if (options.has("damaged-list")) writeFileSync(join(channelFolder, `${revision}.parts.json`), "{");
 
     if (options.has("damaged")) {
       const list = JSON.parse(readFileSync(join(channelFolder, `${revision}.parts.json`), "utf8")) as {

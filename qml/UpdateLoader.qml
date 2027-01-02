@@ -201,6 +201,11 @@ FocusScope {
             internal.candidates = internal.candidates.filter(function (release) { return release.channel || internal.isStored(release); });
         }
 
+        // The same files can come back under another version.
+        function isSame(one, other) { return one.revision === other.revision && one.version === other.version; }
+
+        function isIn(releases, release) { return releases.some(function (other) { return internal.isSame(other, release); }); }
+
         function isStored(release) { return internal.isIn(internal.stored, release); }
 
         function begin() {
@@ -268,7 +273,7 @@ FocusScope {
 
         function chooseFirst(wanted, isKnown, isOff) {
             internal.search = !store.item ? "idle" : isOff || (isKnown && (wanted.length === 0 || internal.isStored(internal.newest))) ? "done" : "failed";
-            internal.candidates = Release.addFirst(wanted, internal.stored);
+            internal.candidates = wanted.concat(internal.stored.filter(function (other) { return !internal.isIn(wanted, other); }));
 
             if (internal.candidates.length === 0) internal.openInstalled();
             else {
@@ -278,20 +283,18 @@ FocusScope {
             }
         }
 
-        function isIn(releases, release) {
-            return releases.some(function (other) { return other.revision === release.revision && other.version === release.version; });
-        }
-
         function isBroken(release) { return Release.countFailures(internal.record, release.revision) >= Release.MOST_FAILURES; }
 
         // The app is on the screen during this search.
         function searchNewest() {
             if (internal.isBroken(internal.newest)) return "failed";
-            if (internal.isStored(internal.newest) || (internal.isUpdate && internal.offered.revision === internal.newest.revision)) return "done";
+            if (internal.isStored(internal.newest) || (internal.isUpdate && internal.isSame(internal.offered, internal.newest))) return "done";
             internal.isAwaited = false;
+            internal.search = "downloading";
+            // A device that cannot save an update answers before the end of this call.
             store.item.download(internal.newest, loader.publicKeys, internal.nameEntry());
 
-            return store.item.isBusy ? "downloading" : "failed";
+            return internal.search;
         }
 
         function openNext() {
@@ -377,7 +380,10 @@ FocusScope {
         }
 
         function fail() {
-            if (internal.isUpdate) internal.openNext();
+            if (!internal.isUpdate) return;
+            // apply() lists the running update as the one to go back to.
+            if (internal.phase === "ready") internal.candidates = internal.candidates.filter(function (release) { return release.revision !== internal.offered.revision; });
+            internal.openNext();
         }
 
         function leaveUpdate() {
@@ -523,6 +529,7 @@ FocusScope {
             item.applicationId = loader.applicationId;
             item.channel = loader.channel;
             item.timeout = Qt.binding(function () { return loader.downloadTimeout; });
+            item.opening = Qt.binding(function () { return internal.next ? internal.next.revision : internal.isUpdate ? internal.offered.revision : ""; });
         }
     }
 

@@ -355,6 +355,83 @@ TestCase {
         expectVersion(loader, "1.0.1");
     }
 
+    function test_running_update_that_fails_does_not_open_again_data() { return [{ tag: "after an apply() that failed", isApplied: true }, { tag: "during apply()", isApplied: false }]; }
+
+    function test_running_update_that_fails_does_not_open_again(row) {
+        publish("1.0.1");
+        expectVersion(open(), "1.0.1");
+        publish("1.0.2");
+
+        var loader = open();
+
+        expectVersion(loader, "1.0.2");
+        publish("1.0.3", "&root=" + encodeURIComponent("Gone {}"));
+        loader.check();
+        tryCompare(loader, "updateStatus", "available");
+        loader.apply();
+        if (row.isApplied) tryCompare(loader, "updateStatus", "failed");
+        loader.item.failed();
+        expectVersion(loader, "1.0.1");
+    }
+
+    function test_keeps_an_update_that_still_starts() {
+        var options = { loader: { waitForCheck: false } };
+
+        publish("1.0.1", "&root=" + encodeURIComponent("Timer { interval: 2000; running: true; onTriggered: root.loaded = true }"));
+        tryCompare(open(options), "updateStatus", "available");
+        publish("1.0.2");
+
+        var loader = open(options);
+
+        tryCompare(loader, "updateStatus", "available");
+        compare(loader.phase, "starting");
+        expectVersion(loader, "1.0.1");
+        ask("down");
+        loader.apply();
+        expectVersion(loader, "1.0.2");
+        loader.item.failed();
+        expectVersion(loader, "1.0.1");
+    }
+
+    function test_new_version_of_the_same_files() {
+        var later = { loader: { waitForCheck: false } };
+        var first = publish("1.0.1");
+
+        expectVersion(open(), "1.0.1");
+        compare(publish("1.0.2", "&files=1.0.1"), first);
+
+        var loader = open(later);
+
+        expectVersion(loader, "1.0.1");
+        tryCompare(loader, "newestVersion", "1.0.2");
+        tryCompare(loader, "updateStatus", "current");
+        readRequests();
+        expectVersion(open(later), "1.0.2");
+        compare(readParts(), []);
+    }
+
+    function test_refused_new_version_of_the_same_files() {
+        publish("1.0.1");
+        expectVersion(open(), "1.0.1");
+        publish("1.0.2", "&files=1.0.1&damaged-list");
+        expectVersion(open(), "1.0.1");
+    }
+
+    function test_applies_an_update_that_the_device_cannot_save() {
+        var loader = open({ loader: { waitForCheck: false } });
+
+        tryCompare(loader, "updateStatus", "current");
+        expectVersion(loader, "1.0.0");
+        publish("1.0.1");
+        LocalStorage.openDatabaseSync("quilm org.example.clock", "", "", 0).transaction(function (transaction) {
+            transaction.executeSql("DROP TABLE parts");
+        });
+        loader.check();
+        tryCompare(loader, "updateStatus", "available");
+        loader.apply();
+        expectVersion(loader, "1.0.1");
+    }
+
     function test_goes_back_between_two_revisions_of_a_version() {
         publish("1.0.2");
         expectVersion(open(), "1.0.2");
