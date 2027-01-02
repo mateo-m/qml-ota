@@ -140,7 +140,7 @@ export const manageChannel = (
   // A large upload can take minutes, and a person can still read the channel in this time.
   const uploadAlone = createQueue();
 
-  const readCurrent = async (snapshot: Snapshot) => parseRelease(await snapshot.read(CURRENT), id);
+  const readCurrent = async (snapshot: Snapshot) => parseRelease(await snapshot.read(CURRENT, MOST_BYTES), id);
 
   /** Asks the host, because a launcher gets the answer of the host and not the file in the storage. */
   const readServed = async (live: Release | null) => {
@@ -172,7 +172,7 @@ export const manageChannel = (
     const paths = new Set(snapshot.paths);
     const isSigned = (revision: string) => paths.has(nameSignedFile(revision));
     const releases = await runEach([...revisions], async (revision) => {
-      const release = parseRelease(await snapshot.read(`${revision}.json`), id);
+      const release = parseRelease(await snapshot.read(`${revision}.json`, MOST_BYTES), id);
 
       // A copied record can name the files of another version, which would then be here twice.
       return release?.revision === revision ? release : null;
@@ -260,7 +260,7 @@ export const manageChannel = (
     makeLive: async (revision: string, { checkAccess, onDone }: Around<Release> = {}) => {
       const snapshot = await storage.open();
       // Another text could be a path out of the channel.
-      const bytes = REVISION.test(revision) ? await snapshot.read(`${revision}.json`) : null;
+      const bytes = REVISION.test(revision) ? await snapshot.read(`${revision}.json`, MOST_BYTES) : null;
       const release = parseRelease(bytes, id);
 
       if (!bytes || release?.revision !== revision) throw new Problem(404, "This version is not on the host any more.");
@@ -327,7 +327,7 @@ export const manageChannel = (
 
         await uploadAlone(async () => {
           const snapshot = await storage.open();
-          const known = parseRelease(await snapshot.read(record), id);
+          const known = parseRelease(await snapshot.read(record, MOST_BYTES), id);
           const hasSignature = snapshot.paths.includes(signature);
           const isNewlySigned = isSigned && !hasSignature && known?.version === version;
 

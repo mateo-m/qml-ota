@@ -86,6 +86,11 @@ function countFailures(record, revision) {
     return parts && parts[1] === revision ? Number(parts[2]) : 0;
 }
 
+// The day in UTC, such as "2026-01-31".
+function getDay() {
+    return new Date().toISOString().slice(0, 10);
+}
+
 // The record of a day is a text such as "2026-01-31 1.0.1:opened 1.0.2:failed". It stays on the device.
 function hasReport(record, day, version, outcome) {
     var parts = record.split(" ");
@@ -93,6 +98,9 @@ function hasReport(record, day, version, outcome) {
     return parts[0] === day && parts.indexOf(version + ":" + outcome) > 0;
 }
 
-function addReport(record, day, version, outcome) {
+// An answer can come after midnight. The record then already belongs to the next day.
+function addReport(record, day, today, version, outcome) {
+    if (day !== today) return record;
+
     return (record.split(" ")[0] === day ? record : day) + " " + version + ":" + outcome;
 }

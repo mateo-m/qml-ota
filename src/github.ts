@@ -7,7 +7,13 @@ type GitHubConfig = Extract<StorageConfig, { type: "github" }>;
 
 type Tree = {
   readonly truncated: boolean;
-  readonly tree: readonly { readonly path: string; readonly type: string; readonly sha: string }[];
+  readonly tree: readonly {
+    readonly path: string;
+    readonly type: string;
+    readonly sha: string;
+    /** Only a file has one. */
+    readonly size?: number;
+  }[];
 };
 
 type NewEntry = { readonly path: string; readonly mode: "100644"; readonly type: "blob" } & (
@@ -103,14 +109,14 @@ export const createGitHubStorage = ({ repository, branch = "gh-pages", path: fol
     const blobs = new Map(
       tree
         .filter(({ type, path }) => type === "blob" && path.startsWith(prefix))
-        .map(({ path, sha }) => [path.slice(prefix.length), sha]),
+        .map(({ path, sha, size = 0 }) => [path.slice(prefix.length), { sha, size }]),
     );
     const snapshot: Snapshot = {
       paths: [...blobs.keys()],
-      read: async (path) => {
-        const sha = blobs.get(path);
+      read: async (path, most = Number.POSITIVE_INFINITY) => {
+        const blob = blobs.get(path);
 
-        return sha ? readBlob(sha) : null;
+        return blob && blob.size <= most ? readBlob(blob.sha) : null;
       },
     };
 

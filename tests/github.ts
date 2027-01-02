@@ -89,7 +89,7 @@ export const createGitHub = (token: string) => {
         case "trees":
           return Response.json({
             truncated: false,
-            tree: [...readTree(sha)].map(([path, sha]) => ({ path, type: "blob", sha })),
+            tree: [...readTree(sha)].map(([path, sha]) => ({ path, type: "blob", sha, size: blobs.get(sha)?.length })),
           });
       }
     }

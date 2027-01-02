@@ -71,6 +71,15 @@ describe.each(Object.entries(stores))("the %s storage", (_, create) => {
     expect(await readBuffer(storage, "abc.json")).toEqual(Buffer.from("\uFEFF{}"));
   });
 
+  test("leaves out a file that is longer than the reader takes", async () => {
+    await storage.write([{ path: "icon.png", bytes: IMAGE }], "Add an icon", await storage.open());
+
+    const snapshot = await storage.open();
+
+    expect(await snapshot.read("icon.png", IMAGE.length - 1)).toBeNull();
+    expect(await snapshot.read("icon.png", IMAGE.length)).toEqual(Buffer.from(IMAGE));
+  });
+
   test("replaces and removes one file", async () => {
     await write(storage, "abc.json", "{}");
     await write(storage, "current.json", "first");

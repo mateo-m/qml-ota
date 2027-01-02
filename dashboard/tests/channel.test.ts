@@ -683,6 +683,44 @@ describe("the icon of a channel", () => {
     expect((await readIcon()).status).toBe(204);
   });
 
+  test("is nothing when the file is larger than a picture for a list", async () => {
+    host.publish("1.0.1", { ...createFiles("1.0.1"), "icon.png": new Uint8Array(1024 * 1024 + 1) });
+    expect((await readIcon()).status).toBe(204);
+  });
+
+  test("never makes the server read a file without a limit", async () => {
+    const config = { type: "folder", path: host.channelFolder } as const;
+    const storage = createStorage(config);
+    const read: [string, number][] = [];
+    const channel = openChannel(
+      { name: "clock", organization: "acme", id: ID, address: host.address, storage: config },
+      openDatabase(":memory:"),
+      {
+        ...storage,
+        open: async () => {
+          const snapshot = await storage.open();
+
+          return {
+            ...snapshot,
+            read: async (path, most = Number.POSITIVE_INFINITY) => {
+              read.push([path, most]);
+
+              return snapshot.read(path, most);
+            },
+          };
+        },
+      },
+    );
+    const revision = host.publish("1.0.1", { ...createFiles("1.0.1"), "manifest.json": "{}", "icon.png": PNG });
+
+    await channel.read();
+    expect((await channel.readIcon())?.path).toBe(`${revision}/icon.png`);
+    expect(new Set(read.map(([path]) => path))).toEqual(
+      new Set(["current.json", `${revision}.json`, `${revision}/manifest.json`, `${revision}/icon.png`]),
+    );
+    expect(read.filter(([, most]) => most > 1024 * 1024)).toEqual([]);
+  });
+
   test("is only for the people of the organization", async () => {
     expect((await dashboard.openBrowser().send("GET", "/api/channels/clock/icon")).status).toBe(401);
   });

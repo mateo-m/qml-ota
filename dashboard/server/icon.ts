@@ -26,7 +26,7 @@ const countFolders = (path: string) => path.split("/").length;
 
 /** An icon next to `current.json` comes first, because the one of the app is often in its package and not in the update. */
 export const readIcon = async (snapshot: Snapshot, revision: string | undefined): Promise<StoredFile | null> => {
-  const named = revision ? readManifestIcon(await snapshot.read(`${revision}/manifest.json`)) : null;
+  const named = revision ? readManifestIcon(await snapshot.read(`${revision}/manifest.json`, MAX_BYTES)) : null;
   const images = snapshot.paths
     .filter((path) => revision !== undefined && path.startsWith(`${revision}/`) && IMAGE.test(path))
     .sort((first, second) => countFolders(first) - countFolders(second) || first.localeCompare(second));
@@ -35,7 +35,7 @@ export const readIcon = async (snapshot: Snapshot, revision: string | undefined)
     images.find((path) => path === `${revision}/${named}`) ??
     images.find((path) => ICON.test(posix.basename(path))) ??
     images.find((path) => LOGO.test(posix.basename(path)));
-  const bytes = path ? await snapshot.read(path) : null;
+  const bytes = path ? await snapshot.read(path, MAX_BYTES) : null;
 
-  return path && bytes && bytes.length <= MAX_BYTES ? { path, bytes } : null;
+  return path && bytes ? { path, bytes } : null;
 };

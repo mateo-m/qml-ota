@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { listFiles } from "./publish.js";
@@ -16,8 +16,8 @@ export type StoredFile = { readonly path: string; readonly bytes: Uint8Array };
 /** The files of a channel at one moment. Paths have forward slashes and start at the channel. */
 export type Snapshot = {
   readonly paths: readonly string[];
-  /** It gives `null` for a file that is not there. */
-  readonly read: (path: string) => Promise<Uint8Array | null>;
+  /** It gives `null` for a file that is not there, or that has more bytes than `most`. */
+  readonly read: (path: string, most?: number) => Promise<Uint8Array | null>;
 };
 
 export type Storage = {
@@ -33,7 +33,11 @@ export type Storage = {
 const createFolderStorage = (folder: string): Storage => ({
   open: async () => ({
     paths: existsSync(folder) ? listFiles(folder) : [],
-    read: async (path) => (existsSync(join(folder, path)) ? readFileSync(join(folder, path)) : null),
+    read: async (path, most = Number.POSITIVE_INFINITY) => {
+      const size = statSync(join(folder, path), { throwIfNoEntry: false })?.size;
+
+      return size !== undefined && size <= most ? readFileSync(join(folder, path)) : null;
+    },
   }),
   write: async (files) => {
     for (const { path, bytes } of files) {
@@ -72,8 +76,8 @@ const createS3Storage = (bucket: string, folder: string): Storage => {
   const writeFile = ({ path, bytes }: StoredFile, changes: number) =>
     send(path, changes, { method: "PUT", body: new Uint8Array(bytes) });
 
-  const listPaths = async () => {
-    const paths: string[] = [];
+  const listSizes = async () => {
+    const sizes = new Map<string, number>();
     let continuationToken: string | undefined;
 
     do {
@@ -82,22 +86,26 @@ const createS3Storage = (bucket: string, folder: string): Storage => {
         client.list({ prefix, ...(token && { continuationToken: token }) }),
       );
 
-      for (const { key } of page.contents ?? []) paths.push(key.slice(prefix.length));
+      for (const { key, size = 0 } of page.contents ?? []) sizes.set(key.slice(prefix.length), size);
       continuationToken = page.isTruncated ? page.nextContinuationToken : undefined;
     } while (continuationToken);
 
-    return paths;
+    return sizes;
   };
 
   return {
     open: async () => {
-      const paths = await listPaths();
-      const known = new Set(paths);
+      const sizes = await listSizes();
 
       return {
-        paths,
-        read: async (path) =>
-          known.has(path) ? withDeadline({ host }, () => client.file(prefix + path).bytes()) : null,
+        paths: [...sizes.keys()],
+        read: async (path, most = Number.POSITIVE_INFINITY) => {
+          const size = sizes.get(path);
+
+          return size !== undefined && size <= most
+            ? withDeadline({ host }, () => client.file(prefix + path).bytes())
+            : null;
+        },
       };
     },
     write: async (files) => {

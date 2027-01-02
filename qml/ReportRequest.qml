@@ -34,7 +34,7 @@ Item {
             return;
         }
 
-        var day = new Date().toISOString().slice(0, 10);
+        var day = Release.getDay();
         var sent = request.settings ? request.settings[request.reportsProperty] : undefined;
 
         if (typeof sent !== "string") {
@@ -49,7 +49,7 @@ Item {
         xhr.onreadystatechange = function () {
             if (xhr.readyState !== XMLHttpRequest.DONE || xhr.status !== 204) return;
             // Another report can have changed the record since this one started.
-            request.settings[request.reportsProperty] = Release.addReport(request.settings[request.reportsProperty], day, version, outcome);
+            request.settings[request.reportsProperty] = Release.addReport(request.settings[request.reportsProperty], day, Release.getDay(), version, outcome);
         };
         xhr.open("POST", request.address);
         xhr.setRequestHeader("Content-Type", "application/json");
