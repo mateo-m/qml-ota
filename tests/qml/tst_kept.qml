@@ -123,6 +123,19 @@ TestCase {
         compare(tests.app.loader.updateStatus, "failed");
     }
 
+    function test_follows_a_host_that_moved_data() { return getKinds(); }
+
+    function test_follows_a_host_that_moved(row) {
+        var options = { loader: { publicKeys: row.keys, channel: Server.address + "/moved/" + tests.channel + "/" } };
+
+        publish("1.0.1", row.sign);
+        expectVersion(open(options), "1.0.1");
+        readRequests();
+        publish("1.0.2", row.sign);
+        expectVersion(open(options), "1.0.2");
+        compare(readParts().length, 1);
+    }
+
     function test_follows_a_host_that_turns_updates_off() {
         publish("1.0.1");
         expectVersion(open(), "1.0.1");

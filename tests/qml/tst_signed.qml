@@ -65,6 +65,7 @@ TestCase {
         return [
             { tag: "signed" },
             { tag: "signed-late" },
+            { tag: "moved/signed" },
             { tag: "signed-by-both-keys" },
             { tag: "signed-for-all" },
             { tag: "launcher without a key", channel: "signed-for-all", keys: [] },

@@ -64,7 +64,7 @@ TestCase {
         wait(0);
     }
 
-    function test_newer_data() { return [{ tag: "newer" }, { tag: "content-hash" }]; }
+    function test_newer_data() { return [{ tag: "newer" }, { tag: "content-hash" }, { tag: "moved/newer" }]; }
 
     function test_newer(row) {
         expectUpdate(open(row.tag));
