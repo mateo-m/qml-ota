@@ -2,6 +2,7 @@
   import type { HTMLInputAttributes } from "svelte/elements";
 
   import Icon from "./Icon.svelte";
+  import { getSteps } from "./steps.svelte.ts";
 
   type Props = Omit<HTMLInputAttributes, "type" | "class" | "ondrop"> & {
     /** What the field holds, or what to choose. */
@@ -20,6 +21,11 @@
   const { label, hint, dropHint, icon, isFull, problem, note = null, ondrop, ...input }: Props = $props();
   const id = $props.id();
 
+  const steps = getSteps();
+
+  /** The server already gets what the field holds. */
+  const isSending = $derived(steps?.submit?.isSending ?? false);
+
   let isOver = $state(false);
 </script>
 
@@ -28,14 +34,15 @@
     class={{ over: isOver, full: isFull }}
     ondragover={(event) => {
       event.preventDefault();
-      isOver = true;
+      if (!isSending) isOver = true;
+      else if (event.dataTransfer) event.dataTransfer.dropEffect = "none";
     }}
     ondragleave={() => (isOver = false)}
     ondrop={(event) => {
       event.preventDefault();
       event.stopPropagation();
       isOver = false;
-      if (event.dataTransfer) ondrop(event.dataTransfer);
+      if (event.dataTransfer && !isSending) ondrop(event.dataTransfer);
     }}
   >
     <span class={["icon", { wrong: isFull && problem }]}
@@ -45,7 +52,7 @@
     <span class="quiet small"
       >{hint}{#if !isFull}<span class="fine">{dropHint}</span>{/if}</span
     >
-    <input class="hidden-label" {...input} type="file" aria-describedby="{id}-note" />
+    <input class="hidden-label" {...input} type="file" disabled={isSending} aria-describedby="{id}-note" />
   </label>
   <p id="{id}-note" class={["small", problem ? "wrong" : "quiet"]} aria-live="polite">{problem ?? note ?? ""}</p>
 </div>
@@ -88,6 +95,10 @@
 
     &:active {
       background: var(--fill);
+    }
+
+    &:has(:disabled) {
+      cursor: progress;
     }
 
     @media (hover: hover) and (pointer: fine) {

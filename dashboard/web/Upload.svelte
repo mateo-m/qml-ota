@@ -54,6 +54,7 @@
             {folder}
             {problem}
             onchoose={(chosen) => {
+              upload.reset();
               folder = chosen;
               problem = chosen && findProblem(chosen);
             }}

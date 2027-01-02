@@ -9,16 +9,32 @@
   // Each element under the pointer sends its own enter and leave.
   let depth = $state(0);
 
+  /** The person can drop another folder while the browser still reads a large one. */
+  let dropped: DataTransfer | null = null;
+
   const hasFiles = (event: DragEvent) => !isOff && (event.dataTransfer?.types.includes("Files") ?? false);
+
+  const dragOver = (event: DragEvent) => {
+    // A field that takes the files did this already.
+    if (event.defaultPrevented || !event.dataTransfer?.types.includes("Files")) return;
+    event.preventDefault();
+    // Without this, the browser opens the files in place of the page, and that stops an upload.
+    if (isOff) event.dataTransfer.dropEffect = "none";
+  };
 
   const drop = async (event: DragEvent) => {
     if (!hasFiles(event) || !event.dataTransfer) return;
     event.preventDefault();
     depth = 0;
 
-    const folder = await readDropped(event.dataTransfer);
+    const transfer = event.dataTransfer;
 
-    if (folder) ondrop(folder);
+    dropped = transfer;
+
+    const folder = await readDropped(transfer);
+
+    // The person can also open a tray in the meantime, and it must stay.
+    if (folder && dropped === transfer && !isOff) ondrop(folder);
   };
 </script>
 
@@ -29,9 +45,7 @@
   ondragleave={(event) => {
     if (hasFiles(event)) depth = Math.max(0, depth - 1);
   }}
-  ondragover={(event) => {
-    if (hasFiles(event)) event.preventDefault();
-  }}
+  ondragover={dragOver}
   ondrop={drop}
 />
 
