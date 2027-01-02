@@ -224,8 +224,15 @@ export const createConnection = (address: string, isReadOnly: boolean) => {
 
       if (!isRefusal(answer)) return keep(clientId, answer);
       if (answer.error === "authorization_pending") return link;
-      // Another agent asked for the same link a moment ago.
-      if (answer.error === "slow_down") return { ...link, seconds: link.seconds + 5 };
+
+      // Another agent asked for the same link a moment ago. From now on, all of them have to wait longer.
+      if (answer.error === "slow_down") {
+        const slower = { ...link, seconds: link.seconds + 5 };
+
+        file.write({ clientId, link: slower });
+
+        return slower;
+      }
 
       if (answer.error === "access_denied") {
         file.write({ clientId });

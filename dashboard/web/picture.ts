@@ -71,8 +71,12 @@ export const readPicture = async (file: File, { kind }: PictureOwner): Promise<P
 const getRoute = (owner: PictureOwner) =>
   owner.kind === "person" ? api.account.picture : api.organizations({ slug: owner.slug }).picture;
 
+/** One change after the other, or an older picture could arrive after the last one. */
+const scope = { id: "picture" };
+
 export const savePictureMutation = (owner: PictureOwner) =>
   mutationOptions({
+    scope,
     mutationFn: (picture: File) => readAnswer(getRoute(owner).put({ picture })),
     onSuccess: async ({ id }, _picture, _result, { client }) => {
       // Otherwise the initials would show for a moment before the new picture.
@@ -83,6 +87,7 @@ export const savePictureMutation = (owner: PictureOwner) =>
 
 export const removePictureMutation = (owner: PictureOwner) =>
   mutationOptions({
+    scope,
     mutationFn: () => readAnswer(getRoute(owner).delete()),
     onSuccess: (_data, _values, _result, { client }) => client.invalidateQueries(),
   });

@@ -1,5 +1,5 @@
 {
- "wiki": "e5f6beb6bd5363941c537bfeb2db261d8dc823af",
+ "wiki": "686ba09152688488f84a2fe32c647995548cbf70",
  "files": {
   ".github/workflows/ci.yml": "c2dbf8ae6583",
   ".github/workflows/release.yml": "5aa1453cf748",
@@ -119,7 +119,7 @@
   "dashboard/web/folder.ts": "d39bc0a2f34b",
   "dashboard/web/log.ts": "a5885eb8ffbb",
   "dashboard/web/organizations.ts": "19d88c9e1ac4",
-  "dashboard/web/picture.ts": "2458ed8739fd",
+  "dashboard/web/picture.ts": "89dd5ae4496c",
   "dashboard/web/spring.ts": "9eadcebbeb6f",
   "dashboard/web/steps.svelte.ts": "0a477600ab10",
   "dashboard/web/theme.svelte.ts": "c1f674c63cd2",
@@ -212,7 +212,7 @@
     "src/connection.ts#TokenAnswer": "ead23db8e326",
     "src/connection.ts#Tokens": "de2db8833c9b",
     "src/connection.ts#checkAnswer": "e6d18ef2eee6",
-    "src/connection.ts#createConnection": "b260c2217e49",
+    "src/connection.ts#createConnection": "725ae17dcd7c",
     "src/connection.ts#describeLink": "d5e035fd51ff",
     "src/connection.ts#isRefusal": "8ea49154228c",
     "src/connection.ts#openFile": "d7420d9036f7",
@@ -673,7 +673,7 @@
     "dashboard/server/pictures.ts#readPng": "0d827b04d39a",
     "dashboard/server/pictures.ts#removePicture": "abd26ca39848",
     "dashboard/server/pictures.ts#savePicture": "5e7b8a77f00a",
-    "dashboard/web/EditPicture.svelte": "dddd38a421f7",
+    "dashboard/web/EditPicture.svelte": "c321c078742f",
     "dashboard/web/FileField.svelte": "e804acdfc62a",
     "dashboard/web/SettingCard.svelte": "9e2325a3dcd0",
     "dashboard/web/picture.ts#NO_PICTURE": "50901a66dce7",
@@ -685,8 +685,9 @@
     "dashboard/web/picture.ts#loadImage": "7045a23f5098",
     "dashboard/web/picture.ts#readAddress": "993d944dd34c",
     "dashboard/web/picture.ts#readPicture": "d4dcecbefd42",
-    "dashboard/web/picture.ts#removePictureMutation": "f04b41f910dc",
-    "dashboard/web/picture.ts#savePictureMutation": "c87b7012e37f"
+    "dashboard/web/picture.ts#removePictureMutation": "91fca12fa163",
+    "dashboard/web/picture.ts#savePictureMutation": "c537c5810a59",
+    "dashboard/web/picture.ts#scope": "50f2d9ae1c1a"
    }
   },
   "Dashboard#security": {
@@ -1082,7 +1083,7 @@
    }
   },
   "Development#the-dashboard": {
-   "text": "cac343a5d576",
+   "text": "de85f2789316",
    "code": {
     "dashboard/bunfig.toml#fmt.ignorePatterns": "a7c83bbb800e",
     "dashboard/bunfig.toml#fmt.printWidth": "89fb9387d7bf",
@@ -1168,7 +1169,7 @@
     "dashboard/tsconfig.json#compilerOptions.verbatimModuleSyntax": "55b95426cae5",
     "dashboard/tsconfig.json#contentMappers": "efdbbe96f2f2",
     "dashboard/tsconfig.json#include": "ca2ba5cd9aac",
-    "dashboard/vite.config.ts": "d3ebe49d4c97",
+    "dashboard/vite.config.ts": "8ad066617ad8",
     "dashboard/vite.config.ts#server": "8677215452c5",
     "dashboard/web/app.css": "912730c5aca0",
     "dashboard/web/spring.ts#REST": "08741e2d79f7",

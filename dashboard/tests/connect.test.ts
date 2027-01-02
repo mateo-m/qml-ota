@@ -111,6 +111,16 @@ const answer = (code: string, access: string, browser = dashboard.owner) =>
 const listApps = () =>
   readJson<{ id: string; name: string; canChange: boolean }[]>(dashboard.owner.send("GET", "/api/apps"));
 
+const findSaved = () => {
+  const folder = join(host.folder, ".quilm");
+
+  return join(folder, readdirSync(folder).find((name) => name.endsWith(".json")) ?? "");
+};
+
+/** What the computer of the agents keeps about the dashboard. */
+const readSaved = () =>
+  JSON.parse(readFileSync(findSaved(), "utf8")) as { link?: { seconds: number }; tokens?: { access: string } };
+
 const build = () => {
   const folder = join(host.folder, "app");
 
@@ -180,6 +190,24 @@ describe("an agent on another computer", () => {
     WAIT_MS,
   );
 
+  test(
+    "asks less often, with all agents on the computer, after the dashboard says so",
+    async () => {
+      await askForLink(await openAgent());
+
+      const second = await openAgent();
+
+      await askForLink(second);
+      expect(readSaved().link?.seconds).toBe(5);
+
+      // The next question is too early. The end of the test closes this agent while it waits.
+      void second.call("list_channels").catch(() => undefined);
+      await Bun.sleep(1000);
+      expect(readSaved().link?.seconds).toBe(10);
+    },
+    WAIT_MS,
+  );
+
   test("renews its access, also when two agents do it at the same moment", async () => {
     const agents = [await openAgent(), await openAgent()];
     const [first] = agents as [Agent, Agent];
@@ -187,16 +215,14 @@ describe("an agent on another computer", () => {
     await answer(await askForLink(first), "change");
     await first.call("list_channels");
 
-    const folder = join(host.folder, ".quilm");
-    const path = join(folder, readdirSync(folder).find((name) => name.endsWith(".json")) ?? "");
-    const saved = JSON.parse(readFileSync(path, "utf8")) as { tokens: { access: string; expires: number } };
+    const saved = readSaved();
 
-    writeFileSync(path, JSON.stringify({ ...saved, tokens: { ...saved.tokens, expires: 0 } }));
+    writeFileSync(findSaved(), JSON.stringify({ ...saved, tokens: { ...saved.tokens, expires: 0 } }));
 
     const answers = await Promise.all(agents.map(({ call }) => call("list_channels")));
 
     expect(answers.map(({ isError }) => isError)).toEqual([false, false]);
-    expect((JSON.parse(readFileSync(path, "utf8")) as typeof saved).tokens.access).not.toBe(saved.tokens.access);
+    expect(readSaved().tokens?.access).not.toBe(saved.tokens?.access);
     expect((await first.call("list_channels")).isError).toBe(false);
   });
 

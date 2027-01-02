@@ -7,5 +7,5 @@ export default defineConfig({
   root: "web",
   plugins: [svelte()],
   build: { outDir: "../dist", emptyOutDir: true },
-  server: { proxy: { "/api/": server, "/reports/": server } },
+  server: { proxy: { "/api/": server, "/reports/": server, "/mcp": server, "/.well-known/": server } },
 });

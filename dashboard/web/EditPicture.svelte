@@ -37,6 +37,7 @@
 
   let reads = 0;
   let reading = Promise.resolve();
+  let isWaiting = false;
 
   const choose = async (file: File | undefined) => {
     if (!file) return;
@@ -50,6 +51,14 @@
     save.reset();
     chosen = result instanceof Error ? null : result;
     problem = result instanceof Error ? result.message : null;
+  };
+
+  /** The preview can still show the picture that the next one replaces. */
+  const waitForLast = async () => {
+    for (let read; read !== reading;) {
+      read = reading;
+      await read;
+    }
   };
 </script>
 
@@ -83,8 +92,11 @@
           sending="Saving picture"
           mutation={save}
           send={async () => {
-            // The preview can still show the picture that the next one replaces.
-            await reading;
+            if (isWaiting) return;
+            isWaiting = true;
+            await waitForLast();
+            isWaiting = false;
+
             if (chosen) save.mutate(chosen.file, { onSuccess: close });
             else problem ??= "Choose a picture first.";
           }}
