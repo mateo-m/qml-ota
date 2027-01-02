@@ -12,6 +12,7 @@ const USAGE = `Usage: qml-ota publish --id <id> --version <x.y.z> --entry <file.
          [--key <file>] [file ...]
        qml-ota check --channel <folder> --address <url>
        qml-ota key --key <file>
+       qml-ota mcp [--channels <file>] [--key <file>] [--read-only]
 
 publish  Writes the files of <source> as a new revision in the <channel> folder,
          and then names it in current.json. Without a list, it takes all the files.
@@ -21,7 +22,11 @@ check    Downloads the newest update from <url>, and compares each file with
          the <channel> folder. Run it before you upload current.json.
          With Qt, it also opens a signed app once. QT_BIN is the folder of Qt.
 key      Makes a private key in a new <key> file, and prints its public key for
-         the launcher. For a file that exists, it only prints the public key.`;
+         the launcher. For a file that exists, it only prints the public key.
+mcp      Serves the channels to an AI agent, which starts this command itself.
+         The <channels> file has the same list as the CHANNELS variable of the
+         dashboard, and without it the command reads that variable. It signs
+         each upload as publish does. With --read-only, the agent can only look.`;
 
 // No message has the path, because a person can give the text of the key in its place.
 const readKey = (path: string) => {
@@ -62,6 +67,18 @@ const makeKey = (path: string) => {
   return publicKey;
 };
 
+const readVersion = () =>
+  (JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string }).version;
+
+const readChannelList = async (path: string | undefined) => {
+  const { readChannels } = await import("./config.js");
+
+  if (path !== undefined) return readChannels(readFileSync(path, "utf8"), path);
+  if (process.env.CHANNELS) return readChannels(process.env.CHANNELS, "CHANNELS");
+
+  throw new Error("Give --channels the path of a file with your channels, or set the CHANNELS variable");
+};
+
 const readCommand = (args: readonly string[]): (() => void | Promise<void>) | null => {
   const text = { type: "string" } as const;
   const { values, positionals } = parseArgs({
@@ -71,10 +88,12 @@ const readCommand = (args: readonly string[]): (() => void | Promise<void>) | nu
       ...{ id: text, version: text, entry: text, source: text, channel: text, revision: text },
       address: text,
       key: { type: "string", multiple: true },
+      channels: text,
+      "read-only": { type: "boolean" },
     },
   });
   const [command, ...files] = positionals;
-  const { id, version, entry, source, channel, revision, address, key = [] } = values;
+  const { id, version, entry, source, channel, revision, address, key = [], channels } = values;
   const [keyFile] = key;
 
   if (command === "key" && keyFile) return () => console.info(makeKey(keyFile));
@@ -87,6 +106,21 @@ const readCommand = (args: readonly string[]): (() => void | Promise<void>) | nu
         `${revision} ${isCurrent ? "is complete and current" : "is complete, and current.json does not name it yet"}`,
       );
       for (const line of await openSignedUpdate(channel, revision)) console.error(line);
+    };
+  }
+
+  if (command === "mcp") {
+    return async () => {
+      // The other commands do not need its packages.
+      const { serveLocalAgent } = await import("./mcp.js");
+      const isReadOnly = values["read-only"] === true;
+
+      serveLocalAgent({
+        version: readVersion(),
+        channels: await readChannelList(channels),
+        privateKeys: isReadOnly ? [] : readKeys(key),
+        isReadOnly,
+      });
     };
   }
 
