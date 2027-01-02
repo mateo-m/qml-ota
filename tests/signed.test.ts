@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { createHash, generateKeyPairSync, sign } from "node:crypto";
+import { createHash, createPrivateKey, generateKeyPairSync, sign } from "node:crypto";
 import {
   chmodSync,
   existsSync,
@@ -499,6 +499,18 @@ describe("a published signed update", () => {
     expect(existsSync(channelFolder)).toBe(false);
   });
 
+  test.each([1, 4, 8, 15])("does not publish a private key in lines of %d characters", (length) => {
+    const [start = "", body = "", end = ""] = privateKey.trim().split("\n");
+    const short = [start, ...(body.match(new RegExp(`.{1,${length}}`, "g")) ?? []), end].join("\n");
+
+    expect(createPrivateKey(short).asymmetricKeyType).toBe("ed25519");
+
+    for (const text of [short, short.replaceAll("\n", "\r\n"), `var key = ${JSON.stringify(short)};`]) {
+      writeFileSync(join(source, "ota.pem"), text);
+      expect(() => publish()).toThrow("The files of the update include a private key");
+    }
+  });
+
   test("does not publish a private key, also without a signature", () => {
     writeFileSync(join(source, "ota.pem"), privateKey);
     expect(() => publish()).toThrow("The files of the update include a private key");
@@ -509,6 +521,11 @@ describe("a published signed update", () => {
     writeFileSync(
       join(source, "ota.pem"),
       'var start = "-----BEGIN PRIVATE KEY-----", end = "-----END PRIVATE KEY-----";',
+    );
+    expect(publish().revision).toBeString();
+    writeFileSync(
+      join(source, "ota.pem"),
+      "// The line -----BEGIN PRIVATE KEY----- is the first one of the file, and -----END PRIVATE KEY----- is the last one.",
     );
     expect(publish().revision).toBeString();
   });
