@@ -12,7 +12,7 @@ import { runEach } from "./queue.js";
 /** An address for one change works for as long as the change can take. */
 const LINK_SECONDS = 5 * 60;
 
-/** S3 answers a change with nothing, or with a short reason against it. */
+/** S3 answers a change with nothing, and everything that it refuses with a short reason. */
 const ANSWER_BYTES = 64 * 1024;
 
 export type StoredFile = { readonly path: string; readonly bytes: Uint8Array };
@@ -63,22 +63,32 @@ const createS3Storage = (bucket: string, folder: string): Storage => {
   const prefix = `${folder}/`;
   const host = "The S3 storage";
 
-  // Nothing can stop a change of the client of Bun, and a late one would undo what someone does after it.
-  const send = (path: string, changes: number, init: { method: "PUT" | "DELETE"; body?: Uint8Array<ArrayBuffer> }) =>
+  // Nothing can stop a request of the client of Bun, and a late change would undo what someone does after it.
+  const send = (
+    path: string,
+    changes: number,
+    init: { method: "GET" | "PUT" | "DELETE"; body?: Uint8Array<ArrayBuffer> },
+    most = ANSWER_BYTES,
+  ) =>
     withDeadline({ host, changes }, async (signal) => {
       const address = client.presign(prefix + path, { method: init.method, expiresIn: LINK_SECONDS });
       const response = await fetch(address, { ...init, signal, headers: { "content-type": Bun.file(path).type } });
+
+      if (response.ok) return readAtMost(response, most);
+      if (init.method === "GET" && response.status === 404) return null;
+
       const answer = await readAtMost(response, ANSWER_BYTES);
-
-      if (response.ok) return;
-
       const reason = /<Code>([^<]+)/.exec(answer?.toString() ?? "")?.[1] ?? response.statusText;
 
-      throw new Problem(502, `${host} refused the change: ${reason} (${response.status})`);
+      throw new Problem(
+        502,
+        `${host} refused the ${init.method === "GET" ? "request" : "change"}: ${reason} (${response.status})`,
+      );
     });
 
-  const writeFile = ({ path, bytes }: StoredFile, changes: number) =>
-    send(path, changes, { method: "PUT", body: new Uint8Array(bytes) });
+  const writeFile = async ({ path, bytes }: StoredFile, changes: number) => {
+    await send(path, changes, { method: "PUT", body: new Uint8Array(bytes) });
+  };
 
   const listPaths = async () => {
     const paths: string[] = [];
@@ -106,9 +116,7 @@ const createS3Storage = (bucket: string, folder: string): Storage => {
         paths,
         // The file can be larger by now than in the list, so its size there would prove nothing.
         read: async (path, most = Number.POSITIVE_INFINITY) =>
-          known.has(path)
-            ? withDeadline({ host }, () => readAtMost({ body: client.file(prefix + path).stream() }, most))
-            : null,
+          known.has(path) ? send(path, 0, { method: "GET" }, most) : null,
       };
     },
     write: async (files) => {
@@ -119,7 +127,9 @@ const createS3Storage = (bucket: string, folder: string): Storage => {
       await runEach(files.slice(0, -1), (file) => writeFile(file, size));
       if (last) await writeFile(last, size);
     },
-    remove: (path) => send(path, 1, { method: "DELETE" }),
+    remove: async (path) => {
+      await send(path, 1, { method: "DELETE" });
+    },
   };
 };
 

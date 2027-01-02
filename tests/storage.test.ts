@@ -329,9 +329,57 @@ describe("the s3 storage", () => {
     }
   });
 
+  const list =
+    "<ListBucketResult><Contents><Key>updates/clock/icon.svg</Key><Size>5</Size></Contents></ListBucketResult>";
+
+  test("stops a download that takes too long", async () => {
+    const stopped = Promise.withResolvers<string>();
+    const slow = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: ({ url, signal }) => {
+        if (!url.includes("icon.svg")) return new Response(list);
+        signal.addEventListener("abort", () => stopped.resolve("stopped"));
+
+        return answerEndlessly();
+      },
+    });
+    const timeout = AbortSignal.timeout.bind(AbortSignal);
+
+    spyOn(AbortSignal, "timeout").mockImplementation((ms) => timeout(ms / 300));
+
+    try {
+      const snapshot = await openStorage(slow.url.origin).open();
+
+      expect(await snapshot.read("icon.svg").catch(String)).toContain("did not answer within 1 minute. Try again.");
+      expect(await Promise.race([stopped.promise, Bun.sleep(1000)])).toBe("stopped");
+    } finally {
+      await slow.stop(true);
+    }
+  });
+
+  test.each([
+    ["is gone", 404, "NoSuchKey", null],
+    ["the host keeps back", 403, "AccessDenied", "The S3 storage refused the request: AccessDenied (403)"],
+  ])("reads a file that %s after the list", async (_, status, code, answer) => {
+    const host = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: ({ url }) =>
+        url.includes("icon.svg") ? new Response(`<Error><Code>${code}</Code></Error>`, { status }) : new Response(list),
+    });
+
+    try {
+      const snapshot = await openStorage(host.url.origin).open();
+      const read = await snapshot.read("icon.svg").catch((error: Error) => error.message);
+
+      expect(read).toBe(answer);
+    } finally {
+      await host.stop(true);
+    }
+  });
+
   test("stops a download that is longer than the list says", async () => {
-    const list =
-      "<ListBucketResult><Contents><Key>updates/clock/icon.svg</Key><Size>5</Size></Contents></ListBucketResult>";
     const grown = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
