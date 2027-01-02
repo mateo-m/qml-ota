@@ -111,6 +111,15 @@ export const listRevision = (channelFolder: string, revision: string) => {
   return files;
 };
 
+/** A launcher that reads at this moment gets the old file or the new one, never a half. */
+export const replaceFile = (path: string, content: string | Uint8Array) => {
+  const unfinished = join(dirname(path), `.${crypto.randomUUID()}`);
+
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(unfinished, content);
+  renameSync(unfinished, path);
+};
+
 type Release = Omit<Parameters<typeof createParts>[0], "files">;
 
 /** The parts of an app, or why it has none. It is still a good update without them. */
@@ -130,8 +139,7 @@ const makeParts = (release: Release, link: () => LinkedApp, privateKeys: readonl
 const writeParts = (channelFolder: string, revision: string, { list, parts }: ReturnType<typeof createParts>) => {
   const path = join(channelFolder, namePartsFile(revision));
 
-  mkdirSync(join(channelFolder, "parts"), { recursive: true });
-  for (const [hash, text] of parts) writeFileSync(join(channelFolder, namePart(hash)), text);
+  for (const [hash, text] of parts) replaceFile(join(channelFolder, namePart(hash)), text);
 
   const isSigned = (text: string) => {
     try {
@@ -143,7 +151,7 @@ const writeParts = (channelFolder: string, revision: string, { list, parts }: Re
 
   // A launcher without a key opens the signed list too.
   if (existsSync(path) && isSigned(readFileSync(path, "utf8")) && !isSigned(list)) return;
-  writeFileSync(path, list);
+  replaceFile(path, list);
 };
 
 /** Writes a new revision, and then names it in `current.json`. It keeps the older revisions. */
@@ -197,7 +205,7 @@ export const publishUpdate = (update: Update): PublishedUpdate => {
     throw new Error(`Revision ${revision} is already published with other files`);
   }
 
-  if (signedText) writeFileSync(join(channelFolder, nameSignedFile(revision)), signedText);
+  if (signedText) replaceFile(join(channelFolder, nameSignedFile(revision)), signedText);
   if (parts) writeParts(channelFolder, revision, parts);
 
   const record = `${JSON.stringify(release)}\n`;

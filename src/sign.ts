@@ -109,9 +109,10 @@ export const signRelease = (release: Release, privateKeys: readonly string[]) =>
 
 /** The same files for a launcher that keeps them. It downloads the list, and then only the parts that it does not have. */
 export const createParts = (release: Release, privateKeys: readonly string[]) => {
-  checkSize(release.files);
-
   const files = nameLinks(release.files);
+
+  checkSize(files);
+
   const { hashes, signatures } = signFiles({ ...release, files }, privateKeys, PARTS_DOMAIN);
   const list = writeJson({ signatures, files: files.map(({ name }, index) => ({ name, hash: hashes[index] })) });
 

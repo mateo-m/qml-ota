@@ -467,6 +467,28 @@ TestCase {
         compare(tests.app.saved.otaFailures, "");
     }
 
+    function test_applies_an_update_without_parts_data() { return getKinds(); }
+
+    function test_applies_an_update_without_parts(row) {
+        publish("1.0.1", row.sign + "&without-parts");
+
+        var loader = open({ loader: { publicKeys: row.keys, waitForCheck: false } });
+
+        tryCompare(loader, "updateStatus", "available");
+        expectVersion(loader, "1.0.0");
+        loader.apply();
+        expectVersion(loader, "1.0.1");
+        compare(loader.updateStatus, "current");
+
+        publish("1.0.2", row.sign + "&without-parts");
+        loader.check();
+        tryCompare(loader, "updateStatus", "available");
+        ask("down");
+        loader.apply();
+        expectVersion(loader, "1.0.0");
+        compare(loader.updateStatus, "failed");
+    }
+
     function test_device_without_a_store_data() { return getKinds(); }
 
     function test_device_without_a_store(row) {

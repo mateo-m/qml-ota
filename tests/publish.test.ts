@@ -1,5 +1,15 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  linkSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -157,6 +167,22 @@ describe("a published update", () => {
       "parts/Hand.qml",
     ]);
     for (const { hash } of second.files) expect(existsSync(join(channelFolder, "parts", `${hash}.json`))).toBe(true);
+  });
+
+  test("never writes into a part that a launcher can read at this moment", () => {
+    publish();
+
+    const [part = ""] = readdirSync(join(channelFolder, "parts"));
+    const path = join(channelFolder, "parts", part);
+    const open = join(channelFolder, "open.json");
+    const text = readFileSync(path, "utf-8");
+
+    linkSync(path, open);
+    writeFileSync(path, "half");
+    publish();
+
+    expect(readFileSync(path, "utf-8")).toBe(text);
+    expect(readFileSync(open, "utf-8")).toBe("half");
   });
 
   test("says why a launcher cannot keep it on the device", () => {

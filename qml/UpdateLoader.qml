@@ -436,6 +436,14 @@ FocusScope {
             }
 
             internal.candidates = internal.stored.filter(function (release) { return release.revision !== internal.newest.revision; });
+
+            if (!internal.isStored(internal.newest)) {
+                internal.candidates = [internal.newest].concat(internal.candidates);
+                internal.isUpdate = false;
+                internal.openNext();
+                return;
+            }
+
             internal.next = internal.newest;
             store.item.link(internal.next.revision, internal.nameEntry());
         }
@@ -487,11 +495,9 @@ FocusScope {
             store.item.link(internal.offered.revision, internal.nameEntry());
         }
         function onAbsent() {
-            internal.search = "failed";
-            if (internal.phase !== "downloading") return;
-            // This start can still open the update in the old way, without a copy on the device.
+            // This start or apply() can still open the update in the old way, without a copy on the device.
             internal.search = "done";
-            internal.openFromHost();
+            if (internal.phase === "downloading") internal.openFromHost();
         }
         function onRefused() {
             internal.search = "failed";

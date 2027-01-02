@@ -15,7 +15,7 @@ import { join } from "node:path";
 
 import { type Update, checkChannel, createKeyPair, publishUpdate } from "../src/index.js";
 import { linkApp } from "../src/link.js";
-import { readPublicKey, signRelease } from "../src/sign.js";
+import { createParts, readPublicKey, signRelease } from "../src/sign.js";
 
 const ITEM = "import QtQuick 2.15\nItem {}\n";
 
@@ -297,6 +297,17 @@ describe("an update that cannot be signed", () => {
         PRIVATE_KEY,
       ]),
     ).toThrow(message);
+  });
+
+  test("counts the longer names that the parts have", () => {
+    const files = Array.from({ length: 1000 }, (_, index) => ({
+      name: `qmldir: ${index}`,
+      text: `,${String(index).padEnd(300, "a")}\n#`,
+    }));
+
+    expect(() =>
+      createParts({ id: "org.example.clock", api: 1, version: "1.0.1", revision: "0123456789abcdef", files }, []),
+    ).toThrow("too many files: 1000");
   });
 });
 
