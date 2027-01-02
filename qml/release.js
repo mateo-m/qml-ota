@@ -53,10 +53,10 @@ function readRelease(value) {
     return value && isVersion(value.version) && isRevision(value.revision) ? { version: value.version, revision: value.revision } : null;
 }
 
-// Puts `first` before the others, and names no revision twice.
+// Puts `first` before the others, and names no release twice. Another channel can have the same files, also under another version.
 function addFirst(first, releases) {
     return first.concat(releases.filter(function (release) {
-        return !first.some(function (other) { return other.revision === release.revision; });
+        return !first.some(function (other) { return other.revision === release.revision && other.version === release.version && other.channel === release.channel; });
     }));
 }
 
@@ -151,6 +151,10 @@ function isNewer(release, version, revision) {
     var difference = compareVersions(release.version, version);
 
     return difference > 0 || (difference === 0 && revision !== "" && release.revision !== revision);
+}
+
+function getNewer(releases, version, revision) {
+    return releases.filter(function (release) { return isNewer(release, version, revision); });
 }
 
 function removeMark(record) {

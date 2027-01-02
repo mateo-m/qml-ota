@@ -150,6 +150,50 @@ RolloutCase {
         expectVersion(open({}), "1.0.1");
     }
 
+    // Some hosts answer with such a status when there is no file.
+    function test_forbidden_list_of_devices_data() { return getWays(); }
+
+    function test_forbidden_list_of_devices(row) {
+        offer(publish("1.0.1", row.sign));
+        tests.device.otaDevice = "ACDE3467 shown";
+        ask("down?path=devices.json&status=403");
+        expectVersion(open(row), "1.0.1");
+        offer(publish("1.0.2", row.sign));
+        expectVersion(open(row), "1.0.2");
+    }
+
+    function test_same_files_in_the_other_channel_data() { return getWays(); }
+
+    function test_same_files_in_the_other_channel(row) {
+        var beta = tests.channel + "-beta";
+        var stable = publish("1.1.0", row.sign + "&files=same");
+
+        compare(publish("0.9.0", row.sign + "&files=same", beta).revision, stable.revision);
+        offer(stable);
+        tests.device.otaDevice = "ACDE3467 shown";
+        assign({ channel: Server.address + "/" + beta + "/" });
+        expectVersion(open(row), "1.1.0");
+    }
+
+    function test_download_that_fails_before_a_broken_version() {
+        var beta = tests.channel + "-beta";
+        var broken = publish("1.1.0", "", beta);
+        // The last one, because a later version would repair the damaged part that both share.
+        var refused = publish("1.1.1", "&damaged", beta);
+
+        offer(publish("1.0.1"));
+        write("current.json", Object.assign({}, broken, { rollout: Object.assign({ share: 30 }, refused) }), beta);
+        createDevice(refused, 30, true);
+        tests.device.otaDevice += " shown";
+        tests.device.otaFailures = broken.revision + " 3";
+        assign({ channel: Server.address + "/" + beta + "/" });
+
+        var loader = open({ loader: { keep: true, waitForCheck: false } });
+
+        tryCompare(loader, "updateStatus", "available");
+        compare(loader.newestVersion, "1.0.1");
+    }
+
     // One time limit counts for all the questions of a check.
     function test_silent_list_of_devices_data() { return [{ tag: "unsigned", keys: [], expected: "" }, { tag: "signed", keys: [Server.key], expected: "checking " }]; }
 
@@ -184,6 +228,33 @@ RolloutCase {
         check.start();
         tryCompare(check, "status", row.status);
         compare(check.newestVersion, row.newest);
+    }
+
+    function test_check_passes_over_a_version_below_the_installed_one() {
+        var rollout = publish("1.0.1");
+
+        offer(publish("1.0.3"), rollout, 30);
+        createDevice(rollout, 30, true);
+
+        var check = createTemporaryObject(checks, tests, { settings: tests.device, version: "1.0.2" });
+
+        check.start();
+        tryCompare(check, "status", "available");
+        compare(check.newestVersion, "1.0.3");
+    }
+
+    function test_check_without_the_list_of_devices() {
+        offer(publish("1.0.0"));
+        tests.device.otaDevice = "ACDE3467 shown";
+        ask("down?path=devices.json");
+
+        var check = createTemporaryObject(checks, tests, { settings: tests.device });
+
+        check.start();
+        tryCompare(check, "status", "failed");
+        offer(publish("1.0.1"));
+        check.start();
+        tryCompare(check, "status", "available");
     }
 
     function test_check_of_a_test_device() {

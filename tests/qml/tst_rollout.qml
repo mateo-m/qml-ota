@@ -215,6 +215,23 @@ RolloutCase {
         expectVersion(loader, "1.1.0");
     }
 
+    function test_settings_object_that_comes_late_data() { return getWays(); }
+
+    function test_settings_object_that_comes_late(row) {
+        var rollout = publish("1.1.0", row.sign);
+
+        offer({ version: "0.0.0", revision: tests.none }, rollout, 30);
+        createDevice(rollout, 30, true);
+
+        var loader = open(row, { settings: null, settingsReady: false });
+
+        wait(200);
+        compare(loader.phase, "checking");
+        loader.settings = tests.device;
+        loader.settingsReady = true;
+        expectVersion(loader, "1.1.0");
+    }
+
     function test_settings_without_the_property_data() { return getWays(); }
 
     function test_settings_without_the_property(row) {

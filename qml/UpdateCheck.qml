@@ -37,12 +37,11 @@ Item {
         channel: check.channel
         applicationId: check.applicationId
         timeout: check.timeout
-        onAnswered: function (releases) {
-            var release = releases && releases[0];
-            var isAvailable = !!release && Release.isNewer(release, check.version, check.revision);
+        onAnswered: function (releases, isComplete) {
+            var release = Release.getNewer(releases || [], check.version, check.revision)[0];
 
-            internal.newestVersion = isAvailable ? release.version : "";
-            internal.status = isAvailable ? "available" : releases ? "current" : "failed";
+            internal.newestVersion = release ? release.version : "";
+            internal.status = release ? "available" : releases && isComplete ? "current" : "failed";
         }
     }
 }

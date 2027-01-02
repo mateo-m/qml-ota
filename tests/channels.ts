@@ -225,7 +225,8 @@ const sendWithoutEnd = (onend = () => {}) => {
 /** What a test can do with a channel whose name starts with "live-". It starts empty, and its versions come one after another. */
 const createLiveChannels = (folder: string) => {
   const requests = new Map<string, string[]>();
-  const down = new Set<string>();
+  /** The start of the paths with a wrong answer. Without a status, they get no answer. */
+  const broken = new Map<string, { readonly path: string; readonly status: number }>();
   const late = new Set<string>();
   /** The open answers without an end. */
   const streams = new Map<string, number>();
@@ -290,8 +291,12 @@ const createLiveChannels = (folder: string) => {
 
       return "off";
     },
-    down: (name) => (down.add(name), "down"),
-    up: (name) => (down.delete(name), "up"),
+    down: (name, options) => {
+      broken.set(name, { path: options.get("path") ?? "", status: Number(options.get("status") ?? 503) });
+
+      return "down";
+    },
+    up: (name) => (broken.delete(name), "up"),
     late: (name) => (late.add(name), "late"),
     endless: (name) => (streams.set(name, 0), "endless"),
     streams: (name) => String(streams.get(name)),
@@ -325,7 +330,11 @@ const createLiveChannels = (folder: string) => {
       return new Response('"damaged"');
     }
 
-    return down.has(name) ? new Response("Down", { status: 503 }) : null;
+    const { path: start, status } = broken.get(name) ?? {};
+
+    if (start === undefined || !path.startsWith(start)) return null;
+
+    return status ? new Response("Down", { status }) : await Promise.withResolvers<Response>().promise;
   };
 };
 

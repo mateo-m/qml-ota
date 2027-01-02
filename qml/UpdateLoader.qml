@@ -141,6 +141,8 @@ FocusScope {
         property var newest: null
         // All that the last check found for this device. After the first one comes what to open when that one fails.
         property var wanted: null
+        // Whether the host has nothing else for this device.
+        property bool isComplete: false
         // The update that apply() opens, while the version before it is still on the screen.
         property var next: null
 
@@ -211,7 +213,8 @@ FocusScope {
         function begin() {
             var opensFirst = store.item !== null && !loader.waitForCheck;
 
-            if (internal.isSigned || opensFirst || internal.hasDevice()) {
+            // Settings that come later can have the code of the device.
+            if (internal.isSigned || opensFirst || !loader.settings || internal.hasDevice()) {
                 if (!loader.settingsReady) {
                     internal.waitAtMost(loader.settingsTimeout);
                     return;
@@ -248,11 +251,14 @@ FocusScope {
             request.start();
         }
 
-        function choose(releases, isOff) {
+        function choose(releases, isComplete) {
             var isStarting = internal.phase === "checking";
-            var wanted = (releases || []).filter(function (release) { return Release.isNewer(release, loader.version, loader.revision); });
+            // The missing answer can be about an update that this device has, so the rest is only for a device without one.
+            var isUseful = isComplete || (!internal.isUpdate && internal.stored.every(internal.isBroken));
+            var wanted = Release.getNewer(isUseful && releases || [], loader.version, loader.revision);
 
-            if (releases || isOff) {
+            if (isComplete || wanted.length > 0) {
+                internal.isComplete = isComplete;
                 internal.isUpToDate = releases !== null && wanted.length === 0;
                 internal.wanted = wanted;
                 internal.newest = wanted.filter(function (release) { return !internal.isBroken(release); })[0] || wanted[0] || { version: loader.version, revision: "" };
@@ -261,18 +267,18 @@ FocusScope {
 
                 // The host went back, so what it offered after this release may not come back without a network.
                 internal.stored.forEach(function (other, index) {
-                    if (internal.isIn(wanted, other)) return;
+                    if (!isComplete || internal.isIn(wanted, other)) return;
                     if (wanted.length === 0 || index < place || Release.compareVersions(other.version, internal.newest.version) > 0) store.item.forget(other.revision);
                 });
                 internal.readStore();
             }
 
-            if (isStarting) internal.chooseFirst(wanted, releases !== null, isOff);
-            else internal.search = !releases && !isOff ? (internal.isOffered ? "done" : "failed") : wanted.length > 0 ? internal.searchNewest() : "done";
+            if (isStarting) internal.chooseFirst(wanted, isComplete);
+            else internal.search = wanted.length > 0 ? internal.searchNewest() : isComplete || internal.isOffered ? "done" : "failed";
         }
 
-        function chooseFirst(wanted, isKnown, isOff) {
-            internal.search = !store.item ? "idle" : isOff || (isKnown && (wanted.length === 0 || internal.isStored(internal.newest))) ? "done" : "failed";
+        function chooseFirst(wanted, isComplete) {
+            internal.search = !store.item ? "idle" : isComplete && (wanted.length === 0 || internal.isStored(internal.newest)) ? "done" : "failed";
             internal.candidates = wanted.concat(internal.stored.filter(function (other) { return !internal.isIn(wanted, other); }));
 
             if (internal.candidates.length === 0) internal.openInstalled();
@@ -363,8 +369,8 @@ FocusScope {
         function keepFailure() { internal.setFailures(internal.offered.revision, internal.failures + 1); }
 
         function setFailures(revision, failures) {
-            // Without an answer of the host, each revision in the record can still be the newest one.
-            var known = internal.wanted ? internal.stored.concat(internal.wanted).map(function (release) { return release.revision; }) : Release.getRevisions(internal.record);
+            // Without the whole answer of the host, each revision in the record can still be the newest one.
+            var known = internal.isComplete ? internal.stored.concat(internal.wanted).map(function (release) { return release.revision; }) : Release.getRevisions(internal.record);
 
             internal.record = Release.setFailures(internal.record, revision, failures, known);
         }
@@ -372,11 +378,16 @@ FocusScope {
         function setFailed(release) {
             if (!store.item || !internal.newest || internal.newest.revision !== release.revision || internal.search === "downloading") return;
 
-            var next = internal.wanted[internal.wanted.indexOf(internal.newest) + 1];
+            var next = internal.wanted.slice(internal.wanted.indexOf(internal.newest) + 1).filter(function (other) { return !internal.isBroken(other); })[0];
 
             if (next) internal.newest = next;
             // This start still opens a candidate, and it downloads that one itself.
             internal.search = !next ? "failed" : internal.isIn(internal.candidates, next) ? "done" : internal.searchNewest();
+        }
+
+        // A channel that is too slow for one version is too slow for the next one. With `keep`, the slow download goes on, and another one would end it.
+        function canOpenAfterLimit(release) {
+            return internal.isStored(release) || (internal.isFromHost && release.channel !== internal.offered.channel);
         }
 
         function fail() {
@@ -567,7 +578,7 @@ FocusScope {
         applicationId: loader.applicationId
         device: internal.device
         timeout: loader.checkTimeout
-        onAnswered: function (releases, isOff) { internal.choose(releases, isOff); }
+        onAnswered: function (releases, isComplete) { internal.choose(releases, isComplete); }
     }
 
     ReportRequest {
@@ -584,8 +595,7 @@ FocusScope {
         id: limit
 
         onTriggered: {
-            // A host that is too slow for one version is too slow for the next one.
-            if (internal.phase === "downloading") internal.candidates = internal.candidates.filter(internal.isStored);
+            if (internal.phase === "downloading") internal.candidates = internal.candidates.filter(internal.canOpenAfterLimit);
             if (internal.isUpdate) internal.fail();
             else internal.openInstalled();
         }

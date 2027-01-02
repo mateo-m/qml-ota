@@ -13,6 +13,7 @@ const TESTS = [
   "tst_kept",
   "tst_rollout",
   "tst_devices",
+  "tst_missing",
   "tst_reports",
   "tst_plain",
   "tst_old_launchers",

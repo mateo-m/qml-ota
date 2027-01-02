@@ -14,14 +14,14 @@ Item {
     property bool isOpen: false
     // What the answers said until now.
     property var releases: null
-    property bool isOff: false
+    property bool isComplete: false
 
-    // Each start() gives one answer, with the releases for this device, the best one first. They are null when the channel has no valid one. `isOff` is true when the host says that there is none.
-    signal answered(var releases, bool isOff)
+    // Each start() gives one answer, with the releases for this device, the best one first. They are null when the channel has no valid one. `isComplete` is false when an answer is missing that could change them, so null with a complete answer means that updates are off.
+    signal answered(var releases, bool isComplete)
 
     function start() {
         request.releases = null;
-        request.isOff = false;
+        request.isComplete = false;
 
         if (!Release.isChannel(request.channel)) {
             request.finish();
@@ -30,26 +30,44 @@ Item {
 
         limit.restart();
         request.get(request.channel + "current.json", function (status, text) {
-            request.releases = request.read(request.channel, status, text);
-            request.isOff = status === 404 || status === 410;
-            if (Release.isTestDevice(request.device)) request.askForDevice();
-            else request.finish();
+            var releases = request.read(request.channel, status, text);
+            var isKnown = request.isAnswer(releases, status);
+
+            request.releases = releases;
+            if (Release.isTestDevice(request.device)) request.askForDevice(isKnown);
+            else request.end(isKnown);
         });
     }
 
-    function askForDevice() {
+    function askForDevice(isKnown) {
         request.get(request.channel + "devices.json", function (status, text) {
             var found = status === 200 ? Release.parseDevice(text, request.applicationId, Release.readCode(request.device)) : null;
 
             if (found && found.channel) {
                 // The other channel has no say about test devices, so two channels cannot send a device round in a circle.
-                request.get(found.channel + "current.json", function (status, text) { request.assign(request.read(found.channel, status, text) || []); });
-            } else request.assign(found ? [request.locate(found, request.channel)] : []);
+                request.get(found.channel + "current.json", function (status, text) {
+                    var releases = request.read(found.channel, status, text);
+
+                    request.assign(releases || []);
+                    request.end(isKnown && request.isAnswer(releases, status));
+                });
+                return;
+            }
+
+            if (found) request.assign([request.locate(found, request.channel)]);
+            // Most channels have no such file, and some hosts answer with 403 or with a page then.
+            request.end(isKnown && status !== 0 && status !== 429 && status < 500);
         });
     }
 
     function assign(releases) {
         if (releases.length > 0) request.releases = Release.addFirst(releases, request.releases || []);
+    }
+
+    function isAnswer(releases, status) { return releases !== null || status === 404 || status === 410; }
+
+    function end(isComplete) {
+        request.isComplete = isComplete;
         request.finish();
     }
 
@@ -85,7 +103,7 @@ Item {
         else if (xhr) Release.stopAnswer(xhr);
         limit.stop();
         if (!request.releases) console.warn("quilm: no valid release at " + (request.channel || "an empty address"));
-        request.answered(request.releases, request.releases === null && request.isOff);
+        request.answered(request.releases, request.isComplete);
     }
 
     // A refused connection and a silent server give no event in Qt 5.15.

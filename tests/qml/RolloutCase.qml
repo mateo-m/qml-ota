@@ -41,8 +41,8 @@ TestCase {
         return { version: version, revision: ask("publish?id=" + tests.applicationId + "&version=" + version + (options || ""), channel) };
     }
 
-    function write(path, file) {
-        ask("write?path=" + path + "&text=" + encodeURIComponent(typeof file === "string" ? file : JSON.stringify(Object.assign({ id: tests.applicationId, api: 1 }, file))));
+    function write(path, file, channel) {
+        ask("write?path=" + path + "&text=" + encodeURIComponent(typeof file === "string" ? file : JSON.stringify(Object.assign({ id: tests.applicationId, api: 1 }, file))), channel);
     }
 
     function offer(stable, rollout, share) {
