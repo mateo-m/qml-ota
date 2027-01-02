@@ -365,7 +365,7 @@
     "src/build.ts#WINDOWS_KEY": "b07db9e04fdc",
     "src/build.ts#buildAndroid": "cbff4167f0a9",
     "src/build.ts#buildApp": "11b4c465c1ff",
-    "src/build.ts#buildIos": "67d6bf86fd74",
+    "src/build.ts#buildIos": "6fb44b625433",
     "src/build.ts#buildLinux": "b5543bbed322",
     "src/build.ts#buildMacos": "88aeac296169",
     "src/build.ts#buildWindows": "20a85b9690a0",
@@ -415,7 +415,7 @@
     "src/build.ts#WINDOWS_KEY": "b07db9e04fdc",
     "src/build.ts#buildAndroid": "cbff4167f0a9",
     "src/build.ts#buildApp": "11b4c465c1ff",
-    "src/build.ts#buildIos": "67d6bf86fd74",
+    "src/build.ts#buildIos": "6fb44b625433",
     "src/build.ts#buildLinux": "b5543bbed322",
     "src/build.ts#buildMacos": "88aeac296169",
     "src/build.ts#buildWindows": "20a85b9690a0",
@@ -451,7 +451,7 @@
   "App-builds#quilmjson": {
    "text": "3db2ada8cb08",
    "code": {
-    "cmake/app.cmake": "3663460ddd94",
+    "cmake/app.cmake": "c1d38fe429dc",
     "cmake/icon.svg": "158a1f686714",
     "src/build.ts#settingsSchema": "80288620f95c"
    }
@@ -481,7 +481,7 @@
     "src/build.ts#WINDOWS_KEY": "b07db9e04fdc",
     "src/build.ts#buildAndroid": "cbff4167f0a9",
     "src/build.ts#buildApp": "11b4c465c1ff",
-    "src/build.ts#buildIos": "67d6bf86fd74",
+    "src/build.ts#buildIos": "6fb44b625433",
     "src/build.ts#buildLinux": "b5543bbed322",
     "src/build.ts#buildMacos": "88aeac296169",
     "src/build.ts#buildWindows": "20a85b9690a0",
@@ -1983,7 +1983,7 @@
   "Protocol#compatibility-promise": {
    "text": "ea0f1f6e9e5a",
    "code": {
-    "cmake/app.cmake": "3663460ddd94",
+    "cmake/app.cmake": "c1d38fe429dc",
     "dashboard/web/BackupCodes.svelte": "b05fef90641e",
     "qml/UpdateLoader.qml": "5465ee993228",
     "qml/UpdateLoader.qml#Connections": "2ae0d04e5fd5",

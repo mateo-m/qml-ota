@@ -522,6 +522,9 @@ const exportOptions = (team: string) => `<?xml version="1.0" encoding="UTF-8"?>
 const buildIos = (build: Build): [ConfiguredApp, Made[]] => {
   const secrets = readSecrets(IOS_KEY);
 
+  // The project and the app of an earlier build stay there under their old names when the app gets a new one.
+  rmSync(build.folder, { recursive: true, force: true });
+
   if (!secrets) {
     const app = configure("ios", build);
     const path = `${app.file}-ios-simulator.zip`;
