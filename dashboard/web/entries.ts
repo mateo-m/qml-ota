@@ -74,6 +74,10 @@ export const describeEntry = ({ action, organization, channel, version, subject,
       return organization === null ? "Changed the profile picture" : "Changed the picture of the organization";
     case "picture-removed":
       return organization === null ? "Removed the profile picture" : "Removed the picture of the organization";
+    case "app-connected":
+      return `Connected the app ${subject}`;
+    case "app-disconnected":
+      return `Disconnected the app ${subject}`;
     case "organization-renamed":
       return `Renamed the organization from ${before} to ${subject}`;
     case "impersonated":
@@ -109,8 +113,12 @@ export const describeAbilities = ({ action, detail }: Entry) => {
 };
 
 /** Who did it. Nobody is signed in when a sign-in fails, and another program can change a channel too. */
-export const describePerson = ({ action, person, actingAs }: Entry) => {
-  if (person !== null) return actingAs === null ? person : `${person}, signed in as ${actingAs}`;
+export const describePerson = ({ action, person, actingAs, app }: Entry) => {
+  if (person !== null) {
+    if (app !== null) return `${person}, with ${app}`;
+
+    return actingAs === null ? person : `${person}, signed in as ${actingAs}`;
+  }
 
   switch (action) {
     case "changed":

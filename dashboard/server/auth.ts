@@ -1,12 +1,16 @@
 import { drizzleAdapter } from "@better-auth/drizzle-adapter";
+import { mcp } from "@better-auth/mcp";
 import { passkey } from "@better-auth/passkey";
 import { betterAuth } from "better-auth";
 import { admin } from "better-auth/plugins/admin";
+import { jwt } from "better-auth/plugins/jwt";
 import { twoFactor } from "better-auth/plugins/two-factor";
 import { organization } from "better-auth/plugins/organization";
 
 import { PASSWORD } from "../shared/limits.ts";
+import { READ, STAY, WRITE } from "../shared/scopes.ts";
 import { endImpersonations } from "./accounts.ts";
+import { disconnectApps } from "./apps.ts";
 import type { Database } from "./database.ts";
 import { logAccount } from "./log.ts";
 import { ADDRESS_HEADER, readVisitor } from "./visitor.ts";
@@ -26,7 +30,11 @@ const SIGNED_OUT_ROUTES = [
   "POST /passkey/verify-authentication",
 ];
 
+/** An app such as an AI agent uses these, from its own server or from the computer of the person. */
+const APP_ROUTES = ["GET /oauth2/authorize", "POST /oauth2/register", "POST /oauth2/token", "POST /oauth2/revoke"];
+
 const SIGNED_IN_ROUTES = [
+  "POST /oauth2/consent",
   "POST /change-password",
   "POST /two-factor/enable",
   "POST /two-factor/disable",
@@ -44,7 +52,22 @@ const addPath = (route: string) => route.replace(" ", ` ${AUTH_PATH}`);
 /** Each one is a method and a path, such as `POST /api/auth/sign-out`. */
 export const SIGNED_OUT_AUTH: ReadonlySet<string> = new Set(SIGNED_OUT_ROUTES.map(addPath));
 
-export const AUTH: ReadonlySet<string> = new Set([...SIGNED_OUT_AUTH, ...SIGNED_IN_ROUTES.map(addPath)]);
+export const APP_AUTH: ReadonlySet<string> = new Set(APP_ROUTES.map(addPath));
+
+/** The address for AI agents. */
+export const AGENT_PATH = "/mcp";
+
+/** An app looks here to find out how it gets access. */
+export const DISCOVERY_PATHS = [
+  `/.well-known/oauth-protected-resource${AGENT_PATH}`,
+  "/.well-known/oauth-protected-resource",
+  `/.well-known/oauth-authorization-server${AUTH_PATH}`,
+] as const;
+
+/** The page where a person connects an app. */
+export const CONNECT_PATH = "/connect";
+
+export const AUTH: ReadonlySet<string> = new Set([...SIGNED_OUT_AUTH, ...APP_AUTH, ...SIGNED_IN_ROUTES.map(addPath)]);
 
 const SESSION_SECONDS = 7 * 24 * 60 * 60;
 
@@ -67,6 +90,7 @@ export const createAuth = ({ database, url, secret }: Options) =>
     secret,
     database: drizzleAdapter(database, { provider: "sqlite" }),
     telemetry: { enabled: false },
+    onAPIError: { errorURL: `${url}${CONNECT_PATH}` },
     emailAndPassword: {
       enabled: true,
       minPasswordLength: PASSWORD.minLength,
@@ -79,6 +103,7 @@ export const createAuth = ({ database, url, secret }: Options) =>
       },
       onPasswordReset: async ({ user }, request) => {
         endImpersonations(database, user.id);
+        disconnectApps(database, user.id);
         logAccount(database, {
           userId: user.id,
           action: "password-reset",
@@ -115,6 +140,18 @@ export const createAuth = ({ database, url, secret }: Options) =>
       admin({
         impersonationSessionDuration: IMPERSONATION_SECONDS,
         bannedUserMessage: "This account is blocked. Ask an admin of the server.",
+      }),
+      jwt({ disableSettingJwtHeader: true }),
+      mcp({
+        resource: `${url}${AGENT_PATH}`,
+        // The person signs in and decides on the same page.
+        loginPage: CONNECT_PATH,
+        consentPage: CONNECT_PATH,
+        scopes: [READ, WRITE, STAY],
+        grantTypes: ["authorization_code", "refresh_token"],
+        // An agent has no account here before a person connects it.
+        allowDynamicClientRegistration: true,
+        allowUnauthenticatedClientRegistration: true,
       }),
     ],
   });

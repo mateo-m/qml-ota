@@ -23,6 +23,8 @@ export type Actor = {
   readonly email: string;
   /** The name of the account that they use, when it is not their own. */
   readonly actingAs?: string;
+  /** The name of the app that does it for them. */
+  readonly app?: string;
 } & Visitor;
 
 type Shared = Pick<Row, "action" | "subject" | "before" | "detail"> & Partial<Actor>;
@@ -41,6 +43,7 @@ const shown = {
   person: activity.person,
   email: activity.email,
   actingAs: activity.actingAs,
+  app: activity.app,
   address: activity.address,
   browser: activity.browser,
 };
@@ -102,6 +105,7 @@ const channelShown = {
   version: activity.version,
   revision: activity.revision,
   person: activity.person,
+  app: activity.app,
 };
 
 export const listActivity = (database: Database, slug: string, channel: string) =>

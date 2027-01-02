@@ -1,7 +1,9 @@
 import { eq, type SQL } from "drizzle-orm";
 
+import { WRITE } from "../shared/scopes.ts";
 import { endImpersonations, listPasskeys } from "./accounts.ts";
-import { type Auth, AUTH_PATH } from "./auth.ts";
+import { findConnection } from "./apps.ts";
+import { APP_AUTH, type Auth, AUTH_PATH } from "./auth.ts";
 import type { Database } from "./database.ts";
 import { logAccount } from "./log.ts";
 import { passkey, user, verification } from "./schema.ts";
@@ -15,6 +17,8 @@ type Values = {
   readonly name?: string;
   readonly twoFactorRedirect?: boolean;
   readonly response?: { readonly id?: string };
+  readonly accept?: boolean;
+  readonly oauth_query?: string;
 };
 
 const SIGN_INS: Partial<Record<string, string>> = {
@@ -92,9 +96,10 @@ export const createAuthLog = (auth: Auth, database: Database) => {
   };
 
   return async (request: Request) => {
-    const path = new URL(request.url).pathname.slice(AUTH_PATH.length);
+    const { pathname } = new URL(request.url);
+    const path = pathname.slice(AUTH_PATH.length);
 
-    if (request.method === "GET") return auth.handler(request);
+    if (request.method === "GET" || APP_AUTH.has(`${request.method} ${pathname}`)) return auth.handler(request);
 
     const visitor = readVisitor(request.headers);
     const values = await readValues(request);
@@ -117,6 +122,15 @@ export const createAuthLog = (auth: Auth, database: Database) => {
     } else if (actor && answer.ok && isChange(path)) {
       if (path === "/change-password") endImpersonations(database, actor.userId);
       logAccount(database, { action: CHANGES[path], ...actor });
+    } else if (actor && answer.ok && path === "/oauth2/consent") {
+      const clientId = new URLSearchParams(values.oauth_query).get("client_id") ?? "";
+      const connection = values.accept ? findConnection(database, clientId, actor.userId) : null;
+
+      if (connection) {
+        const detail = connection.scopes.includes(WRITE) ? "change" : "read";
+
+        logAccount(database, { action: "app-connected", subject: connection.app, detail, ...actor });
+      }
     } else if (signedIn && answer.ok) {
       const entry = logPasskey(path, signedIn, passkeys, values.id ?? (await readValues(answer)).id);
 

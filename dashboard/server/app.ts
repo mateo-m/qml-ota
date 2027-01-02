@@ -8,7 +8,18 @@ import { NAME, PASSWORD, ROLE_NAME } from "../shared/limits.ts";
 import { ABILITIES, type Ability } from "../shared/permissions.ts";
 import { THEMES } from "../shared/themes.ts";
 import { listPasskeys } from "./accounts.ts";
-import { AUTH, createAuth, SIGNED_OUT_AUTH } from "./auth.ts";
+import { createAgent } from "./agent.ts";
+import { disconnectApp, findApp, listApps, removeUnusedApps } from "./apps.ts";
+import {
+  AGENT_PATH,
+  APP_AUTH,
+  AUTH,
+  AUTH_PATH,
+  CONNECT_PATH,
+  createAuth,
+  DISCOVERY_PATHS,
+  SIGNED_OUT_AUTH,
+} from "./auth.ts";
 import { createAuthLog } from "./auth-log.ts";
 import type { Channel } from "./channel.ts";
 import { countReport, type Database } from "./database.ts";
@@ -35,7 +46,7 @@ import { ADDRESS_HEADER, type AddressReader, getAddress, readVisitor } from "./v
 const PUBLIC_BYTES = 4096;
 
 const SIGNED_OUT = [
-  /^GET \/api\/(session|(setup|invitations)\/[^/]+)$/,
+  /^GET \/api\/(session|(setup|invitations|apps)\/[^/]+)$/,
   /^POST \/api\/(setup|invitations)\/[^/]+\/account$/,
 ];
 
@@ -162,8 +173,12 @@ export const createApp = ({ database, url, secret, channels, pages, isProxy }: O
   };
 
   /** The organization, the person who asks, and what they can do in it. */
-  const openMembership = async (call: Call, slug: string | undefined, missing: string, ability?: Ability) => {
-    const { user, actor } = await openAccount(call);
+  const findMembership = (
+    { user, actor }: { readonly user: { readonly id: string; readonly isAdmin: boolean }; readonly actor: Actor },
+    slug: string | undefined,
+    missing: string,
+    ability?: Ability,
+  ) => {
     const membership = listAccess(database, user).find((membership) => membership.slug === slug);
 
     if (!membership) throw new Problem(404, missing);
@@ -174,26 +189,58 @@ export const createApp = ({ database, url, secret, channels, pages, isProxy }: O
     return { userId: user.id, actor, organizationId: membership.id, role: membership.role };
   };
 
-  const openOrganization = (call: Call, slug: string, ability?: Ability) =>
-    openMembership(call, slug, "This organization does not exist, or you are not in it.", ability);
+  const openOrganization = async (call: Call, slug: string, ability?: Ability) =>
+    findMembership(await openAccount(call), slug, "This organization does not exist, or you are not in it.", ability);
 
   const countChannels = (slug: string) => channels.filter(({ organization }) => organization === slug).length;
 
-  const openChannel = async (call: Call, name: string, ability?: Ability) => {
+  const findChannel = (account: Parameters<typeof findMembership>[0], name: string, ability?: Ability) => {
     const missing = "This channel does not exist, or you cannot see it.";
     const channel = channels.find((channel) => channel.name === name);
-    const membership = await openMembership(call, channel?.organization, missing, ability);
+    const membership = findMembership(account, channel?.organization, missing, ability);
 
     if (!channel) throw new Problem(404, missing);
-
-    // An answer can wait behind several long changes, and Bun would close the connection in this time.
-    call.server?.timeout(call.request, 0);
 
     return { channel, ...membership };
   };
 
+  // An answer can wait behind several long changes, and Bun would close the connection in this time.
+  const keepOpen = ({ request, server }: Call) => server?.timeout(request, 0);
+
+  const openChannel = async (call: Call, name: string, ability?: Ability) => {
+    const opened = findChannel(await openAccount(call), name, ability);
+
+    keepOpen(call);
+
+    return opened;
+  };
+
+  const listChannels = (user: { readonly id: string; readonly isAdmin: boolean }) =>
+    listAccess(database, user).map((membership) => ({
+      ...membership,
+      channels: channels
+        .filter(({ organization }) => organization === membership.slug)
+        .map(({ name, id }) => ({ name, id })),
+    }));
+
+  const answerAgent = createAgent({ auth, database, url, listChannels, findChannel });
+
+  const answerApp = (request: Request, headers: Headers) => {
+    const address = new URL(request.url);
+
+    // The person always decides on the page of the dashboard, so an app cannot pass it or ask for another one.
+    headers.delete("cookie");
+    for (const name of ["prompt", "max_age"]) address.searchParams.delete(name);
+    if (address.pathname === `${AUTH_PATH}/oauth2/register`) removeUnusedApps(database);
+
+    return handleAuth(new Request(new Request(address, request), { headers }));
+  };
+
   const answerAuth = async ({ request, server }: Call) => {
-    if (!AUTH.has(`${request.method} ${new URL(request.url).pathname}`)) throw new NotFound();
+    const route = `${request.method} ${new URL(request.url).pathname}`;
+
+    if (!AUTH.has(route)) throw new NotFound();
+    if (APP_AUTH.has(route)) return answerApp(request, readCaller({ request, server }).headers);
     if ((await findUser(request))?.impersonator) {
       throw new Problem(
         403,
@@ -209,19 +256,35 @@ export const createApp = ({ database, url, secret, channels, pages, isProxy }: O
     const isSmall = Number(request.headers.get("content-length") ?? Number.POSITIVE_INFINITY) <= PUBLIC_BYTES;
     const isRead = request.method === "GET" || request.method === "HEAD";
     const route = `${request.method} ${pathname}`;
+    const isApp = APP_AUTH.has(route);
     const isPublic =
-      !pathname.startsWith("/api/") || SIGNED_OUT_AUTH.has(route) || SIGNED_OUT.some((known) => known.test(route));
+      !pathname.startsWith("/api/") ||
+      isApp ||
+      SIGNED_OUT_AUTH.has(route) ||
+      SIGNED_OUT.some((known) => known.test(route));
 
-    // The cookie alone does not prove which page sent a change.
-    if (!isRead && pathname.startsWith("/api/") && request.headers.get("origin") !== url) {
+    // The cookie alone does not prove which page sent a change. An app sends no cookie.
+    if (!isRead && !isApp && pathname.startsWith("/api/") && request.headers.get("origin") !== url) {
       throw new Problem(
         403,
         `Open the dashboard at ${url}. The DASHBOARD_URL setting of the server holds this address.`,
       );
     }
 
+    // An agent can send a whole app, and its access is checked before that is read.
+    if (pathname === AGENT_PATH) return;
     if (!isPublic) await readUser(request);
     else if (!isRead && !isSmall) throw new Problem(413, "This request is too large.");
+  };
+
+  const answerPage = async (request: Request) => {
+    const theme = THEMES.find((theme) => request.headers.get("cookie")?.split("; ").includes(`theme=${theme}`));
+    const page = await Bun.file(`${pages}/index.html`).text();
+
+    // The page would start in the colors of the system and then change.
+    return new Response(theme ? page.replace("<html", `<html data-theme="${theme}"`) : page, {
+      headers: { "cache-control": "no-cache", "content-type": "text/html; charset=utf-8" },
+    });
   };
 
   const app = new Elysia()
@@ -256,15 +319,25 @@ export const createApp = ({ database, url, secret, channels, pages, isProxy }: O
       return {
         status: "signed-in",
         user: { ...user, picture: findPicture(database, { userId: user.id }) },
-        organizations: listAccess(database, user).map((membership) => ({
-          ...membership,
-          channels: channels
-            .filter(({ organization }) => organization === membership.slug)
-            .map(({ name, id }) => ({ name, id })),
-        })),
+        organizations: listChannels(user),
       } as const;
     })
     .get("/api/passkeys", async ({ request }) => listPasskeys(database, (await readUser(request)).id))
+    .get("/api/apps", async ({ request }) => listApps(database, (await readUser(request)).id))
+    .get("/api/apps/:id", ({ params }) => {
+      const found = findApp(database, params.id);
+
+      if (!found) throw new Problem(404, "The dashboard does not know this app any more. Connect it again in the app.");
+
+      return found;
+    })
+    .delete("/api/apps/:id", async ({ params, request, server, status }) => {
+      const { user, actor } = await openAccount({ request, server });
+
+      disconnectApp(database, user.id, params.id, actor);
+
+      return status(204);
+    })
     .get("/api/setup/:code", ({ params, status }) => {
       join.checkSetup(params.code);
 
@@ -567,16 +640,16 @@ export const createApp = ({ database, url, secret, channels, pages, isProxy }: O
 
       return file;
     })
-    .get("/", async ({ request, set }) => {
-      const theme = THEMES.find((theme) => request.headers.get("cookie")?.split("; ").includes(`theme=${theme}`));
-      const page = await Bun.file(`${pages}/index.html`).text();
+    .all(AGENT_PATH, { parse: "none" }, ({ request, server }) => {
+      keepOpen({ request, server });
 
-      set.headers["cache-control"] = "no-cache";
-      set.headers["content-type"] = "text/html; charset=utf-8";
-
-      // The page would start in the colors of the system and then change.
-      return theme ? page.replace("<html", `<html data-theme="${theme}"`) : page;
-    });
+      return answerAgent(request, readCaller({ request, server }).visitor);
+    })
+    .get(DISCOVERY_PATHS[0], ({ request }) => auth.handler(request))
+    .get(DISCOVERY_PATHS[1], ({ request }) => auth.handler(request))
+    .get(DISCOVERY_PATHS[2], ({ request }) => auth.handler(request))
+    .get("/", ({ request }) => answerPage(request))
+    .get(CONNECT_PATH, ({ request }) => answerPage(request));
 
   return { app, join };
 };

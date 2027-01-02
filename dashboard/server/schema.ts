@@ -15,7 +15,7 @@ const updatedAt = () =>
     .$defaultFn(() => new Date())
     .$onUpdateFn(() => new Date());
 
-// Better Auth finds these ten tables and their columns by name. `bunx auth generate` shows what a new release of it expects.
+// Better Auth finds these tables and their columns by name, down to `oauthClientAssertion`. `bunx auth generate` shows what a new release of it expects.
 export const user = sqliteTable("user", {
   id: text("id").primaryKey(),
   name: text("name").notNull(),
@@ -175,6 +175,172 @@ export const organizationRole = sqliteTable(
   (table) => [uniqueIndex("organization_role_name").on(table.organizationId, table.role)],
 );
 
+/** The keys that sign the access of an app, such as an AI agent. Better Auth encrypts the private ones. */
+export const jwks = sqliteTable("jwks", {
+  id: text("id").primaryKey(),
+  publicKey: text("public_key").notNull(),
+  privateKey: text("private_key").notNull(),
+  createdAt: createdAt(),
+  expiresAt: time("expires_at"),
+  alg: text("alg"),
+  crv: text("crv"),
+});
+
+// Better Auth writes each list and each object in these tables as JSON.
+
+/** An app that asked for access. Everyone can add one, and it can do nothing before a person connects it. */
+export const oauthClient = sqliteTable("oauth_client", {
+  id: text("id").primaryKey(),
+  clientId: text("client_id").notNull().unique(),
+  clientSecret: text("client_secret"),
+  clientDiscoveryId: text("client_discovery_id"),
+  disabled: integer("disabled", { mode: "boolean" }).default(false),
+  skipConsent: integer("skip_consent", { mode: "boolean" }),
+  enableEndSession: integer("enable_end_session", { mode: "boolean" }),
+  subjectType: text("subject_type"),
+  scopes: text("scopes"),
+  clientCredentialsScopes: text("client_credentials_scopes"),
+  userId: text("user_id").references(() => user.id, { onDelete: "cascade" }),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+  name: text("name"),
+  uri: text("uri"),
+  icon: text("icon"),
+  contacts: text("contacts"),
+  tos: text("tos"),
+  policy: text("policy"),
+  softwareId: text("software_id"),
+  softwareVersion: text("software_version"),
+  softwareStatement: text("software_statement"),
+  redirectUris: text("redirect_uris").notNull(),
+  postLogoutRedirectUris: text("post_logout_redirect_uris"),
+  backchannelLogoutUri: text("backchannel_logout_uri"),
+  backchannelLogoutSessionRequired: integer("backchannel_logout_session_required", { mode: "boolean" }),
+  tokenEndpointAuthMethod: text("token_endpoint_auth_method"),
+  applicationType: text("application_type"),
+  jwks: text("jwks"),
+  jwksUri: text("jwks_uri"),
+  grantTypes: text("grant_types"),
+  responseTypes: text("response_types"),
+  requirePKCE: integer("require_pkce", { mode: "boolean" }),
+  dpopBoundAccessTokens: integer("dpop_bound_access_tokens", { mode: "boolean" }).default(false),
+  referenceId: text("reference_id"),
+  metadata: text("metadata"),
+});
+
+const clientId = () =>
+  text("client_id")
+    .notNull()
+    .references(() => oauthClient.clientId, { onDelete: "cascade" });
+
+/** What an app can get access to. Here it is only the address for agents. */
+export const oauthResource = sqliteTable("oauth_resource", {
+  id: text("id").primaryKey(),
+  identifier: text("identifier").notNull().unique(),
+  name: text("name").notNull(),
+  accessTokenTtl: integer("access_token_ttl"),
+  refreshTokenTtl: integer("refresh_token_ttl"),
+  signingAlgorithm: text("signing_algorithm"),
+  signingKeyId: text("signing_key_id"),
+  allowedScopes: text("allowed_scopes"),
+  customClaims: text("custom_claims"),
+  dpopBoundAccessTokensRequired: integer("dpop_bound_access_tokens_required", { mode: "boolean" }),
+  disabled: integer("disabled", { mode: "boolean" }).default(false),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+  policyVersion: integer("policy_version").default(1),
+  metadata: text("metadata"),
+});
+
+export const oauthClientResource = sqliteTable(
+  "oauth_client_resource",
+  {
+    id: text("id").primaryKey(),
+    clientId: clientId(),
+    resourceId: text("resource_id")
+      .notNull()
+      .references(() => oauthResource.identifier, { onDelete: "cascade" }),
+    metadata: text("metadata"),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    uniqueIndex("oauth_client_resource_pair").on(table.clientId, table.resourceId),
+    index("oauth_client_resource_resource_id").on(table.resourceId),
+  ],
+);
+
+const grant = () => ({
+  id: text("id").primaryKey(),
+  /** Better Auth keeps only a hash of it. */
+  token: text("token").notNull().unique(),
+  clientId: clientId(),
+  sessionId: text("session_id").references(() => session.id, { onDelete: "set null" }),
+  userId: text("user_id").references(() => user.id, { onDelete: "cascade" }),
+  referenceId: text("reference_id"),
+  authorizationCodeId: text("authorization_code_id"),
+  resources: text("resources"),
+  requestedUserInfoClaims: text("requested_user_info_claims"),
+  expiresAt: time("expires_at"),
+  createdAt: createdAt(),
+  revoked: time("revoked"),
+  confirmation: text("confirmation"),
+  scopes: text("scopes").notNull(),
+});
+
+export const oauthRefreshToken = sqliteTable(
+  "oauth_refresh_token",
+  {
+    ...grant(),
+    rotatedAt: time("rotated_at"),
+    rotationReplayResponse: text("rotation_replay_response"),
+    rotationReplayExpiresAt: time("rotation_replay_expires_at"),
+    authTime: time("auth_time"),
+  },
+  (table) => [
+    index("oauth_refresh_token_client_id").on(table.clientId),
+    index("oauth_refresh_token_session_id").on(table.sessionId),
+    index("oauth_refresh_token_user_id").on(table.userId),
+    index("oauth_refresh_token_code_id").on(table.authorizationCodeId),
+  ],
+);
+
+export const oauthAccessToken = sqliteTable(
+  "oauth_access_token",
+  {
+    ...grant(),
+    refreshId: text("refresh_id").references(() => oauthRefreshToken.id, { onDelete: "cascade" }),
+  },
+  (table) => [
+    index("oauth_access_token_client_id").on(table.clientId),
+    index("oauth_access_token_session_id").on(table.sessionId),
+    index("oauth_access_token_user_id").on(table.userId),
+    index("oauth_access_token_code_id").on(table.authorizationCodeId),
+    index("oauth_access_token_refresh_id").on(table.refreshId),
+  ],
+);
+
+/** An app that a person connected. Without this row, no token of the app opens anything. */
+export const oauthConsent = sqliteTable(
+  "oauth_consent",
+  {
+    id: text("id").primaryKey(),
+    clientId: clientId(),
+    userId: userId("user_id"),
+    referenceId: text("reference_id"),
+    resources: text("resources"),
+    requestedUserInfoClaims: text("requested_user_info_claims"),
+    scopes: text("scopes", { mode: "json" }).$type<readonly string[]>().notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [index("oauth_consent_client_id").on(table.clientId), index("oauth_consent_user_id").on(table.userId)],
+);
+
+export const oauthClientAssertion = sqliteTable("oauth_client_assertion", {
+  id: text("id").primaryKey(),
+  expiresAt: time("expires_at").notNull(),
+});
+
 /** A PNG of a person or of an organization. A new one gets a new id, so a browser can keep each one. */
 export const picture = sqliteTable("picture", {
   id: text("id").primaryKey(),
@@ -242,6 +408,8 @@ export const activity = sqliteTable(
         "passkey-removed",
         "picture-changed",
         "picture-removed",
+        "app-connected",
+        "app-disconnected",
         "organization-renamed",
         ...SERVER_ACTIONS,
       ],
@@ -259,6 +427,8 @@ export const activity = sqliteTable(
     email: text("email"),
     /** The name of the account that a server admin used for it. */
     actingAs: text("acting_as"),
+    /** The name of the app that the person used for it, for example an AI agent. */
+    app: text("app"),
     address: text("address"),
     browser: text("browser"),
   },
