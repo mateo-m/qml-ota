@@ -253,9 +253,11 @@ FocusScope {
             if (Release.countFailures(internal.record, internal.newest.revision) >= Release.MOST_FAILURES) return "failed";
             if (internal.isStored(internal.newest) || (internal.isUpdate && internal.offered.revision === internal.newest.revision)) return "done";
             internal.isAwaited = false;
+            internal.search = "downloading";
+            // A device that cannot save an update answers before the end of this call.
             store.item.download(internal.newest, loader.publicKeys, internal.nameEntry());
 
-            return store.item.isBusy ? "downloading" : "failed";
+            return internal.search;
         }
 
         function openNext() {
@@ -480,6 +482,7 @@ FocusScope {
             item.applicationId = loader.applicationId;
             item.channel = loader.channel;
             item.timeout = Qt.binding(function () { return loader.downloadTimeout; });
+            item.opening = Qt.binding(function () { return internal.next ? internal.next.revision : internal.isUpdate ? internal.offered.revision : ""; });
         }
     }
 

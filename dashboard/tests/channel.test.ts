@@ -237,10 +237,13 @@ describe("make live", () => {
         expect(await answer.text()).toContain(part);
       }
 
-      writeFileSync(list, "{");
-      expect(await readJson(makeLive(first))).toMatchObject({
-        message: `The storage holds a damaged file: ${first}.parts.json. Nothing changed. Publish this version again.`,
-      });
+      for (const damaged of ["{", '{"files":[]}', '{"files":[{"hash":"../current"}]}']) {
+        writeFileSync(list, damaged);
+        expect(await readJson(makeLive(first))).toMatchObject({
+          message: `The storage holds a damaged file: ${first}.parts.json. Nothing changed. Publish this version again.`,
+        });
+      }
+
       expect(readCurrent()).toMatchObject({ version: "1.0.2" });
       // Both ways to publish repair it.
       expect((await dashboard.upload("1.0.1", FILES)).status).toBe(200);

@@ -355,6 +355,40 @@ TestCase {
         expectVersion(loader, "1.0.1");
     }
 
+    function test_keeps_an_update_that_still_starts() {
+        var options = { loader: { waitForCheck: false } };
+
+        publish("1.0.1", "&root=" + encodeURIComponent("Timer { interval: 2000; running: true; onTriggered: root.loaded = true }"));
+        tryCompare(open(options), "updateStatus", "available");
+        publish("1.0.2");
+
+        var loader = open(options);
+
+        tryCompare(loader, "updateStatus", "available");
+        compare(loader.phase, "starting");
+        expectVersion(loader, "1.0.1");
+        ask("down");
+        loader.apply();
+        expectVersion(loader, "1.0.2");
+        loader.item.failed();
+        expectVersion(loader, "1.0.1");
+    }
+
+    function test_applies_an_update_that_the_device_cannot_save() {
+        var loader = open({ loader: { waitForCheck: false } });
+
+        tryCompare(loader, "updateStatus", "current");
+        expectVersion(loader, "1.0.0");
+        publish("1.0.1");
+        LocalStorage.openDatabaseSync("quilm org.example.clock", "", "", 0).transaction(function (transaction) {
+            transaction.executeSql("DROP TABLE parts");
+        });
+        loader.check();
+        tryCompare(loader, "updateStatus", "available");
+        loader.apply();
+        expectVersion(loader, "1.0.1");
+    }
+
     function test_goes_back_between_two_revisions_of_a_version() {
         publish("1.0.2");
         expectVersion(open(), "1.0.2");

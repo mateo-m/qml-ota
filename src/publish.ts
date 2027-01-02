@@ -96,6 +96,9 @@ const namePart = (hash: string) => `parts/${hash}.json`;
 export const listParts = (list: string) => {
   const { files } = JSON.parse(list) as { files: readonly { readonly hash: string }[] };
 
+  if (files.length === 0 || !files.every(({ hash }) => /^[a-f0-9]{64}$/.test(hash)))
+    throw new Error("No list of parts");
+
   return [...new Set(files.map(({ hash }) => namePart(hash)))];
 };
 
