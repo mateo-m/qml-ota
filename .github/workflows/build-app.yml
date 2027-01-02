@@ -1,0 +1,133 @@
+# Builds an app in the repository that calls this workflow. Everything after the installs is in `quilm build`, so that a computer without GitHub Actions can do the same.
+name: Build app
+
+on:
+  workflow_call:
+    inputs:
+      platforms:
+        description: A JSON list of android, windows, linux, macos and ios.
+        type: string
+        default: '["android", "windows", "linux", "macos", "ios"]'
+      folder:
+        description: The folder with the CMakeLists.txt and the quilm.json of the app.
+        type: string
+        default: .
+      artifact:
+        description: The start of the name of each artifact. The platform comes after it.
+        type: string
+        default: app
+    secrets:
+      ANDROID_KEYSTORE: { required: false }
+      ANDROID_KEYSTORE_PASSWORD: { required: false }
+      ANDROID_KEY_ALIAS: { required: false }
+      ANDROID_KEY_PASSWORD: { required: false }
+      WINDOWS_CERTIFICATE: { required: false }
+      WINDOWS_CERTIFICATE_PASSWORD: { required: false }
+      MACOS_CERTIFICATE: { required: false }
+      MACOS_CERTIFICATE_PASSWORD: { required: false }
+      APPLE_API_KEY: { required: false }
+      APPLE_API_KEY_ID: { required: false }
+      APPLE_API_ISSUER: { required: false }
+      APPLE_TEAM_ID: { required: false }
+
+permissions:
+  contents: read
+
+env:
+  # No release of aqtinstall knows the folders of Qt 6.11 and later.
+  AQT: git+https://github.com/miurahr/aqtinstall@4c759852b1108cc801d8e24979136b895b5155d4
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: ${{ fromJSON(inputs.platforms) }}
+    name: ${{ matrix.platform }}
+    runs-on: ${{ fromJSON('{"android":"ubuntu-24.04","windows":"windows-2025","linux":"ubuntu-24.04","macos":"macos-15","ios":"macos-15"}')[matrix.platform] }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      PLATFORM: ${{ matrix.platform }}
+      FOLDER: app/${{ inputs.folder }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: app
+          submodules: recursive
+          persist-credentials: false
+      # The command has the version of this workflow.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: quilm
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+      - run: bun ci --ignore-scripts --production
+        working-directory: quilm
+      - id: needs
+        name: Read quilm.json
+        env:
+          # An iPhone and the simulator have different parts of Qt.
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: bun quilm/src/cli.ts build --platform "$PLATFORM" --folder "$FOLDER" --needs >> "$GITHUB_OUTPUT"
+      - name: Install Qt
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
+        with:
+          version: ${{ steps.needs.outputs.qt }}
+          target: ${{ matrix.platform == 'android' && 'android' || matrix.platform == 'ios' && 'ios' || 'desktop' }}
+          arch: ${{ fromJSON(steps.needs.outputs.architectures)[0] }}
+          modules: ${{ steps.needs.outputs.modules }}
+          aqtsource: ${{ env.AQT }}
+          cache: true
+      - name: Install Qt for more Android processors
+        if: fromJSON(steps.needs.outputs.architectures)[1]
+        env:
+          QT: ${{ steps.needs.outputs.qt }}
+          MODULES: ${{ steps.needs.outputs.modules }}
+          ARCHITECTURES: ${{ steps.needs.outputs.architectures }}
+        run: |
+          read -ra modules <<< "$MODULES"
+          for architecture in $(jq -r '.[1:][]' <<< "$ARCHITECTURES"); do
+            python -m aqt install-qt all_os android "$QT" "$architecture" --outputdir "$QT_ROOT_DIR/../.." ${modules:+--modules "${modules[@]}"}
+          done
+      - name: Install linuxdeploy
+        if: matrix.platform == 'linux'
+        run: |
+          # The Wayland plugins of Qt need them, and linuxdeploy puts them in the package.
+          sudo apt-get install -qq --no-install-recommends libwayland-cursor0 libwayland-egl1
+          mkdir "$RUNNER_TEMP/linuxdeploy"
+          cd "$RUNNER_TEMP/linuxdeploy"
+          curl -fsSL --retry 3 -o linuxdeploy https://github.com/linuxdeploy/linuxdeploy/releases/download/1-alpha-20251107-1/linuxdeploy-x86_64.AppImage
+          # Without this file, linuxdeploy downloads the newest one and does not check it.
+          curl -fsSL --retry 3 -o runtime https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64
+          sha256sum --check <<< "c20cd71e3a4e3b80c3483cef793cda3f4e990aca14014d23c544ca3ce1270b4d  linuxdeploy
+          2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d  runtime"
+          chmod +x linuxdeploy
+          echo "$PWD" >> "$GITHUB_PATH"
+          echo "LDAI_RUNTIME_FILE=$PWD/runtime" >> "$GITHUB_ENV"
+      - name: Build
+        env:
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: bun quilm/src/cli.ts build --platform "$PLATFORM" --folder "$FOLDER"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ inputs.artifact }}-${{ matrix.platform }}
+          path: ${{ env.FOLDER }}/build/packages/${{ matrix.platform }}/
+          if-no-files-found: error

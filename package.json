@@ -10,7 +10,7 @@
   "exports": {
     ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" }
   },
-  "files": ["dist", "qml"],
+  "files": ["cmake", "dist", "qml"],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "check": "bun check",

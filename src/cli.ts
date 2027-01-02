@@ -15,6 +15,8 @@ const USAGE = `Usage: quilm publish --id <id> --version <x.y.z> --entry <file.qm
        quilm key --key <file>
        quilm mcp [--channels <file>] [--key <file>] [--read-only]
        quilm mcp --dashboard <url> [--read-only]
+       quilm build --platform <android|windows|linux|macos|ios>
+         [--folder <folder>] [--needs]
 
 publish  Writes the files of <source> as a new revision in the <channel> folder,
          and then names it in current.json. Without a list, it takes all the files.
@@ -31,7 +33,12 @@ mcp      Serves the channels to an AI agent, which starts this command itself.
          dashboard, and without it the command reads that variable. It signs
          each upload as publish does. With --read-only, the agent can only look.
          With --dashboard, it uses the channels of a dashboard. The agent gives
-         you a link, and you can open it on any device to connect this computer.`;
+         you a link, and you can open it on any device to connect this computer.
+build    Builds the app in <folder>, or in the current folder, on this computer. It
+         needs a CMakeLists.txt and a quilm.json with the version of Qt. QT_ROOT_DIR
+         is the folder of the Qt for the platform. It signs when the variables with
+         your keys are set, and prints build.json, which describes the packages.
+         With --needs, it only prints which parts of Qt you have to install.`;
 
 // No message has the path, because a person can give the text of the key in its place.
 const readKey = (path: string) => {
@@ -97,6 +104,8 @@ const readCommand = (args: readonly string[]): (() => void | Promise<void>) | nu
       channels: text,
       dashboard: text,
       "read-only": { type: "boolean" },
+      ...{ platform: text, folder: text },
+      needs: { type: "boolean" },
       details: { type: "boolean" },
     },
   });
@@ -143,6 +152,18 @@ const readCommand = (args: readonly string[]): (() => void | Promise<void>) | nu
         privateKeys: isReadOnly ? [] : readKeys(key),
         isReadOnly,
       });
+    };
+  }
+
+  if (command === "build" && values.platform) {
+    const { platform, folder = ".", needs } = values;
+
+    return async () => {
+      const { buildApp, isPlatform, listNeeds } = await import("./build.js");
+
+      if (!isPlatform(platform)) throw new Error("--platform must be android, windows, linux, macos or ios");
+
+      console.info(needs ? listNeeds(folder, platform) : JSON.stringify(buildApp(folder, platform), null, 2));
     };
   }
 
