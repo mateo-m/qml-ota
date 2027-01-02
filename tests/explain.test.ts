@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { MOST_TEXT } from "../qml/signed/format.mjs";
 import type { Current } from "../src/current.js";
 import type { Devices } from "../src/devices.js";
 import { type Device, LIMITS, explainDevice } from "../src/explain.js";
@@ -292,6 +293,38 @@ describe("a version that the app refuses", () => {
   });
 });
 
+describe("a long first file", () => {
+  const path = `${LIVE.revision}.signed.json`;
+
+  const explainSigned = async (note: string) => {
+    const signed = JSON.parse(readFileSync(join(folder, "site", "signed", path), "utf8")) as object;
+    const { causes } = await explain(
+      { "clock/current.json": LIVE, [`clock/${path}`]: JSON.stringify({ ...signed, note }) },
+      { publicKeys: [keys.publicKey] },
+    );
+
+    return causes[0];
+  };
+
+  test("has a limit for its characters, and not for its bytes", async () => {
+    expect(await explainSigned("é".repeat(MOST_TEXT * 0.6))).toMatchObject({ code: "live" });
+    expect(await explainSigned("e".repeat(MOST_TEXT))).toMatchObject({
+      code: "file-wrong",
+      evidence: expect.stringContaining("the answer is too long") as string,
+    });
+  });
+
+  test("is wrong without a signature too", async () => {
+    const explanation = await explain({
+      "clock/current.json": LIVE,
+      [`clock/${LIVE.revision}/Root.qml`]: " ".repeat(MOST_TEXT * 3 + 1),
+    });
+
+    expect(explanation.gets).toBeNull();
+    expect(listCodes(explanation)).toEqual(["file-wrong"]);
+  });
+});
+
 describe("a test device", () => {
   test("gets what another channel has", async () => {
     const explanation = await explain(
@@ -380,6 +413,23 @@ describe("with the files of the channel", () => {
 
     expect(listCodes(explanation)).toEqual([code, "not-newer"]);
     expect(explanation.causes[0]?.evidence).toContain(`${address}devices.json`);
+  });
+
+  test("finds an old file when only the other channel cannot send the newest version", async () => {
+    const channel = `${host.url.origin}/beta/`;
+    const explanation = await explain(
+      {
+        "clock/current.json": LIVE,
+        "clock/devices.json": { devices: { [CODE]: { channel } } },
+        "beta/current.json": NEXT,
+        ...version(LIVE.revision),
+      },
+      { code: CODE },
+      { current: { live: LIVE, rollout: { ...NEXT, share: 99 } }, devices: { [CODE]: { channel } } },
+    );
+
+    expect(explanation.gets?.version).toBe("1.0.1");
+    expect(listCodes(explanation)).toEqual(["live", "host-behind", "file-wrong"]);
   });
 
   test("says that it does not compare the other channel of a test device", async () => {

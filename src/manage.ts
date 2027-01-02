@@ -33,7 +33,7 @@ import {
   removeDevice,
   writeDevices,
 } from "./devices.js";
-import { type Device, explainDevice } from "./explain.js";
+import { type CheckOther, type Device, explainDevice } from "./explain.js";
 import { Problem } from "./problem.js";
 import { SERVABLE_NAME, listParts, listRevision, namePartsFile, nameSignedFile, publishUpdate } from "./publish.js";
 import { createQueue, runEach } from "./queue.js";
@@ -322,12 +322,12 @@ export const manageChannel = (
     },
 
     /** Says what a device opens, and why. It compares the host with the storage too. */
-    explain: async (device: Device) => {
+    explain: async (device: Device, checkOther?: CheckOther) => {
       const snapshot = await storage.open();
       const [current, devices] = await Promise.all([readCurrent(snapshot), readDevices(snapshot)]);
       const compare = (revision: string) => compareHost(snapshot, revision);
 
-      return explainDevice({ id, address, entry }, device, { current, devices, compare });
+      return explainDevice({ id, address, entry }, device, { current, devices, compare, checkOther });
     },
 
     /** The live version, or the newest one while updates are off. */

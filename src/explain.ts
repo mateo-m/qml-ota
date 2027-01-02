@@ -22,6 +22,9 @@ import { rules } from "./rules.js";
 /** As long as the launcher waits for all answers about the newest version, and then for that version. An app can set other limits, and a test compares these with the ones of `UpdateLoader.qml`. */
 export const LIMITS = { checkTimeout: 3200, downloadTimeout: 30_000 };
 
+/** The launcher counts characters, and one of them has up to 3 bytes. */
+const MOST_TEXT_BYTES = MOST_TEXT * 3;
+
 const MOST_LINES = 5;
 
 /** "expected" says how Quilm works, and "problem" is something to repair. `reason` also follows the word "because". */
@@ -208,12 +211,16 @@ export type Device = {
 
 type App = { readonly id: string; readonly address: string; readonly entry?: string | undefined };
 
+/** Throws for the channel of a test device that this computer must not ask. The host names it, and somebody can break into the host. */
+export type CheckOther = (channel: string) => void;
+
 /** What the host must send, for someone who has the files of the channel. */
 type Stored = {
   readonly current: Current;
   readonly devices: Devices;
   /** One line for each file of the version that the host does not send as it is. */
   readonly compare: (revision: string) => Promise<readonly string[]>;
+  readonly checkOther?: CheckOther | undefined;
 };
 
 type Found = Release & {
@@ -313,12 +320,16 @@ const findAssigned = async (
   code: string,
   target: Target | null,
   signal: AbortSignal,
+  checkOther?: CheckOther,
 ): Promise<{ readonly releases: readonly Found[]; readonly problem: Cause | null }> => {
   if (!target) return { releases: [], problem: null };
   if ("revision" in target)
     return { releases: [{ ...target, channel: address, source: "test-device-version" }], problem: null };
 
   const { channel } = target;
+
+  checkOther?.(channel);
+
   const { releases, problem } = await readChannel(channel, id, code, signal);
   const hasNothing = releases.length === 0 && (!problem || problem.code === "no-current");
 
@@ -357,7 +368,7 @@ const findRefusal = async (
   const isSigned = keys.length > 0;
   const address = channel + (isSigned ? nameSignedFile(revision) : `${revision}/${entry}`);
   const limit = LIMITS.downloadTimeout;
-  const { status, bytes, silence, isLate } = await get(address, MOST_TEXT, AbortSignal.timeout(limit), limit);
+  const { status, bytes, silence, isLate } = await get(address, MOST_TEXT_BYTES, AbortSignal.timeout(limit), limit);
 
   if (isLate)
     return createCause("host-slow", `${address}: ${silence} The launcher then tries no other version of this channel.`);
@@ -367,8 +378,8 @@ const findRefusal = async (
 
     return createCause("file-wrong", `${address}: ${silence ?? explainStatus(status)}${note}`);
   }
-  if (!isSigned) return null;
   if (!bytes) return createCause("file-wrong", `${address} is too long.`);
+  if (!isSigned) return null;
 
   const text = new TextDecoder().decode(bytes);
 
@@ -477,7 +488,7 @@ export const explainDevice = async (app: App, device: Device, stored?: Stored): 
   const signal = startCheck();
   const own = await readChannel(address, id, code, signal);
   const list = code && own.problem?.code !== "host-slow" ? await readList(app, code, signal) : null;
-  const assigned = await findAssigned(app, code, list?.target ?? null, signal);
+  const assigned = await findAssigned(app, code, list?.target ?? null, signal, stored?.checkOther);
   const offered = own.releases.map((release): Found => {
     const source = own.current && isSame(release, own.current.rollout) ? "in-rollout" : "live";
 
@@ -516,7 +527,7 @@ export const explainDevice = async (app: App, device: Device, stored?: Stored): 
 
   const missed = own.current && explainMissed(own.current, device, code);
   const obstacles: Cause[] = [];
-  const refused: Release[] = [];
+  const refused: Found[] = [];
   const slow = new Set<string>();
   let opened: Found | null = null;
 
@@ -560,17 +571,18 @@ export const explainDevice = async (app: App, device: Device, stored?: Stored): 
   ];
 
   /** What the device would open with the files that the host must send. */
-  const findExpected = async ({ current }: Stored) => {
-    const first = isOldList ? await findAssigned(app, code, expected, startCheck()) : assigned;
-    const others = rules.parse(writeCurrent(id, current), id, code) ?? [];
+  const findExpected = async ({ current, checkOther }: Stored) => {
+    const first = isOldList ? await findAssigned(app, code, expected, startCheck(), checkOther) : assigned;
+    const own = rules.parse(writeCurrent(id, current), id, code) ?? [];
+    const others = own.map((release) => ({ ...release, channel: address }));
 
     return rules
-      .addFirst<Release>(first.releases, others)
+      .addFirst<Release & { readonly channel: string }>(first.releases, others)
       .find(
         (release) =>
           rules.isNewer(release, version, revision) &&
           !isBroken(release) &&
-          !refused.some((other) => isSame(other, release)),
+          !refused.some((other) => other.channel === release.channel && isSame(other, release)),
       );
   };
 
