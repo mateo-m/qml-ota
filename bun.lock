@@ -13,7 +13,7 @@
       "devDependencies": {
         "@types/bun": "1.4.4",
         "typescript": "7.0.2",
-        "wiki-check": "file:vendor/wiki-check-0.1.0.tgz",
+        "wiki-check": "file:vendor/wiki-check-0.1.1.tgz",
       },
     },
   },
@@ -100,7 +100,7 @@
 
     "which": ["which@2.0.2", "", { "dependencies": { "isexe": "^2.0.0" }, "bin": { "node-which": "./bin/node-which" } }, "sha512-BLI3Tl1TW3Pvl70l3yq3Y64i+awpwXqsGBYWkkqMtnbXgrMD+yj7rhW0kuEDxzJaYXGjEW5ogapKNMEKNMjibA=="],
 
-    "wiki-check": ["wiki-check@vendor/wiki-check-0.1.0.tgz", { "dependencies": { "marked": "18.4.5", "typescript": "5.9.3" }, "bin": { "wiki-check": "dist/cli.js" } }, "sha512-RTYv6AM/2DyBmpKLO6J2a26PNDnLQNb2VQR//W9NThxvEsrBEjqetZ3IxcFKmMnQCr2fO4cS+O+FZfKyvmY6qA=="],
+    "wiki-check": ["wiki-check@vendor/wiki-check-0.1.1.tgz", { "dependencies": { "marked": "18.4.5", "typescript": "5.9.3" }, "bin": { "wiki-check": "dist/cli.js" } }, "sha512-YWzhh2CyPebA2RMUq71/lR64OxwdWU3+KfSGUd/+PwHbdaq1dwPcGK0AEaYpIsqPZJONneO0mLJryrYLGKluuw=="],
 
     "zod": ["zod@4.6.7", "", {}, "sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg=="],
 

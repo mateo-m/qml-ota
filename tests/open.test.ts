@@ -38,6 +38,8 @@ const findQt = () => {
   return bin;
 };
 
+const qtFolder = findQt();
+
 const check = async (
   name: string,
   body: string,
@@ -63,7 +65,7 @@ const check = async (
 
   const command = ["check", "--channel", channelFolder, "--address", `${server.url.origin}/${name}/`];
   const run = Bun.spawn([process.execPath, join(import.meta.dir, "../src/cli.ts"), ...command], {
-    env: { ...process.env, QT_BIN: options.qt ?? findQt() },
+    env: { ...process.env, QT_BIN: options.qt ?? qtFolder },
     stdio: ["ignore", "pipe", "pipe"],
   });
   const [stdout, stderr] = await Promise.all([new Response(run.stdout).text(), new Response(run.stderr).text()]);

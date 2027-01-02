@@ -46,7 +46,7 @@ afterAll(async () => {
 test.each(TESTS)(
   "%s",
   async (name) => {
-    // The apps save their settings in the current folder, and no suite may read the failures of another.
+    // No suite may read what another one saved. The apps save their settings in the current folder, and Qt on Linux has its databases in XDG_DATA_HOME.
     const cwd = join(folder, "run", name);
 
     mkdirSync(cwd, { recursive: true });
@@ -59,12 +59,12 @@ test.each(TESTS)(
       ],
       {
         cwd,
-        env: { ...process.env, QT_QPA_PLATFORM: "offscreen", QT_QUICK_BACKEND: "software" },
+        env: { ...process.env, QT_QPA_PLATFORM: "offscreen", QT_QUICK_BACKEND: "software", XDG_DATA_HOME: cwd },
         stdio: ["ignore", "pipe", "pipe"],
       },
     );
 
-    pid = run.pid;
+    if (name === "tst_reports") pid = run.pid;
 
     const [output, errors, code] = await Promise.all([
       new Response(run.stdout).text(),

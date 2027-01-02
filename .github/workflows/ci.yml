@@ -12,7 +12,32 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Main and releases run everything. For a pull request, each list names the files that the tests do not use,
+  # so a file that is in no list runs them.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      launcher: ${{ steps.changes.outputs.launcher }}
+      dashboard: ${{ steps.changes.outputs.dashboard }}
+      checker: ${{ steps.changes.outputs.checker }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # GitHub merges the pull request into its base for this run. The first parent is the base.
+          fetch-depth: 2
+      - id: changes
+        run: |
+          has() { [ "$GITHUB_EVENT_NAME" != pull_request ] || ! git diff --quiet HEAD^1 HEAD -- "$@"; }
+          unused=(':!docs' ':!tools' ':!README.md' ':!LICENSE' ':!wiki.json' ':!wiki.lock.json')
+          {
+            if has . "${unused[@]}" ':!dashboard' ':!src/manage.ts' ':!src/mcp.ts' ':!src/remote.ts'; then echo launcher=true; fi
+            if has . "${unused[@]}" ':!tests' ':!example'; then echo dashboard=true; fi
+            if has vendor wiki.json .github/workflows/ci.yml; then echo checker=true; fi
+          } | tee -a "$GITHUB_OUTPUT"
+
   check:
+    needs: changes
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -32,7 +57,9 @@ jobs:
       - run: bun run check
       - run: bun run lint
       - run: bun run fmt --check
-      - run: bun run test
+      - run: bun run test --path-ignore-patterns='tests/{qml,open}.test.ts'
+      - if: needs.changes.outputs.launcher
+        run: bun test --concurrent tests/qml.test.ts tests/open.test.ts
       - id: lock
         run: echo "wiki=$(jq -r .wiki wiki.lock.json)" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v7
@@ -41,7 +68,6 @@ jobs:
           ref: ${{ steps.lock.outputs.wiki }}
           path: .wiki
       - run: bun run wiki check
-      - run: bun run wiki eval
       - run: bun run build
       - run: bun pm pack
       - run: git archive --format=zip --prefix=ota/ --add-file=LICENSE -o "quilm-$(jq -r .version package.json).zip" HEAD:qml
@@ -51,8 +77,13 @@ jobs:
           path: |
             quilm-*.tgz
             quilm-*.zip
+      # It makes more than a thousand mistakes and counts how many `wiki check` notices. So it tests the checker, and takes minutes.
+      - if: needs.changes.outputs.checker
+        run: bun run wiki eval
 
   dashboard:
+    needs: changes
+    if: needs.changes.outputs.dashboard
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
@@ -70,7 +101,7 @@ jobs:
       - run: bun run check
       - run: bun run lint
       - run: bun run fmt --check
-      - run: bun run test
+      - run: bun run test --parallel
       - run: docker build -f Dockerfile -t dashboard ..
       - name: Open the page of the image
         run: |
@@ -80,6 +111,8 @@ jobs:
 
   # The job `check` uses Qt 5.15. The last row takes the newest Qt, so a change in a later version fails here first.
   qt6:
+    needs: changes
+    if: needs.changes.outputs.launcher
     strategy:
       fail-fast: false
       matrix:
@@ -116,4 +149,4 @@ jobs:
           uv pip install --python "$RUNNER_TEMP/qt" "${{ matrix.package }}"
           echo "QT_PYTHON=$RUNNER_TEMP/qt/bin/python" >> "$GITHUB_ENV"
       - run: bun ci --ignore-scripts
-      - run: bun test tests/qml.test.ts tests/open.test.ts
+      - run: bun test --concurrent tests/qml.test.ts tests/open.test.ts
