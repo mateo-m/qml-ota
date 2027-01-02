@@ -250,7 +250,7 @@ export const createApp = ({ database, url, secret, channels, pages, isProxy }: O
     return other;
   };
 
-  const answerAgent = createAgent({ auth, database, url, listChannels, findChannel, findTarget });
+  const answerAgent = createAgent({ auth, database, url, listChannels, listOthers, findChannel, findTarget });
 
   const answerApp = (request: Request, headers: Headers) => {
     const address = new URL(request.url);
@@ -601,6 +601,24 @@ export const createApp = ({ database, url, secret, channels, pages, isProxy }: O
 
       return { role, others: listOthers(channel), ...(await channel.read()) };
     })
+    // A code in an address would be in the log of each proxy on the way.
+    .post(
+      "/api/channels/:name/explanation",
+      {
+        body: t.Object({
+          version: t.String(),
+          revision: t.Optional(t.String()),
+          code: t.Optional(t.String()),
+          publicKeys: t.Optional(t.Array(t.String())),
+          failures: t.Optional(t.String()),
+        }),
+      },
+      async ({ params, body, request, server }) => {
+        const { channel } = await openChannel({ request, server }, params.name);
+
+        return channel.explain(body, listOthers(channel));
+      },
+    )
     .get("/api/channels/:name/icon", async ({ params, request, server, set, status }) => {
       const { channel } = await openChannel({ request, server }, params.name);
       const icon = await channel.readIcon();

@@ -4,7 +4,9 @@ import { join } from "node:path";
 
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
+import { McpServer, createMcpHandler } from "@modelcontextprotocol/server";
 
+import { AGENT_PATH } from "../../src/access.js";
 import { createKeyPair } from "../../src/sign.js";
 import { deviceCode } from "../server/schema.ts";
 import { ACCOUNT, createDashboard, createFiles, createHost, type Host, readJson } from "./host.ts";
@@ -43,6 +45,9 @@ let server: Bun.Server<undefined>;
 
 let dashboard: ReturnType<typeof createDashboard>;
 
+/** Answers the agent in place of the dashboard, when a test sets it. */
+let old: { fetch: (request: Request) => Response | Promise<Response> } | null;
+
 let clients: Client[];
 
 let computers = 0;
@@ -50,6 +55,7 @@ let computers = 0;
 beforeEach(async () => {
   host = createHost();
   clients = [];
+  old = null;
   computers += 1;
   // Better Auth counts the requests of an address for the whole process, and the tests share it.
   const address = `10.2.0.${computers}`;
@@ -62,6 +68,8 @@ beforeEach(async () => {
       const headers = new Headers(request.headers);
 
       headers.set("X-Forwarded-For", address);
+
+      if (old && new URL(request.url).pathname === AGENT_PATH) return old.fetch(request);
 
       return dashboard.app.handle(new Request(request, { headers }));
     },
@@ -312,6 +320,34 @@ describe("an agent on another computer", () => {
     expect(await listApps()).toMatchObject([{ canChange: false }]);
   });
 
+  test("explains what a device gets, and says when the dashboard is too old for that", async () => {
+    const agent = await openAgent();
+    const device = { channel: "clock", version: "1.0.0", code: "ACDE-FGHJ", public_keys: [] };
+
+    await answer(await askForLink(agent), "read");
+    host.publish("1.0.1");
+
+    const explained = await agent.call("explain_update", device);
+
+    expect(JSON.parse(explained.text)).toMatchObject({
+      answer: "This device gets version 1.0.1, because it is the live version, and it is newer than the installed one.",
+      gets: { version: "1.0.1", channel: host.address },
+      causes: [{ code: "live", kind: "expected" }],
+    });
+
+    old = createMcpHandler(() => {
+      const server = new McpServer({ name: "quilm", version: "0.1.0" });
+
+      server.registerTool("list_channels", {}, () => ({ content: [] }));
+
+      return server;
+    });
+    expect(await agent.call("explain_update", device)).toEqual({
+      isError: true,
+      text: "This dashboard is older than the quilm command and does not have this tool. Ask the person to update the dashboard.",
+    });
+  });
+
   test("sends nothing of a folder with a private key", async () => {
     const agent = await openAgent();
     const folder = build();
@@ -336,7 +372,11 @@ describe("an agent on another computer", () => {
     await answer(code, "change");
 
     expect(await listApps()).toMatchObject([{ canChange: false }]);
-    expect((await agent.client.listTools()).tools.map(({ name }) => name)).toEqual(["list_channels", "read_channel"]);
+    expect((await agent.client.listTools()).tools.map(({ name }) => name)).toEqual([
+      "list_channels",
+      "read_channel",
+      "explain_update",
+    ]);
   });
 
   test("stops when the person says no, and asks again only later", async () => {

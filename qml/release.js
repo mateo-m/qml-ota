@@ -83,6 +83,11 @@ function parseDevice(text, applicationId, code) {
     return readRelease(device);
 }
 
+// Most channels have no devices.json, and some hosts answer with 403 or with a page then.
+function isMissing(status) {
+    return status === 0 || status === 429 || status >= 500;
+}
+
 function isShare(value) {
     return typeof value === "number" && value >= 1 && value <= 99 && value % 1 === 0;
 }

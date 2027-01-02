@@ -1,6 +1,8 @@
 import { manageChannel } from "../../src/manage.js";
 import type { Current, Release } from "../../src/current.js";
 import { readCode } from "../../src/devices.js";
+import { type Device, type Explanation, createCause } from "../../src/explain.js";
+import { Problem } from "../../src/problem.js";
 import type { Storage, StoredFile } from "../../src/storage.js";
 import type { ChannelConfig } from "./config.ts";
 import { type Database, getDay, listCounts } from "./database.ts";
@@ -18,6 +20,8 @@ type CheckAccess = () => Promise<unknown>;
 const DAYS_SHOWN = 14;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+const getFirstDay = () => getDay(new Date(Date.now() - (DAYS_SHOWN - 1) * DAY_MS));
 
 /** A channel with what the dashboard knows about it: who changed it, and how many devices opened it. */
 export const openChannel = (config: ChannelConfig, database: Database, storage?: Storage) => {
@@ -76,9 +80,36 @@ export const openChannel = (config: ChannelConfig, database: Database, storage?:
         days: Array.from({ length: DAYS_SHOWN }, (_, index) =>
           getDay(new Date(Date.now() - (DAYS_SHOWN - 1 - index) * DAY_MS)),
         ),
-        counts: listCounts(database, name, getDay(new Date(Date.now() - (DAYS_SHOWN - 1) * DAY_MS))),
+        counts: listCounts(database, name, getFirstDay()),
         activity,
       };
+    },
+
+    /** Says what one device opens, and why. The dashboard keeps nothing about the device. `others` has the other channels of this app. */
+    explain: async (device: Device, others: readonly { readonly address: string }[]): Promise<Explanation> => {
+      const explanation = await channel.explain(device, (other) => {
+        if ([config, ...others].some(({ address }) => address === other)) return;
+
+        throw new Problem(
+          409,
+          `This test device gets what ${other} has. The dashboard does not ask this address, because it is not one of its channels for this app. Run quilm explain on your computer.`,
+        );
+      });
+      const { gets, causes } = explanation;
+
+      // The reports of another channel are not about this one, also when both have the same version.
+      if (gets?.channel !== address) return explanation;
+
+      const counts = listCounts(database, name, getFirstDay()).filter(({ version }) => version === gets.version);
+      const count = (outcome: "opened" | "failed") =>
+        counts.reduce((sum, { devices, ...day }) => sum + (day.outcome === outcome ? devices : 0), 0);
+      const failed = count("failed");
+
+      if (failed === 0) return explanation;
+
+      const evidence = `Reports of the last ${DAYS_SHOWN} days about version ${gets.version}: ${failed} failed and ${count("opened")} opened.`;
+
+      return { ...explanation, causes: [...causes, createCause("failed-on-others", evidence)] };
     },
 
     readIcon: async () => {

@@ -15,10 +15,12 @@
   type Props = {
     /** Runs when the tray is gone, after its last frame. */
     onclose: () => void;
+    /** The form only asks the server for something, so the person does not have to wait for the answer. */
+    canLeave?: boolean;
     children: Snippet<[close: () => void]>;
   };
 
-  const { onclose, children }: Props = $props();
+  const { onclose, canLeave = false, children }: Props = $props();
 
   const FIELD_SPACE = 8;
 
@@ -41,7 +43,7 @@
   const { current } = $derived(steps);
 
   /** The person has to see the answer of the server, which can be an error. */
-  const isBusy = $derived(steps.submit?.isSending ?? false);
+  const isBusy = $derived(!canLeave && (steps.submit?.isSending ?? false));
 
   const close = () => {
     isOpen = false;

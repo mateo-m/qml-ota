@@ -17,6 +17,7 @@ An installed app often cannot replace its own package, and a new package can tak
 - **A few devices first.** You can give a version to a percentage of the devices, or to a single test device, and then to all.
 - **Keeps updates on the device, if you want.** The app then opens the last update without a network, downloads only the files that changed, and can open a new version without a restart.
 - **Only QML in your app.** It needs no C++. A small command publishes the updates from your computer or from CI.
+- **A reason when an update is missing.** `quilm explain` says which version a device gets, and why. See [Missing updates](https://github.com/mateo-m/quilm/wiki/Missing-updates).
 - **A dashboard, if you want one.** A small server in a container shows the live version, goes back to an earlier one, and counts devices. See [Dashboard](https://github.com/mateo-m/quilm/wiki/Dashboard).
 - **For AI agents too.** An agent such as Claude can upload a version, make it live and go back, with the rights that you give it. See [AI agents](https://github.com/mateo-m/quilm/wiki/AI-agents).
 - **Made on a TV.** It comes from two apps for the Freebox Player, and it works in any QML app. Each change is tested in Qt 5.15 and in all versions of Qt 6.

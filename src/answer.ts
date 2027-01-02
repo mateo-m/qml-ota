@@ -14,3 +14,11 @@ export const readAtMost = async ({ body }: { readonly body: ReadableStream<Uint8
 
   return Buffer.concat(pieces);
 };
+
+/** Why a host gives no answer, for a person. The code is for a search. */
+export const explainSilence = (error: unknown, milliseconds: number) => {
+  if (!(error instanceof Error)) return "There is no connection to it.";
+  if (error.name === "TimeoutError") return `It did not answer for ${milliseconds / 1000} seconds.`;
+
+  return `There is no connection to it${"code" in error ? ` (${String(error.code)})` : ""}.`;
+};

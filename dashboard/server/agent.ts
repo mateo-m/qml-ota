@@ -28,11 +28,12 @@ type Options = {
     name: string,
     ability?: Ability,
   ) => { readonly channel: Channel; readonly actor: Actor; readonly role: Role };
+  readonly listOthers: (channel: Channel) => readonly { readonly address: string }[];
   readonly findTarget: (channel: Channel, target: AgentTarget) => DeviceTarget;
 };
 
 /** Answers the AI agents. Each one has the rights of the person who connected it, or only the right to look. */
-export const createAgent = ({ auth, database, url, listChannels, findChannel, findTarget }: Options) => {
+export const createAgent = ({ auth, database, url, listChannels, listOthers, findChannel, findTarget }: Options) => {
   const address = `${url}${AGENT_PATH}`;
 
   const createHost = (clientId: string, userId: string, granted: readonly string[], visitor: Visitor) => {
@@ -83,6 +84,11 @@ export const createAgent = ({ auth, database, url, listChannels, findChannel, fi
           const { days: _, ...details } = await openChannel(name).channel.read();
 
           return details;
+        },
+        explain: async (device) => {
+          const { channel } = openChannel(name);
+
+          return channel.explain(device, listOthers(channel));
         },
         makeLive: (revision, share) => {
           const open = () => openChannel(name, "make-live");

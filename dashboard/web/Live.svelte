@@ -9,7 +9,7 @@
 
   type Props = {
     channel: Channel;
-    /** The buttons that change what the devices get. */
+    /** The buttons about what the devices get. */
     children: Snippet;
   };
 

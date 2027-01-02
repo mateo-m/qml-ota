@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { readAtMost } from "./answer.js";
+import { explainSilence, readAtMost } from "./answer.js";
 import { checkChannel } from "./check.js";
 import type { ChannelConfig } from "./config.js";
 import {
@@ -15,6 +15,8 @@ import {
   endRollout,
   giveShare,
   isOff,
+  isSame,
+  isSameCurrent,
   parseCurrent,
   parseRecord,
   parseRelease,
@@ -31,6 +33,7 @@ import {
   removeDevice,
   writeDevices,
 } from "./devices.js";
+import { type CheckOther, type Device, explainDevice } from "./explain.js";
 import { Problem } from "./problem.js";
 import { SERVABLE_NAME, listParts, listRevision, namePartsFile, nameSignedFile, publishUpdate } from "./publish.js";
 import { createQueue, runEach } from "./queue.js";
@@ -55,27 +58,12 @@ const ANSWER_MS = 10_000;
 
 const CHECK_MINUTES = 2;
 
-/** The same files can come back under another version. */
-const isSame = (one: Partial<Release> | null, other: Partial<Release> | null) =>
-  one?.revision === other?.revision && one?.version === other?.version;
-
-const isSameCurrent = (one: Current, other: Current) =>
-  isSame(one.live, other.live) && isSame(one.rollout, other.rollout) && one.rollout?.share === other.rollout?.share;
-
 const readParts = (list: Uint8Array) => {
   try {
     return listParts(new TextDecoder().decode(list));
   } catch {
     return null;
   }
-};
-
-/** Why a host gives no answer, for a person. The code is for a search. */
-const explainSilence = (error: unknown) => {
-  if (!(error instanceof Error)) return "There is no connection to it.";
-  if (error.name === "TimeoutError") return `It did not answer for ${ANSWER_MS / 1000} seconds.`;
-
-  return `There is no connection to it${"code" in error ? ` (${String(error.code)})` : ""}.`;
 };
 
 const compareVersions = (first: string, second: string) => {
@@ -147,6 +135,11 @@ export const manageChannel = (
   // A large upload can take minutes, and a person can still read the channel in this time.
   const uploadAlone = createQueue();
 
+  // Everyone who can look at the channel can ask for an explanation, and each one can download a whole version.
+  const compareAlone = createQueue();
+
+  const comparisons = new Map<string, Promise<readonly string[]>>();
+
   const readCurrent = async (snapshot: Snapshot) => parseCurrent(await snapshot.read(CURRENT, MOST_BYTES), id);
 
   const readDevices = async (snapshot: Snapshot) => parseDevices(await snapshot.read(DEVICES, DEVICES_BYTES), id);
@@ -196,7 +189,7 @@ export const manageChannel = (
 
       return { status: "behind", version: served.live?.version ?? null, rollout: served.rollout } as const;
     } catch (error) {
-      return { status: "error", reason: explainSilence(error) } as const;
+      return { status: "error", reason: explainSilence(error, ANSWER_MS) } as const;
     }
   };
 
@@ -279,6 +272,30 @@ export const manageChannel = (
     });
   };
 
+  /** One line for each file that the host does not send as it is. Two people who ask at the same time share one download. */
+  const compareHost = (snapshot: Snapshot, revision: string) => {
+    const running = comparisons.get(revision);
+
+    if (running) return running;
+
+    const comparison = compareAlone(async () => {
+      try {
+        await checkHost(snapshot, revision);
+
+        return [];
+      } catch (error) {
+        if (!(error instanceof Problem)) throw error;
+
+        // The rest of the message is for a person who tried to change something.
+        return error.details.length > 0 ? error.details : [error.message.replace(/ Nothing changed\..*/, "")];
+      }
+    }).finally(() => comparisons.delete(revision));
+
+    comparisons.set(revision, comparison);
+
+    return comparison;
+  };
+
   return {
     /** `onRead` gets the state before another change can come, and its result is in `seen`. */
     read: async <Seen>(onRead: (current: Current) => Seen) => {
@@ -302,6 +319,15 @@ export const manageChannel = (
         devices: Object.entries(devices).map(([code, target]) => ({ code, ...target })),
         seen,
       };
+    },
+
+    /** Says what a device opens, and why. It compares the host with the storage too. */
+    explain: async (device: Device, checkOther?: CheckOther) => {
+      const snapshot = await storage.open();
+      const [current, devices] = await Promise.all([readCurrent(snapshot), readDevices(snapshot)]);
+      const compare = (revision: string) => compareHost(snapshot, revision);
+
+      return explainDevice({ id, address, entry }, device, { current, devices, compare, checkOther });
     },
 
     /** The live version, or the newest one while updates are off. */
