@@ -85,7 +85,8 @@ TestCase {
             { tag: "null", code: code, rollout: null, versions: ["1.0.1"] },
             { tag: "no stable version", code: code, stable: none, rollout: change({ share: group + 1 }), versions: ["1.1.0"] },
             { tag: "no stable version and not in the group", code: code, stable: none, rollout: change({ share: group }), versions: [] },
-            { tag: "the stable version again", code: code, rollout: change({ revision: stable.revision }), versions: [Release.getGroup(code, stable.revision) < 99 ? "1.1.0" : "1.0.1"] }
+            { tag: "the stable version again", code: code, rollout: change(stable), versions: ["1.0.1"] },
+            { tag: "the stable files as another version", code: code, rollout: change({ revision: stable.revision }), versions: ["1.1.0", "1.0.1"] }
         ].map(function (row) { return Object.assign({ stable: stable }, row); });
     }
 
