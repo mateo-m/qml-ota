@@ -33,10 +33,10 @@
 
   .ring {
     position: absolute;
-    inset-block-start: calc(50% - 0.21875rem);
-    inset-inline-start: 0.5rem;
-    inline-size: 0.4375rem;
-    block-size: 0.4375rem;
+    inset-block-start: calc(50% - var(--icon) / 2);
+    inset-inline-start: var(--icon-side);
+    inline-size: var(--icon);
+    block-size: var(--icon);
     border-radius: 50%;
     background: currentColor;
     opacity: 0;

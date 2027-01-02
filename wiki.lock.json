@@ -263,7 +263,7 @@
     "dashboard/web/Apps.svelte": "91bc3da03b82",
     "dashboard/web/ChoiceField.svelte": "b4bcbd919250",
     "dashboard/web/Connect.svelte": "d0750044ea3c",
-    "dashboard/web/ConnectForm.svelte": "c5310671341d",
+    "dashboard/web/ConnectForm.svelte": "246b61fbd06f",
     "dashboard/web/ConnectGate.svelte": "3f90a4cef317",
     "dashboard/web/DisconnectApp.svelte": "2d2c11eb181f",
     "dashboard/web/apps.ts#Answer": "49aaf7f385cf",
@@ -626,7 +626,7 @@
     "dashboard/web/Navigation.svelte": "f0f08294de44",
     "dashboard/web/Overview.svelte": "c1b4d24db970",
     "dashboard/web/PageHeader.svelte": "2380c81383e4",
-    "dashboard/web/Status.svelte": "5a85f8eeaca0",
+    "dashboard/web/Status.svelte": "52309603703c",
     "dashboard/web/ThemeField.svelte": "23f12682270d",
     "dashboard/web/bars.svelte.ts#AWAY_PX": "bad3c0909d3e",
     "dashboard/web/bars.svelte.ts#BACK_PX": "3f63043c74ed",
@@ -827,7 +827,7 @@
     "dashboard/web/Page.svelte": "51d38d9a15f4",
     "dashboard/web/Reset.svelte": "b9610ebf2d78",
     "dashboard/web/SignIn.svelte": "a16fe0f9ab29",
-    "dashboard/web/SignInForm.svelte": "8f3b79ec3ed3"
+    "dashboard/web/SignInForm.svelte": "395a7c9d833e"
    }
   },
   "Dashboard#server-admins": {
@@ -1317,7 +1317,7 @@
     "dashboard/tsconfig.json#include": "ca2ba5cd9aac",
     "dashboard/vite.config.ts": "8ad066617ad8",
     "dashboard/vite.config.ts#server": "8677215452c5",
-    "dashboard/web/app.css": "912730c5aca0",
+    "dashboard/web/app.css": "8948ebfc00a0",
     "dashboard/web/spring.ts#REST": "08741e2d79f7",
     "dashboard/web/spring.ts#getLeft": "3c95118231de",
     "dashboard/web/spring.ts#spring": "53dd13b56898",

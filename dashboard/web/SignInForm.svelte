@@ -149,7 +149,10 @@
   }
 
   .passkey {
-    min-block-size: calc(var(--control) + 0.25rem);
+    --height: calc(var(--control) + 0.25rem);
+
+    /* The button is as wide as the form, and its icon and text stand in the middle. */
+    --icon-side: var(--text-side);
   }
 
   .ways {
