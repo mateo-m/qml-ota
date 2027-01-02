@@ -2,7 +2,7 @@ import { manageChannel } from "../../src/manage.js";
 import type { Release } from "../../src/manage.js";
 import type { Storage, StoredFile } from "../../src/storage.js";
 import type { ChannelConfig } from "./config.ts";
-import { countReport, type Database, getDay, listCounts, takeNews } from "./database.ts";
+import { countReport, type Database, getDay, listCounts, type Report, takeNews } from "./database.ts";
 import { readIcon } from "./icon.ts";
 import { type Actor, listActivity, logChannel, readLastLive } from "./log.ts";
 import type { ChannelEvent } from "./webhooks.ts";
@@ -20,7 +20,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /** Everyone can send a report, and an invented version must not make the dashboard ask the storage each time. */
 const LOOK_MS = 60 * 1000;
 
-/** How many of them wait for the next look, so that they cannot fill the memory. */
+/** How many different ones wait for the next look, so that they cannot fill the memory. */
 const MOST_WAITING = 1000;
 
 const EVENT_TYPES = {
@@ -45,14 +45,27 @@ export const openChannel = (config: ChannelConfig, database: Database, tell: Tel
   const versions = new Map<string, string>();
   let lastLook = Number.NEGATIVE_INFINITY;
   let nextLook: Promise<void> | null = null;
-  let waiting = 0;
+  /** What to do for a version when the next look finds it, with the number of its reports that do not count yet. */
+  let waiting = new Map<string, { readonly report: Report; missed: number }>();
 
   const isKnown = (version: string) => [...versions.values()].includes(version);
 
   const addVersion = ({ version, revision }: Release) => versions.set(revision, version);
 
+  /** Only the first failure of a version on a day is news. */
+  const tellFailure = (report: Report) =>
+    database.transaction(() => {
+      if (takeNews(database, report)) {
+        tell(organization, { type: "version.failed", channel: name, version: report.version });
+      }
+    });
+
   const lookForVersions = async () => {
     await Bun.sleep(Math.max(0, lastLook + LOOK_MS - Date.now()));
+
+    const asked = waiting;
+
+    waiting = new Map();
     nextLook = null;
     lastLook = Date.now();
     try {
@@ -60,18 +73,12 @@ export const openChannel = (config: ChannelConfig, database: Database, tell: Tel
     } catch (error) {
       console.error(error);
     }
-  };
 
-  const hasVersion = async (version: string) => {
-    if (isKnown(version)) return true;
-    if (waiting >= MOST_WAITING) return false;
-
-    waiting++;
-    nextLook ??= lookForVersions();
-    await nextLook;
-    waiting--;
-
-    return isKnown(version);
+    for (const { report, missed } of asked.values()) {
+      if (!isKnown(report.version)) continue;
+      if (missed > 0) countReport(database, report, true, missed);
+      if (report.outcome === "failed") tellFailure(report);
+    }
   };
 
   const log = ({ action, ...entry }: Entry) => {
@@ -100,18 +107,25 @@ export const openChannel = (config: ChannelConfig, database: Database, tell: Tel
     organization,
     id,
 
-    /** Only a version that the channel has is news, and only its first failure on a day. */
+    /** Only a version that the channel has is news. */
     report: async (version: string, outcome: Outcome) => {
-      const report = { channel: name, version, outcome };
+      const report = { channel: name, version, outcome, day: getDay(new Date()) };
       const isCounted = countReport(database, report, isKnown(version));
 
       if (isCounted && outcome === "opened") return;
-      if (!(await hasVersion(version))) return;
-      if (!isCounted) countReport(database, report, true);
-      if (outcome === "opened") return;
-      database.transaction(() => {
-        if (takeNews(database, report)) tell(organization, { type: "version.failed", channel: name, version });
-      });
+      if (isKnown(version)) {
+        tellFailure(report);
+
+        return;
+      }
+
+      const key = `${report.day} ${outcome} ${version}`;
+      const same = waiting.get(key) ?? { report, missed: 0 };
+
+      if (waiting.size >= MOST_WAITING && !waiting.has(key)) return;
+      if (!isCounted) same.missed++;
+      waiting.set(key, same);
+      await (nextLook ??= lookForVersions());
     },
 
     read: async () => {

@@ -1,4 +1,4 @@
-import { and, desc, eq, exists, isNotNull, isNull, like, lte, ne, notExists, notLike, or } from "drizzle-orm";
+import { and, desc, eq, exists, inArray, isNotNull, isNull, like, lte, ne, notExists, notLike, or } from "drizzle-orm";
 
 import { WRITE } from "../../src/access.js";
 import type { Database } from "./database.ts";
@@ -95,9 +95,12 @@ export const findConnection = (database: Database, clientId: string, userId: str
 
 const TOKENS = [oauthAccessToken, oauthRefreshToken] as const;
 
-/** Ends all that people opened through the provider of an organization. */
+/** Another client or provider can give the same name to another person. */
+export const endLinks = (database: Database, organizationId: string) =>
+  database.delete(ssoLink).where(eq(ssoLink.organizationId, organizationId));
+
+/** Ends all that people opened through the provider of an organization. Their accounts stay connected. */
 export const endSso = (database: Database, organizationId: string, actingSessionId?: string) => [
-  database.delete(ssoLink).where(eq(ssoLink.organizationId, organizationId)),
   // An app renews its access with its tokens alone, so they would come back with the next consent.
   ...TOKENS.map((table) =>
     database.delete(table).where(
@@ -150,20 +153,43 @@ export const hasSameRights = (before: Consent | null | undefined, after: Consent
 type Decision = {
   /** The session of the decision, which can already have a code for it. */
   readonly sessionId?: string;
+  /** The codes from before the decision, also of this session. */
+  readonly olderCodes?: readonly string[];
   /** Whether the app opened the same before the decision. */
   readonly isSameReach?: boolean;
 };
 
+const isCode = (userId: string, clientId?: string) =>
+  and(
+    like(verification.value, '{"type":"authorization_code"%'),
+    like(verification.value, `%"userId":${JSON.stringify(userId)}%`),
+    clientId === undefined ? undefined : like(verification.value, `%"client_id":${JSON.stringify(clientId)}%`),
+  );
+
+export const listCodes = async (database: Database, userId: string, clientId: string) => {
+  const codes = await database.select({ id: verification.id }).from(verification).where(isCode(userId, clientId));
+
+  return codes.map(({ id }) => id);
+};
+
 /** Ends what an app can still trade for access. The session of a decision can already have a code for it. */
-export const endCodes = (database: Pick<Database, "delete">, userId: string, clientId?: string, sessionId?: string) => [
+const endCodes = (
+  database: Pick<Database, "delete">,
+  userId: string,
+  clientId?: string,
+  { sessionId, olderCodes = [] }: Pick<Decision, "sessionId" | "olderCodes"> = {},
+) => [
   database
     .delete(verification)
     .where(
       and(
-        like(verification.value, '{"type":"authorization_code"%'),
-        like(verification.value, `%"userId":${JSON.stringify(userId)}%`),
-        clientId === undefined ? undefined : like(verification.value, `%"client_id":${JSON.stringify(clientId)}%`),
-        sessionId === undefined ? undefined : notLike(verification.value, `%"sessionId":${JSON.stringify(sessionId)}%`),
+        isCode(userId, clientId),
+        sessionId === undefined
+          ? undefined
+          : or(
+              notLike(verification.value, `%"sessionId":${JSON.stringify(sessionId)}%`),
+              inArray(verification.id, olderCodes),
+            ),
       ),
     ),
   database
@@ -185,10 +211,10 @@ export const endOtherAccess = (
   database: Database,
   clientId: string,
   viewer: Viewer,
-  { sessionId, isSameReach = true }: Decision = {},
+  { isSameReach = true, ...decision }: Decision = {},
 ) => [
   // A code from before would give what the person decides now.
-  ...endCodes(database, viewer.id, clientId, sessionId),
+  ...endCodes(database, viewer.id, clientId, decision),
   ...TOKENS.map((table) =>
     database
       .delete(table)

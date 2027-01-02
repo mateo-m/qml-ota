@@ -2,7 +2,7 @@ import { and, eq, exists, gt, isNotNull, isNull, notExists, or, type SQL } from 
 
 import { Problem } from "../../src/problem.js";
 import { BUILT_IN } from "../shared/permissions.ts";
-import { endSso } from "./apps.ts";
+import { endLinks, endSso } from "./apps.ts";
 import { type Database, runTogether } from "./database.ts";
 import { logOrganization } from "./log.ts";
 import { discover } from "./oidc.ts";
@@ -173,7 +173,7 @@ export const createSso = ({ database, vault, outside, authUrl }: Options) => {
             ? database.update(sso).set(kept).where(eq(sso.organizationId, organizationId))
             : database.insert(sso).values({ organizationId, clientSecret: "", proof: "", version: "", ...kept }),
           ...(isSameClient && isSameDomain ? [] : endSso(database, organizationId, sessionId)),
-          ...(isSameClient ? [] : [forgetSubjects(database, organizationId)]),
+          ...(isSameClient ? [] : [endLinks(database, organizationId), forgetSubjects(database, organizationId)]),
         ],
         database
           .select({ id: organization.id })
@@ -297,6 +297,7 @@ export const createSso = ({ database, vault, outside, authUrl }: Options) => {
       await runTogether(database, [
         database.delete(sso).where(eq(sso.organizationId, organizationId)),
         ...endSso(database, organizationId, sessionId),
+        endLinks(database, organizationId),
         forgetSubjects(database, organizationId),
       ]);
       logOrganization(database, {

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, setSystemTime, spyOn, test } from "bun:test";
 
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNotNull } from "drizzle-orm";
 
 import { AGENT_PATH, READ, STAY, WRITE } from "../../src/access.js";
 import { getCallback, readDomain } from "../server/sso.ts";
@@ -600,7 +600,7 @@ describe("a domain", () => {
     texts.set(record?.name ?? "", [record?.value ?? ""]);
     expect((await dashboard.send("POST", `${path}/proof`)).status).toBe(204);
     expect((await readSettings()).connection?.isProved).toBe(false);
-    expect(countLinks()).toBe(0);
+    expect(dashboard.database.select().from(session).where(isNotNull(session.ssoOrganizationId)).all()).toEqual([]);
     expect(dashboard.database.select().from(activity).where(eq(activity.action, "sso-domain-lost")).all()).toHaveLength(
       1,
     );
@@ -677,6 +677,18 @@ describe("a new person", () => {
     provider.setUserInfo(() => ({ ...ADA, sub: "someone-else" }));
     expect(await signIn(dashboard.openBrowser(), { email: undefined })).toBe("failed");
   });
+});
+
+test("someone is still known by their name at the provider when only the domain changes", async () => {
+  await setUp();
+
+  const browser = await openAda();
+
+  await save({ domain: "example.org" });
+  await prove();
+  expect((await readSession(browser)).status).toBe("signed-out");
+  expect(await signIn(dashboard.openBrowser(), { email: "ada@example.org" }, "ada@example.org")).toBe("done");
+  expect(findUser("ada@example.org")).toBeUndefined();
 });
 
 describe("someone whom an admin removed", () => {
@@ -809,6 +821,7 @@ describe("the answer of the provider", () => {
     { email: "ada@example.com.example.org" },
     { email: "ada@example.org@example.com" },
     { email: "@example.com" },
+    { email: "ada@ex%61mple.com" },
     { email: undefined },
     { email: ["ada@example.com"] },
     { email_verified: false },
@@ -1485,6 +1498,18 @@ describe("an app that was connected with single sign-on", () => {
     expect((await askAgent(token)).status).toBe(401);
   });
 
+  test("keeps its code when a later consent fails", async () => {
+    const { id } = await connectApp(inside);
+    const code = await allow(inside, id);
+    const query = new URLSearchParams(await askToConnect(id));
+
+    query.set("state", "changed");
+    expect(
+      (await inside.send("POST", "/api/auth/oauth2/consent", { oauth_query: query.toString(), accept: true })).ok,
+    ).toBe(false);
+    expect((await tradeCode(id, code)).access_token).toBeString();
+  });
+
   test("gets nothing from a code that it kept when the person connects the app again", async () => {
     const { id } = await connectApp(inside);
     const code = await allow(inside, id);
@@ -1711,6 +1736,24 @@ describe("only single sign-on", () => {
     expect(await signIn(browser, { sub: "bob-1", email: "bob@example.com" }, "bob@example.com")).toBe("done");
     expect((await readSession(browser)).user.name).toBe("bob");
     expect(dashboard.database.select().from(user).all()).toHaveLength(2);
+  });
+
+  test.each([
+    ["the organization", `${MEMBERS}/`, "removed"],
+    ["the server", "/api/users/", "expired"],
+  ])("makes no second account for a member who leaves %s on the way", async (_, path, answer) => {
+    const ada = await createAda();
+
+    await dashboard.database.update(user).set({ email: "ada@example.net" }).where(eq(user.email, ADA.email));
+    await setUp();
+
+    const { url } = await readJson<{ url: string }>(startFor(ada, "acme"));
+    const id = path.startsWith(MEMBERS) ? await findMember("ada") : findUser("ada@example.net")?.id;
+
+    expect((await dashboard.send("DELETE", `${path}${id}`)).status).toBe(204);
+    provider.setPerson(ADA);
+    expect(await comeBack(ada, provider.authorize(url))).toBe(answer);
+    expect(findUser(ADA.email)).toBeUndefined();
   });
 
   test("tells only the members that an organization has it", async () => {

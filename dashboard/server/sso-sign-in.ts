@@ -387,7 +387,8 @@ export const createSsoSignIn = ({ database, vault, outside, url }: Options) => {
     );
 
     // The provider of an organization has a say only about its own people.
-    if (!email || !isVerified || getEmailDomain(email) !== provedDomain) return "email";
+    // Another spelling of the domain would be another account here.
+    if (!email || !isVerified || !getEmailDomain(email) || !email.endsWith(`@${provedDomain}`)) return "email";
 
     const arrival = { subject, email };
     const visitor = readVisitor(new Headers(ctx.headers));
@@ -395,19 +396,16 @@ export const createSsoSignIn = ({ database, vault, outside, url }: Options) => {
       .select({ userId: ssoLink.userId })
       .from(ssoLink)
       .where(and(eq(ssoLink.organizationId, organizationId), eq(ssoLink.subject, subject)));
-    const [known] = await database
+    const [found] = await database
       .select()
       .from(user)
       .where(linked ? eq(user.id, linked.userId) : eq(user.email, email));
+    // Otherwise a member whose address has another domain would get a second account here.
+    const known = found ?? (started.userId === undefined ? undefined : await findUser(started.userId));
 
+    if (!known && started.userId !== undefined) return "expired";
     if (known?.banned) return "blocked";
     if (await isRemoved(organizationId, known, arrival)) return "removed";
-    // Otherwise a member whose address has another domain would get a second account here.
-    if (!known && started.userId && (await readRole(organizationId, started.userId)) !== undefined) {
-      await keep(ctx, "waiting", { organizationId, version, ...arrival, userId: started.userId });
-
-      return "confirm";
-    }
     if (!known) {
       const person = { id: crypto.randomUUID(), name: readName(name, email), email };
 
@@ -423,7 +421,7 @@ export const createSsoSignIn = ({ database, vault, outside, url }: Options) => {
 
       return isLinked ? signIn(ctx, person.id, settings) : "expired";
     }
-    if (linked || (await canLinkAgain(known, settings))) {
+    if (linked || (found && (await canLinkAgain(known, settings)))) {
       const actor = { person: known.name, email: known.email, ...visitor };
       const isLinked = await link(settings, arrival, known, actor, { isOnlyLink: !linked });
 

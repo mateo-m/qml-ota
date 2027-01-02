@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setSystemTime, spyOn, test } from "bun:test";
 import { generateKeyPairSync } from "node:crypto";
 import { copyFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -798,12 +798,48 @@ describe("a report", () => {
 
       sleep.mockReturnValue(promise);
 
-      const waiting = Array.from({ length: 1000 }, () => channel.report("9.9.9", "failed"));
+      const waiting = Array.from({ length: 1000 }, (_, patch) => channel.report(`9.9.${patch}`, "failed"));
 
-      await channel.report("9.9.8", "failed");
+      await channel.report("9.8.9", "failed");
       resolve();
       await Promise.all(waiting);
       expect(told).toEqual([]);
+    });
+
+    test("does not wait behind many reports of the same version", async () => {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      const channel = open();
+
+      sleep.mockReturnValue(promise);
+
+      const waiting = Array.from({ length: 1000 }, () => channel.report("9.9.9", "failed"));
+
+      host.publish("1.0.1");
+      waiting.push(channel.report("1.0.1", "failed"), channel.report("1.0.1", "failed"));
+      resolve();
+      await Promise.all(waiting);
+      expect(told).toEqual(["1.0.1"]);
+    });
+
+    test("counts for the day on which its report came", async () => {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      const channel = open();
+
+      sleep.mockReturnValue(promise);
+      host.publish("1.0.1");
+      setSystemTime(new Date("2026-03-01T23:59:50Z"));
+      try {
+        const waiting = channel.report("1.0.1", "failed");
+
+        setSystemTime(new Date("2026-03-02T00:00:10Z"));
+        resolve();
+        await waiting;
+        expect(told).toEqual(["1.0.1"]);
+        await channel.report("1.0.1", "failed");
+        expect(told).toEqual(["1.0.1", "1.0.1"]);
+      } finally {
+        setSystemTime();
+      }
     });
   });
 

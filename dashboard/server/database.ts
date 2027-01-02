@@ -43,37 +43,36 @@ export const runTogether = async (
     return true;
   });
 
-type Report = Pick<typeof reports.$inferInsert, "channel" | "version" | "outcome">;
+export type Report = Pick<typeof reports.$inferInsert, "channel" | "version" | "outcome" | "day">;
 
-const isToday = ({ channel }: Pick<Report, "channel">) =>
-  and(eq(reports.channel, channel), eq(reports.day, getDay(new Date())));
+const isOfDay = ({ channel, day }: Report) => and(eq(reports.channel, channel), eq(reports.day, day));
 
-const isSameToday = (report: Report) =>
-  and(isToday(report), eq(reports.version, report.version), eq(reports.outcome, report.outcome));
+const isSame = (report: Report) =>
+  and(isOfDay(report), eq(reports.version, report.version), eq(reports.outcome, report.outcome));
 
 /** Answers whether it counts. */
-export const countReport = (database: Database, report: Report, isReal: boolean) =>
+export const countReport = (database: Database, report: Report, isReal: boolean, devices = 1) =>
   database.transaction((transaction) => {
-    const known = isSameToday(report);
+    const known = isSame(report);
     const row = transaction.select({ devices: reports.devices }).from(reports).where(known).get();
 
     if (row) {
       transaction
         .update(reports)
-        .set({ devices: row.devices + 1 })
+        .set({ devices: row.devices + devices })
         .where(known)
         .run();
 
       return true;
     }
 
-    const counts = transaction.select({ rows: count() }).from(reports).where(isToday(report)).get();
+    const counts = transaction.select({ rows: count() }).from(reports).where(isOfDay(report)).get();
 
     if (!isReal && (counts?.rows ?? 0) >= MOST_COUNTS_A_DAY) return false;
 
     transaction
       .insert(reports)
-      .values({ ...report, day: getDay(new Date()), devices: 1 })
+      .values({ ...report, devices })
       .run();
 
     return true;
@@ -84,7 +83,7 @@ export const takeNews = (database: Database, report: Report) =>
   database
     .update(reports)
     .set({ isTold: true })
-    .where(and(isSameToday(report), eq(reports.isTold, false)))
+    .where(and(isSame(report), eq(reports.isTold, false)))
     .returning({ version: reports.version })
     .all().length > 0;
 

@@ -3,10 +3,10 @@ import { eq, type SQL } from "drizzle-orm";
 import { WRITE } from "../../src/access.js";
 import { endImpersonations, listPasskeys } from "./accounts.ts";
 import {
-  endCodes,
   endOtherAccess,
   findConnection,
   hasSameRights,
+  listCodes,
   selectSameReach,
   setConsentOrganization,
 } from "./apps.ts";
@@ -144,9 +144,8 @@ export const createAuthLog = (auth: Auth, database: Database) => {
     const isConsent = path === "/oauth2/consent" && values.accept === true;
     // Better Auth writes the consent itself, and after that nobody can see what the app opened before.
     const [before] = viewer && isConsent ? await selectSameReach(database, clientId, viewer) : [];
-
-    // The new code comes with the answer, so the older ones of this session have to go now.
-    if (viewer && isConsent) await runTogether(database, endCodes(database, viewer.id, clientId));
+    // The new code comes with the answer, and nothing else tells it from the older ones of this session.
+    const olderCodes = viewer && isConsent ? await listCodes(database, viewer.id, clientId) : [];
 
     const answer = await auth.handler(request);
     const actor = signedIn && { userId: signedIn.id, person: signedIn.name, email: signedIn.email, ...visitor };
@@ -168,7 +167,7 @@ export const createAuthLog = (auth: Auth, database: Database) => {
       const isSameReach = hasSameRights(before, findConnection(database, clientId, actor.userId));
 
       await runTogether(database, [
-        ...endOtherAccess(database, clientId, viewer, { sessionId: current.session.id, isSameReach }),
+        ...endOtherAccess(database, clientId, viewer, { sessionId: current.session.id, olderCodes, isSameReach }),
         setConsentOrganization(database, clientId, viewer, isSameReach),
       ]);
 
