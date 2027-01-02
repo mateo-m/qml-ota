@@ -13,7 +13,10 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { explainSharedDomain } from "../src/channel.js";
+import { checkWholeChannel } from "../src/check.js";
 import { type Update, checkChannel, isChannel, publishUpdate } from "../src/index.js";
+import { listFiles } from "../src/publish.js";
 import { answerEndlessly } from "./endless.js";
 
 let folder: string;
@@ -338,16 +341,61 @@ describe("a check of the host", () => {
     await expect(checkHost()).rejects.toThrow(`${readRevision()}/motion.js: more than the 35 published bytes`);
   });
 
+  describe("of the whole channel", () => {
+    const checkAll = () => checkWholeChannel({ channelFolder, channel: `${server.url.origin}/clock/1/` });
+
+    test("counts the files of all versions", async () => {
+      upload();
+      expect(await checkAll()).toBe(listFiles(channelFolder).length);
+    });
+
+    test("names a file of an older version that is not there", async () => {
+      const [older] = readdirSync(channelFolder).filter((name) => /^[a-f0-9]+$/.test(name) && name !== readRevision());
+
+      upload();
+      rmSync(join(served, `${older}`, "Root.qml"));
+      expect(await checkHost()).toMatchObject({ isCurrent: true });
+      await expect(checkAll()).rejects.toThrow(`same channel:\n${older}/Root.qml: status 404`);
+    });
+
+    test("names current.json that the host does not have yet", async () => {
+      upload();
+      rmSync(join(served, "current.json"));
+      await expect(checkAll()).rejects.toThrow("same channel:\ncurrent.json: status 404");
+    });
+
+    test("names every file when the host does not answer", async () => {
+      await server.stop(true);
+
+      const error = await checkAll().then(String, String);
+
+      expect(error.split("\n")).toHaveLength(listFiles(channelFolder).length + 2);
+      expect(error).toContain("\ndevices.json: ");
+    });
+
+    test("names test devices that only the host has", async () => {
+      upload();
+      writeFileSync(join(served, "devices.json"), "{}");
+      await expect(checkAll()).rejects.toThrow("devices.json: status 200 in place of 404");
+    });
+
+    test("does not take a folder without a version", async () => {
+      await expect(
+        checkWholeChannel({ channelFolder: source, channel: `${server.url.origin}/clock/1/` }),
+      ).rejects.toThrow("There is no version in");
+    });
+  });
+
   test("does not take an address that the launcher refuses", async () => {
     await expect(checkChannel({ channelFolder, channel: server.url.origin })).rejects.toThrow("Invalid channel");
   });
 
   test("runs from the command line", async () => {
-    const start = async () => {
+    const start = async (...args: string[]) => {
       const run = Bun.spawn(
         [
           ...[process.execPath, join(import.meta.dir, "..", "src", "cli.ts"), "check"],
-          ...["--channel", channelFolder, "--address", `${server.url.origin}/clock/1/`],
+          ...["--channel", channelFolder, "--address", `${server.url.origin}/clock/1/`, ...args],
         ],
         { stdout: "pipe", stderr: "pipe" },
       );
@@ -356,8 +404,40 @@ describe("a check of the host", () => {
     };
 
     expect(await start()).toEqual({ exitCode: 1, stdout: "" });
+    expect(await start("--all")).toEqual({ exitCode: 1, stdout: "" });
     upload();
     expect(await start()).toEqual({ exitCode: 0, stdout: `${readRevision()} is complete and current\n` });
+    expect((await start("--all")).stdout).toBe(
+      `The host serves the same channel. All ${listFiles(channelFolder).length} files are equal.\n`,
+    );
+    expect(await start("--all", "--revision", readRevision())).toEqual({ exitCode: 1, stdout: "" });
+  });
+
+  test("explains a shared domain with the first version, and not with the next one", async () => {
+    const start = async () => {
+      const run = Bun.spawn(
+        [
+          ...[process.execPath, "--preload", join(folder, "host.ts"), join(import.meta.dir, "..", "src", "cli.ts")],
+          ...["check", "--channel", channelFolder, "--address", "https://acme.github.io/clock/1/"],
+        ],
+        { stdout: "ignore", stderr: "pipe" },
+      );
+
+      expect(await run.exited).toBe(0);
+
+      return await new Response(run.stderr).text();
+    };
+
+    writeFileSync(
+      join(folder, "host.ts"),
+      `const { fetch } = globalThis;\nglobalThis.fetch = (address, options) => fetch(address.replace("https://acme.github.io", "${server.url.origin}"), options);\n`,
+    );
+    upload();
+    expect(await start()).toBe("");
+    rmSync(channelFolder, { recursive: true });
+    publish();
+    upload();
+    expect(await start()).toContain("depend on github.io until");
   });
 });
 
@@ -397,4 +477,22 @@ test("isChannel uses the pattern of the launcher", () => {
   expect(published).toBe(launcher as string);
   expect(isChannel("https://apps.example.org/clock/1/")).toBe(true);
   expect(isChannel("https://apps.example.org/clock/1")).toBe(false);
+});
+
+describe("explainSharedDomain", () => {
+  test("names the domain that many customers of a host share", () => {
+    expect(explainSharedDomain("https://Acme.GitHub.io/updates/clock/1/")).toStartWith(
+      "Installed apps keep the address acme.github.io, so they depend on github.io until",
+    );
+    expect(explainSharedDomain("https://pub-0123.r2.dev/clock/")).toContain("depend on r2.dev until");
+    expect(explainSharedDomain("https://acme.s3.eu-west-3.amazonaws.com/clock/")).toContain(
+      "depend on amazonaws.com until",
+    );
+  });
+
+  test("says nothing about a domain that can move", () => {
+    expect(explainSharedDomain("https://updates.example.org/clock/")).toBeNull();
+    expect(explainSharedDomain("https://not-github.io/clock/")).toBeNull();
+    expect(explainSharedDomain("http://127.0.0.1:8000/clock/")).toBeNull();
+  });
 });

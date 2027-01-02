@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { readAtMost } from "./answer.js";
 import { isChannel } from "./channel.js";
 import { CURRENT, REVISION } from "./current.js";
-import { listRevision } from "./publish.js";
+import { DEVICES } from "./devices.js";
+import { listFiles, listRevision } from "./publish.js";
 import { runEach } from "./queue.js";
 
 export type Channel = {
@@ -36,6 +37,26 @@ const findProblem = async (address: string, expected: Uint8Array, signal: AbortS
   }
 };
 
+type Files = {
+  /** The address in front of each path. */
+  readonly address: string;
+  readonly paths: readonly string[];
+  readonly read: (path: string) => Uint8Array;
+  /** Ends the downloads early, as differences. */
+  readonly signal?: AbortSignal | undefined;
+};
+
+/** Compares the answer of the host with each file. It gives one line for each file that differs. */
+export const findDifferences = async ({ address, paths, read, signal }: Files) => {
+  const answers = await runEach(paths, async (path) => {
+    const problem = await findProblem(address + path, read(path), signal ?? null);
+
+    return problem && `${path}: ${problem}`;
+  });
+
+  return answers.filter((answer) => answer !== null).sort();
+};
+
 export type CheckedUpdate = {
   readonly revision: string;
   /** Whether launchers already get this revision, because the host serves the same `current.json`. */
@@ -59,22 +80,53 @@ export const checkChannel = async ({ channelFolder, channel, revision, signal }:
   if (!REVISION.test(checked) || !existsSync(join(channelFolder, checked)))
     throw new Error(`There is no version ${checked} in ${channelFolder}`);
 
-  const compare = (path: string, expected: Uint8Array) => findProblem(channel + path, expected, signal ?? null);
-
-  const answers = await runEach(listRevision(channelFolder, checked), async (path) => {
-    const problem = await compare(path, readFileSync(join(channelFolder, path)));
-
-    return problem && `${path}: ${problem}`;
+  const problems = await findDifferences({
+    address: channel,
+    paths: listRevision(channelFolder, checked),
+    read: (path) => readFileSync(join(channelFolder, path)),
+    signal,
   });
-  const problems = answers.filter((answer) => answer !== null);
 
-  if (problems.length > 0)
-    throw new Error(`The host does not serve the published files:\n${problems.sort().join("\n")}`);
+  if (problems.length > 0) throw new Error(`The host does not serve the published files:\n${problems.join("\n")}`);
 
   const isNamed = current !== null && (checked === live || checked === rollout?.revision);
-  const isCurrent = isNamed && (await compare(`${CURRENT}?check=${Date.now()}`, current)) === null;
+  const isCurrent =
+    isNamed && (await findProblem(`${channel}${CURRENT}?check=${Date.now()}`, current, signal ?? null)) === null;
 
   signal?.throwIfAborted();
 
   return { revision: checked, isCurrent };
+};
+
+/** Compares all files of the channel with the answer of the host, before or after a move. It gives the number of files. */
+export const checkWholeChannel = async ({ channelFolder, channel }: Omit<Channel, "revision" | "signal">) => {
+  if (!isChannel(channel)) throw new Error(`Invalid channel: ${JSON.stringify(channel)}`);
+
+  const paths = listFiles(channelFolder);
+
+  if (!paths.some((path) => REVISION.test(path.split("/")[0] ?? "")))
+    throw new Error(`There is no version in ${channelFolder}`);
+
+  // Only these two change, and a host can keep an old answer for the address without a query.
+  const query = `?check=${Date.now()}`;
+  const changing = [CURRENT, DEVICES];
+  const gone = changing.filter((path) => !paths.includes(path));
+  const problems = await findDifferences({
+    address: channel,
+    paths: paths.map((path) => (changing.includes(path) ? path + query : path)),
+    read: (path) => readFileSync(join(channelFolder, path.replace(query, ""))),
+  });
+
+  // Without one of these files, launchers wait for the status 404 or 410. Each other answer keeps an old version or gives a wrong one.
+  for (const path of gone) {
+    const answer = await fetch(channel + path + query).then(({ status }) => `status ${status}`, String);
+
+    if (answer !== "status 404" && answer !== "status 410")
+      problems.push(`${path}: ${answer} in place of 404, because ${channelFolder} has no such file`);
+  }
+
+  if (problems.length > 0)
+    throw new Error(`The host does not serve the same channel:\n${problems.join("\n").replaceAll(query, "")}`);
+
+  return paths.length;
 };

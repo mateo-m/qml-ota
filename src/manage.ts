@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { readAtMost } from "./answer.js";
+import { explainSharedDomain } from "./channel.js";
 import { checkChannel } from "./check.js";
 import type { ChannelConfig } from "./config.js";
 import {
@@ -300,6 +301,8 @@ export const manageChannel = (
         served,
         ...versions,
         devices: Object.entries(devices).map(([code, target]) => ({ code, ...target })),
+        /** What to know about the address before the app goes out. With a second version, apps with it are already installed. */
+        advice: versions.versions.length + versions.unnamed > 1 ? null : explainSharedDomain(address),
         seen,
       };
     },

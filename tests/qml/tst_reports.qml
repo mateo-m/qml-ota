@@ -68,6 +68,12 @@ TestCase {
         compare(readReports("opened"), [{ id: "org.example.clock", api: 1, version: "1.0.1", outcome: "opened" }]);
     }
 
+    function test_address_that_moved() {
+        open("newer", Server.address + "/moved/reports/moved/");
+        expectRecord(["1.0.1:opened"]);
+        compare(listOutcomes("moved"), ["1.0.1:opened"]);
+    }
+
     function test_installed_version() {
         open("gone", addressOf("installed"));
         expectRecord(["1.0.0:opened"]);

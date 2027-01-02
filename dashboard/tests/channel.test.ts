@@ -715,6 +715,20 @@ describe("a report", () => {
     expect(list()).toEqual([]);
   });
 
+  test("counts under each domain that leads to the dashboard", async () => {
+    const body = JSON.stringify(report);
+    const answer = await dashboard.app.handle(
+      new Request("https://reports.example.org/reports/clock/", {
+        method: "POST",
+        body,
+        headers: { "Content-Type": "application/json", "Content-Length": String(body.length) },
+      }),
+    );
+
+    expect(answer.status).toBe(204);
+    expect(list()).toHaveLength(1);
+  });
+
   test("for an unknown channel does not count", async () => {
     expect((await send(report, "/reports/other/")).status).toBe(404);
   });

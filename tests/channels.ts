@@ -468,6 +468,11 @@ export const createChannels = (folder: string, onLargeAnswer = () => {}) => {
     port: 0,
     fetch: async (request) => {
       const address = new URL(request.url);
+
+      // As GitHub Pages does after a repository gets a domain of its own: another host, and a path without the first folder.
+      if (address.pathname.startsWith("/moved/"))
+        return Response.redirect(`http://localhost:${address.port}${address.pathname.slice(6)}${address.search}`, 301);
+
       const live = await answerLive(address);
 
       if (live) return live;
