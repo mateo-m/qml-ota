@@ -2,7 +2,7 @@ import type { GenericEndpointContext } from "@better-auth/core";
 import { APIError, createAuthEndpoint, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
 import { setSessionCookie } from "better-auth/cookies";
 import type { BetterAuthPlugin } from "better-auth/types";
-import { and, eq, exists, isNotNull, ne, notExists } from "drizzle-orm";
+import { and, eq, exists, isNotNull, ne, notExists, or } from "drizzle-orm";
 
 import { Problem } from "../../src/problem.js";
 import { NAME } from "../shared/limits.ts";
@@ -12,6 +12,7 @@ import { type Actor, logAccount, logOrganization } from "./log.ts";
 import { type Attempt, createAttempt, createSignInAddress, discover, ProviderRefusal, readPerson } from "./oidc.ts";
 import { isOnlyIn } from "./organizations.ts";
 import type { Outside } from "./outside.ts";
+import { endRemoval, selectRemoval } from "./removals.ts";
 import { account, invitation, member, organization, passkey, session, sso, ssoLink, user } from "./schema.ts";
 import { getCallback, readDomain, SSO_PURPOSE } from "./sso.ts";
 import type { Vault } from "./vault.ts";
@@ -26,7 +27,8 @@ const COOKIE_SECONDS = 10 * 60;
 const SECOND_STEP_COOKIE = "two_factor";
 
 /** What the page tells the person after the way back from the provider. */
-export type SsoAnswer = "done" | "code" | "confirm" | "refused" | "setup" | "expired" | "email" | "blocked" | "failed";
+export type SsoAnswer =
+  "done" | "code" | "confirm" | "refused" | "setup" | "expired" | "email" | "removed" | "blocked" | "failed";
 
 type Options = {
   readonly database: Database;
@@ -152,6 +154,26 @@ export const createSsoSignIn = ({ database, vault, outside, url }: Options) => {
     return found?.role;
   };
 
+  const selectInvited = (organizationId: string, email: string) =>
+    database
+      .select({ role: invitation.role })
+      .from(invitation)
+      .where(and(eq(invitation.organizationId, organizationId), eq(invitation.email, email), isOpen()));
+
+  /** Whether an admin removed the person, and nobody invited them since. */
+  const isRemoved = async (
+    organizationId: string,
+    { id, email }: { readonly id?: string; readonly email: string },
+    subject: string,
+  ) => {
+    if (id !== undefined && (await readRole(organizationId, id)) !== undefined) return false;
+
+    return (
+      (await selectRemoval(database, organizationId, { email, subject })).length > 0 &&
+      (await selectInvited(organizationId, email)).length === 0
+    );
+  };
+
   /** Nobody else may use this account, as they could before the provider changed. */
   const canLinkAgain = async ({ id, role }: typeof user.$inferSelect, { organizationId }: Settings) => {
     const has = (table: typeof passkey | typeof ssoLink, isOf = eq(table.userId, id)) =>
@@ -207,9 +229,9 @@ export const createSsoSignIn = ({ database, vault, outside, url }: Options) => {
       .select({ id: member.id })
       .from(member)
       .where(and(eq(member.organizationId, organizationId), eq(member.userId, userId)));
-    const invited = and(eq(invitation.organizationId, organizationId), eq(invitation.email, email), isOpen());
+    const removal = selectRemoval(database, organizationId, { email, subject });
     // They are in now, and a second way in would give them a second place.
-    const invitations = await database.select({ role: invitation.role }).from(invitation).where(invited);
+    const invitations = await selectInvited(organizationId, email);
 
     const isOfOther = database
       .select({ id: ssoLink.userId })
@@ -225,8 +247,14 @@ export const createSsoSignIn = ({ database, vault, outside, url }: Options) => {
         database.insert(ssoLink).values({ organizationId, subject, userId }).onConflictDoNothing(),
         ...(isMember
           ? []
-          : [database.insert(member).values({ id: crypto.randomUUID(), organizationId, userId, role })]),
-        database.update(invitation).set({ status: "canceled" }).where(invited),
+          : [
+              database.insert(member).values({ id: crypto.randomUUID(), organizationId, userId, role }),
+              endRemoval(database, organizationId, { email, subject }),
+            ]),
+        database
+          .update(invitation)
+          .set({ status: "canceled" })
+          .where(and(eq(invitation.organizationId, organizationId), eq(invitation.email, email), isOpen())),
       ],
       database
         .select({ id: sso.organizationId })
@@ -234,7 +262,13 @@ export const createSsoSignIn = ({ database, vault, outside, url }: Options) => {
         .where(
           and(
             isCurrent(organizationId, version),
-            isMember ? exists(membership) : and(eq(sso.role, role), notExists(membership)),
+            isMember
+              ? exists(membership)
+              : and(
+                  eq(sso.role, role),
+                  notExists(membership),
+                  or(notExists(removal), exists(selectInvited(organizationId, email))),
+                ),
             notExists(isOfOther),
             isOnlyLink ? notExists(anyLink) : undefined,
           ),
@@ -351,6 +385,7 @@ export const createSsoSignIn = ({ database, vault, outside, url }: Options) => {
       .where(linked ? eq(user.id, linked.userId) : eq(user.email, email));
 
     if (known?.banned) return "blocked";
+    if (await isRemoved(organizationId, known ?? { email }, subject)) return "removed";
     // Otherwise a member whose address has another domain would get a second account here.
     if (!known && started.userId && (await readRole(organizationId, started.userId)) !== undefined) {
       await keep(ctx, "waiting", { organizationId, version, subject, userId: started.userId });

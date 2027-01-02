@@ -278,6 +278,15 @@ export const manageChannel = (
       return { live, served, ...versions, seen };
     },
 
+    /** The live version, and each other one whose revision is not in `known`. */
+    listNew: async (known: ReadonlySet<string>) => {
+      const snapshot = await storage.open();
+      const paths = snapshot.paths.filter((path) => !known.has(path.split("/")[0] ?? ""));
+      const live = await readCurrent(snapshot);
+
+      return [...(live ? [live] : []), ...(await readVersions({ ...snapshot, paths })).versions];
+    },
+
     /** The live version, or the newest one while updates are off. */
     openNewest: async () => {
       const snapshot = await storage.open();

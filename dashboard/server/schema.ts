@@ -558,6 +558,19 @@ export const activity = sqliteTable(
   ],
 );
 
+/** Someone whom an admin removed. The provider does not let them join again, only an invitation does. */
+export const ssoRemoval = sqliteTable(
+  "sso_removal",
+  {
+    organizationId: organizationId(),
+    /** The address of their account, which can be gone. */
+    email: text("email").notNull(),
+    /** Their name at the provider, or empty. */
+    subject: text("subject").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.organizationId, table.email, table.subject] })],
+);
+
 export const reports = sqliteTable(
   "reports",
   {
@@ -567,6 +580,8 @@ export const reports = sqliteTable(
     version: text("version").notNull(),
     outcome: text("outcome", { enum: ["opened", "failed"] }).notNull(),
     devices: integer("devices").notNull(),
+    /** Whether the webhooks know that the version failed on this day. */
+    isTold: integer("is_told", { mode: "boolean" }).notNull().default(false),
   },
   (table) => [primaryKey({ columns: [table.channel, table.day, table.version, table.outcome] })],
 );

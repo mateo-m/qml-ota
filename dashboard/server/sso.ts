@@ -1,4 +1,4 @@
-import { and, eq, exists, isNotNull, notExists, type SQL } from "drizzle-orm";
+import { and, eq, exists, gt, isNotNull, isNull, notExists, or, type SQL } from "drizzle-orm";
 
 import { Problem } from "../../src/problem.js";
 import { BUILT_IN } from "../shared/permissions.ts";
@@ -9,7 +9,7 @@ import { discover } from "./oidc.ts";
 import { hasPeople } from "./organizations.ts";
 import type { Outside } from "./outside.ts";
 import { checkGiven, type Viewer as Member } from "./roles.ts";
-import { organization, organizationRole, sso } from "./schema.ts";
+import { member, organization, organizationRole, session, sso, user } from "./schema.ts";
 import type { Vault } from "./vault.ts";
 
 export const SSO_PURPOSE = "client secret";
@@ -74,6 +74,25 @@ export const createSso = ({ database, vault, outside, authUrl }: Options) => {
 
     return found;
   };
+
+  /** The provider and the DNS can take long to answer, and someone can take the role back in this time. */
+  const selectOwner = ({ userId, organizationId, sessionId }: Viewer) =>
+    database
+      .select({ id: session.id })
+      .from(session)
+      .innerJoin(user, eq(user.id, session.userId))
+      .leftJoin(member, and(eq(member.userId, user.id), eq(member.organizationId, organizationId)))
+      .where(
+        and(
+          eq(session.id, sessionId),
+          eq(session.userId, userId),
+          gt(session.expiresAt, new Date()),
+          or(
+            eq(member.role, "owner"),
+            and(eq(user.role, "admin"), isNull(session.ssoOrganizationId), isNull(session.impersonatedBy)),
+          ),
+        ),
+      );
 
   return {
     read: async (viewer: Viewer, slug: string) => {
@@ -160,6 +179,7 @@ export const createSso = ({ database, vault, outside, authUrl }: Options) => {
           .where(
             and(
               eq(organization.id, organizationId),
+              exists(selectOwner(viewer)),
               before ? exists(mine) : notExists(mine),
               BUILT_IN.some(({ name }) => name === role) ? undefined : exists(given),
             ),
@@ -230,6 +250,7 @@ export const createSso = ({ database, vault, outside, authUrl }: Options) => {
           .where(
             and(
               eq(organization.id, organizationId),
+              exists(selectOwner(viewer)),
               exists(database.select({ id: sso.organizationId }).from(sso).where(isSame)),
               other
                 ? exists(selectHolder(and(eq(sso.organizationId, other.organizationId), eq(sso.proof, other.proof))))

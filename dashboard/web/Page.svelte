@@ -2,6 +2,7 @@
   import { createQuery } from "@tanstack/svelte-query";
 
   import Account from "./Account.svelte";
+  import { bars } from "./bars.svelte.ts";
   import Centered from "./Centered.svelte";
   import Channel from "./Channel.svelte";
   import Connect from "./Connect.svelte";
@@ -105,7 +106,18 @@
   {const closed = $derived(
     locked.find(({ slug }) => slug === place.organization) ?? (organization ? undefined : locked[0]),
   )}
-  {#if closed}
+  {#if closed && !organization && (place.page === "account" || place.page === "security")}
+    <!-- The account belongs to the person, also while nothing else is open. -->
+    <main class="own" {@attach bars.leaveOutTabs}>
+      <div class="page">
+        {#if place.page === "account"}
+          <Account {user} organization={closed.slug} parents={[{ name: closed.name, href: getPlace(closed.slug) }]} />
+        {:else}
+          <SecurityLog organization={closed.slug} email={user.email} />
+        {/if}
+      </div>
+    </main>
+  {:else if closed}
     <Locked
       slug={closed.slug}
       name={closed.name}
@@ -209,6 +221,14 @@
 
     &:focus-visible {
       outline-color: transparent;
+    }
+  }
+
+  .own {
+    --bar-top: calc(0.75rem + env(safe-area-inset-top));
+
+    .page {
+      padding-block-start: var(--bar-top);
     }
   }
 

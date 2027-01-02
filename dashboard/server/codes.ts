@@ -2,7 +2,7 @@ import { and, eq, gt, lte } from "drizzle-orm";
 
 import { Problem } from "../../src/problem.js";
 import { WRITE } from "../../src/access.js";
-import { endOtherAccess, findApp } from "./apps.ts";
+import { endOtherAccess, findApp, selectSameReach } from "./apps.ts";
 import { type Database, runTogether } from "./database.ts";
 import { type Actor, logAccount } from "./log.ts";
 import { deviceCode, oauthConsent } from "./schema.ts";
@@ -64,6 +64,8 @@ export const answerCode = async (
   }
 
   const given = scopes.filter((scope) => scope !== WRITE || access === "change");
+  // With the same reach it stays the same connection, so what the app has already keeps working.
+  const known = selectSameReach(database, clientId, viewer).get();
 
   await decide({ status: "approved", scope: given.join(" ") }, [
     ...endOtherAccess(database, clientId, viewer),
@@ -71,7 +73,7 @@ export const answerCode = async (
     database.delete(oauthConsent).where(and(eq(oauthConsent.clientId, clientId), eq(oauthConsent.userId, userId))),
     database
       .insert(oauthConsent)
-      .values({ id: crypto.randomUUID(), clientId, userId, scopes: given, ssoOrganizationId }),
+      .values({ id: known?.id ?? crypto.randomUUID(), clientId, userId, scopes: given, ssoOrganizationId }),
   ]);
   logAccount(database, {
     userId,

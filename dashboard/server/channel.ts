@@ -2,7 +2,7 @@ import { manageChannel } from "../../src/manage.js";
 import type { Release } from "../../src/manage.js";
 import type { Storage, StoredFile } from "../../src/storage.js";
 import type { ChannelConfig } from "./config.ts";
-import { type Database, getDay, listCounts } from "./database.ts";
+import { countReport, type Database, getDay, listCounts, takeNews } from "./database.ts";
 import { readIcon } from "./icon.ts";
 import { type Actor, listActivity, logChannel, readLastLive } from "./log.ts";
 import type { ChannelEvent } from "./webhooks.ts";
@@ -11,9 +11,14 @@ export type { Release };
 
 type CheckAccess = () => Promise<unknown>;
 
+type Outcome = "opened" | "failed";
+
 const DAYS_SHOWN = 14;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Everyone can send a report, and an invented version must not make the dashboard ask the storage each time. */
+const LOOK_MS = 60 * 1000;
 
 const EVENT_TYPES = {
   uploaded: "version.uploaded",
@@ -33,8 +38,37 @@ export const openChannel = (config: ChannelConfig, database: Database, tell: Tel
   const { name, organization, id, address } = config;
   const channel = manageChannel(config, storage);
 
+  /** The versions of the channel by their revision, as far as the dashboard saw them. */
+  const versions = new Map<string, string>();
+  let lastLook = Number.NEGATIVE_INFINITY;
+  let look = Promise.resolve();
+
+  const isKnown = (version: string) => [...versions.values()].includes(version);
+
+  const addVersion = ({ version, revision }: Release) => versions.set(revision, version);
+
+  const lookForVersions = async () => {
+    try {
+      for (const release of await channel.listNew(new Set(versions.keys()))) addVersion(release);
+    } catch (error) {
+      console.error(error);
+    }
+  };
+
+  const hasVersion = async (version: string) => {
+    if (!isKnown(version) && Date.now() - lastLook >= LOOK_MS) {
+      lastLook = Date.now();
+      look = lookForVersions();
+    }
+    await look;
+
+    return isKnown(version);
+  };
+
   const log = ({ action, ...entry }: Entry) => {
     const { version = null, revision = null, person = null } = entry;
+
+    if (version !== null && revision !== null) addVersion({ version, revision });
 
     logChannel(database, organization, { channel: name, action, ...entry });
     tell(organization, { type: EVENT_TYPES[action], channel: name, version, revision, person });
@@ -53,6 +87,19 @@ export const openChannel = (config: ChannelConfig, database: Database, tell: Tel
     name,
     organization,
     id,
+
+    /** Only a version that the channel has is news, and only its first failure on a day. */
+    report: async (version: string, outcome: Outcome) => {
+      const report = { channel: name, version, outcome };
+      const isCounted = countReport(database, report, isKnown(version));
+
+      if (isCounted && outcome === "opened") return;
+      if (!(await hasVersion(version))) return;
+      if (!isCounted) countReport(database, report, true);
+      if (outcome === "failed" && takeNews(database, report)) {
+        tell(organization, { type: "version.failed", channel: name, version });
+      }
+    },
 
     read: async () => {
       const { seen: activity, ...details } = await channel.read((live) => {

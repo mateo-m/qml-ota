@@ -33,5 +33,8 @@
   {#each others as other (other.slug)}
     <a class="button" href={getPlace(other.slug)}>Open {other.name}</a>
   {/each}
-  {#if !isOpenElsewhere}<SignOut />{/if}
+  {#if !isOpenElsewhere}
+    <a class="button" href={getPlace(slug, { page: "account" })}>Account and sign-in</a>
+    <SignOut />
+  {/if}
 </Centered>

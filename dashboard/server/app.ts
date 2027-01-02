@@ -26,7 +26,7 @@ import {
 import { createAuthLog } from "./auth-log.ts";
 import type { Channel } from "./channel.ts";
 import { answerCode, findCode, removeOldCodes } from "./codes.ts";
-import { countReport, type Database } from "./database.ts";
+import type { Database } from "./database.ts";
 import { createJoin } from "./join.ts";
 import { type Actor, listAccountLog, listOrganizationLog, listServerLog, logAccount, logOrganization } from "./log.ts";
 import { cancelInvitation, changeRole, invite, removeMember } from "./members.ts";
@@ -795,11 +795,10 @@ export const createApp = ({ database, url, secret, vault, outside, channels, web
 
         if (!channel) throw new Problem(404, "This app has no channel with this name.");
 
-        const isFirst = countReport(database, { channel: channel.name, version, outcome });
-
-        if (isFirst && outcome === "failed") {
-          webhooks.tell(channel.organization, { type: "version.failed", channel: channel.name, version });
-        }
+        // It can look for the version in the storage, and the device does not wait for that.
+        channel.report(version, outcome).catch((error: unknown) => {
+          console.error(error);
+        });
 
         return status(204);
       },

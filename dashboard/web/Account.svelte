@@ -1,5 +1,6 @@
 <script lang="ts">
   import { useQueryClient } from "@tanstack/svelte-query";
+  import type { ComponentProps } from "svelte";
 
   import Apps from "./Apps.svelte";
   import Avatar from "./Avatar.svelte";
@@ -18,10 +19,11 @@
   type Props = {
     /** The organization that the links stay in. */
     organization: string;
+    parents?: NonNullable<ComponentProps<typeof PageHeader>["parents"]>;
     user: User;
   };
 
-  const { user, organization }: Props = $props();
+  const { user, organization, parents = [] }: Props = $props();
 
   let open = $state<"picture" | "password" | "turn-on" | "turn-off" | "codes" | null>(null);
 
@@ -35,7 +37,7 @@
 
 <svelte:head><title>Account · Updates</title></svelte:head>
 
-<PageHeader title="Account">
+<PageHeader title="Account" {parents}>
   <a class="button" href={getPlace(organization, { page: "security" })} onpointerenter={prepare} onfocus={prepare}>
     Security log
   </a>

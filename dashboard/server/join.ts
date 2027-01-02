@@ -7,6 +7,7 @@ import type { Database } from "./database.ts";
 import { readInvitation } from "./invitations.ts";
 import { type Actor, logOrganization } from "./log.ts";
 import { listUnowned, removeUsersWithoutOrganization } from "./organizations.ts";
+import { endRemoval } from "./removals.ts";
 import { hasAdmins, makeAdmin } from "./users.ts";
 import type { Visitor } from "./visitor.ts";
 
@@ -63,9 +64,10 @@ export const createJoin = (auth: Auth, database: Database) => {
   };
 
   const accept = async (id: string, userId: string, headers: Headers, actor: Actor) => {
-    const { organizationId, role } = findInvitation(id);
+    const { organizationId, role, email } = findInvitation(id);
 
     await auth.api.acceptInvitation({ body: { invitationId: id }, headers });
+    endRemoval(database, organizationId, { email }).run();
     logJoin(organizationId, role, userId, actor);
   };
 

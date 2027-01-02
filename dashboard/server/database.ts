@@ -8,7 +8,7 @@ import * as schema from "./schema.ts";
 
 const { reports } = schema;
 
-/** Everyone can send a report, so invented version numbers must not fill the disk. */
+/** Everyone can send a report, so invented version numbers must not fill the disk. The real ones always count. */
 const MOST_COUNTS_A_DAY = 200;
 
 export const getDay = (date: Date) => date.toISOString().slice(0, 10);
@@ -43,15 +43,18 @@ export const runTogether = async (
     return true;
   });
 
-/** Answers whether it is the first one of its kind on this day. */
-export const countReport = (
-  database: Database,
-  report: Pick<typeof reports.$inferInsert, "channel" | "version" | "outcome">,
-) =>
+type Report = Pick<typeof reports.$inferInsert, "channel" | "version" | "outcome">;
+
+const isToday = ({ channel }: Pick<Report, "channel">) =>
+  and(eq(reports.channel, channel), eq(reports.day, getDay(new Date())));
+
+const isSameToday = (report: Report) =>
+  and(isToday(report), eq(reports.version, report.version), eq(reports.outcome, report.outcome));
+
+/** Answers whether it counts. */
+export const countReport = (database: Database, report: Report, isReal: boolean) =>
   database.transaction((transaction) => {
-    const day = getDay(new Date());
-    const today = and(eq(reports.channel, report.channel), eq(reports.day, day));
-    const known = and(today, eq(reports.version, report.version), eq(reports.outcome, report.outcome));
+    const known = isSameToday(report);
     const row = transaction.select({ devices: reports.devices }).from(reports).where(known).get();
 
     if (row) {
@@ -61,20 +64,29 @@ export const countReport = (
         .where(known)
         .run();
 
-      return false;
+      return true;
     }
 
-    const counts = transaction.select({ rows: count() }).from(reports).where(today).get();
+    const counts = transaction.select({ rows: count() }).from(reports).where(isToday(report)).get();
 
-    if ((counts?.rows ?? 0) >= MOST_COUNTS_A_DAY) return false;
+    if (!isReal && (counts?.rows ?? 0) >= MOST_COUNTS_A_DAY) return false;
 
     transaction
       .insert(reports)
-      .values({ ...report, day, devices: 1 })
+      .values({ ...report, day: getDay(new Date()), devices: 1 })
       .run();
 
     return true;
   });
+
+/** Answers `true` once a day for each version, so that only the first failure is news. */
+export const takeNews = (database: Database, report: Report) =>
+  database
+    .update(reports)
+    .set({ isTold: true })
+    .where(and(isSameToday(report), eq(reports.isTold, false)))
+    .returning({ version: reports.version })
+    .all().length > 0;
 
 export const listCounts = (database: Database, channel: string, firstDay: string) =>
   database

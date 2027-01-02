@@ -6,6 +6,7 @@ import type { Auth } from "./auth.ts";
 import type { Database } from "./database.ts";
 import { type Actor, logServer } from "./log.ts";
 import { compareNames } from "./organizations.ts";
+import { keepRemovals } from "./removals.ts";
 import { cancelLostInvitations } from "./roles.ts";
 import { activity, member, organization, picture, session, user, verification } from "./schema.ts";
 
@@ -198,7 +199,16 @@ export const createUsers = (auth: Auth, database: Database, url: string) => {
     remove: (admin: Admin, id: string) => {
       const other = readOther(admin, id);
 
-      database.delete(user).where(eq(user.id, id)).run();
+      database.transaction(() => {
+        const places = database.select({ id: member.organizationId }).from(member).where(eq(member.userId, id)).all();
+
+        keepRemovals(
+          database,
+          { id, email: other.email },
+          places.map(({ id }) => id),
+        );
+        database.delete(user).where(eq(user.id, id)).run();
+      });
       logServer(database, { action: "account-deleted", subject: other.email, ...admin.actor });
     },
   };

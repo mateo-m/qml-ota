@@ -267,37 +267,40 @@ export const createWebhooks = ({ database, vault, outside }: Options) => {
     );
   };
 
-  const add = async (webhookId: string, event: DeliveredEvent, data: object) => {
-    const now = new Date();
-    const id = `msg_${crypto.randomUUID()}`;
+  const createDelivery = (webhookId: string, event: DeliveredEvent, data: object) => {
+    const nextAt = new Date();
 
-    const body = JSON.stringify({ type: event, timestamp: now.toISOString(), data });
-
-    // Someone can delete the webhook at the same moment, and the others still get the message.
-    await runTogether(
-      database,
-      [database.insert(delivery).values({ id, webhookId, event, body, status: "waiting", nextAt: now })],
-      database.select({ id: webhook.id }).from(webhook).where(eq(webhook.id, webhookId)),
-    );
-
-    return id;
+    return {
+      id: `msg_${crypto.randomUUID()}`,
+      webhookId,
+      event,
+      body: JSON.stringify({ type: event, timestamp: nextAt.toISOString(), data }),
+      status: "waiting",
+      nextAt,
+    } as const;
   };
 
-  const tell = async (slug: string, { type, channel, version, revision = null, person = null }: ChannelEvent) => {
-    const webhooks = await database
-      .select({ id: webhook.id, events: webhook.events })
-      .from(webhook)
-      .innerJoin(organization, eq(organization.id, webhook.organizationId))
-      .where(and(eq(organization.slug, slug), eq(webhook.isOn, true)));
-    const interested = webhooks.filter(({ events }) => events.includes(type));
+  /** Answers whether there is something to send. */
+  const keep = (slug: string, { type, channel, version, revision = null, person = null }: ChannelEvent) =>
+    database.transaction(() => {
+      const interested = database
+        .select({ id: webhook.id, events: webhook.events })
+        .from(webhook)
+        .innerJoin(organization, eq(organization.id, webhook.organizationId))
+        .where(and(eq(organization.slug, slug), eq(webhook.isOn, true)))
+        .all()
+        .filter(({ events }) => events.includes(type));
+      const data = { organization: slug, channel, version, revision, person };
 
-    if (interested.length === 0) return;
+      if (interested.length === 0) return false;
 
-    for (const { id } of interested) {
-      await add(id, type, { organization: slug, channel, version, revision, person });
-    }
-    await deliverDue();
-  };
+      database
+        .insert(delivery)
+        .values(interested.map(({ id }) => createDelivery(id, type, data)))
+        .run();
+
+      return true;
+    });
 
   const find = async ({ organizationId }: Viewer, id: string) => {
     const [found] = await database
@@ -356,9 +359,19 @@ export const createWebhooks = ({ database, vault, outside }: Options) => {
   return {
     deliverDue,
 
-    /** The change that caused the event is done, so it never waits for this and never fails with it. */
+    /**
+     * The change that caused the event is done, so it never waits for a receiver and never fails with it. The messages
+     * are in the database before this returns, so they go out even when the server stops right after the change.
+     */
     tell: (slug: string, event: ChannelEvent) => {
-      tell(slug, event).catch((error: unknown) => {
+      try {
+        if (!keep(slug, event)) return;
+      } catch (error) {
+        console.error(error);
+
+        return;
+      }
+      deliverDue().catch((error: unknown) => {
         console.error(error);
       });
     },
@@ -477,7 +490,16 @@ export const createWebhooks = ({ database, vault, outside }: Options) => {
     test: async (viewer: Viewer, slug: string, id: string) => {
       await openOn(viewer, id);
 
-      return deliverNow(await add(id, "test", { organization: slug }));
+      const message = createDelivery(id, "test", { organization: slug });
+
+      // Someone can delete the webhook at the same moment.
+      await runTogether(
+        database,
+        [database.insert(delivery).values(message)],
+        database.select({ id: webhook.id }).from(webhook).where(eq(webhook.id, id)),
+      );
+
+      return deliverNow(message.id);
     },
 
     /** Keeps the id of the message, so a receiver can see that it is the same one. */

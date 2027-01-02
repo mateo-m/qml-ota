@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setSystemTime, spyOn, test } from "bun:test";
 import { generateKeyPairSync } from "node:crypto";
 import { copyFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -700,8 +700,8 @@ describe("a report", () => {
     const common = { channel: "clock", day: getDay(new Date()), version: "1.0.1" };
 
     expect(list()).toEqual([
-      { ...common, outcome: "failed", devices: 1 },
-      { ...common, outcome: "opened", devices: 2 },
+      { ...common, outcome: "failed", devices: 1, isTold: false },
+      { ...common, outcome: "opened", devices: 2, isTold: false },
     ]);
   });
 
@@ -726,6 +726,44 @@ describe("a report", () => {
     expect(list()).toHaveLength(200);
     await send({ ...report, version: "9.9.0" });
     expect(list().find(({ version }) => version === "9.9.0")?.devices).toBe(2);
+  });
+
+  test("of a version that the channel has counts also after many invented ones", async () => {
+    for (let patch = 0; patch < 250; patch++) await send({ ...report, version: `9.9.${patch}` });
+    host.publish("1.0.1");
+    setSystemTime(Date.now() + 2 * 60 * 1000);
+    try {
+      await send(report);
+      await send(report);
+      while (!list().some(({ version, devices }) => version === "1.0.1" && devices === 2)) await Bun.sleep(5);
+    } finally {
+      setSystemTime();
+    }
+  });
+
+  test("with an invented version makes the dashboard read the storage once a minute at most", async () => {
+    host.publish("1.0.1");
+
+    const config = { type: "folder", path: host.channelFolder } as const;
+    const storage = createStorage(config);
+    let opened = 0;
+    const channel = openChannel(
+      { name: "clock", organization: "acme", id: ID, address: host.address, storage: config },
+      openDatabase(":memory:"),
+      tellNobody,
+      {
+        ...storage,
+        open: () => {
+          opened++;
+
+          return storage.open();
+        },
+      },
+    );
+
+    await Promise.all(Array.from({ length: 20 }, (_, patch) => channel.report(`9.9.${patch}`, "failed")));
+    await channel.report("1.0.1", "failed");
+    expect(opened).toBe(1);
   });
 });
 

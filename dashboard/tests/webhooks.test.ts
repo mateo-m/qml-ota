@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setSystemTime, spyOn, test } from "bun:test";
 import { createHmac } from "node:crypto";
 
 import { eq } from "drizzle-orm";
@@ -550,24 +550,31 @@ describe("a webhook", () => {
     expect(rows).toBe(MOST_DELIVERIES + 1);
   });
 
-  test("gets its message also when someone deletes another webhook at that moment", async () => {
+  test("has its message in the database before the change is done", async () => {
     const { id } = await add();
 
-    await add();
-
-    const insert = dashboard.database.insert.bind(dashboard.database);
-
-    dashboard.database.insert = (table) => {
-      if (Object.is(table, delivery)) {
-        dashboard.database.insert = insert;
-        dashboard.database.delete(webhook).where(eq(webhook.id, id)).run();
-      }
-
-      return insert(table);
-    };
-    await dashboard.upload("1.0.1");
+    dashboard.webhooks.tell("acme", { type: "updates.off", channel: "clock", version: null });
+    expect(dashboard.database.select().from(delivery).all()).toMatchObject([
+      { webhookId: id, event: "updates.off", status: "waiting" },
+    ]);
     await receiver.waitFor(1);
-    expect(receiver.received).toHaveLength(1);
+  });
+
+  test("tells of a failure once a day, and only for a version that the channel has", async () => {
+    await add({ events: ["version.failed"] });
+    host.publish("1.0.1");
+    for (let patch = 0; patch < 250; patch++) await report("failed", `9.9.${patch}`);
+    setSystemTime(Date.now() + 2 * 60 * 1000);
+    try {
+      await report("failed", "1.0.1");
+      await report("failed", "1.0.1");
+      await receiver.waitFor(1);
+      await report("failed", "9.9.0");
+      await Bun.sleep(50);
+    } finally {
+      setSystemTime();
+    }
+    expect(receiver.received.map(({ message }) => message.data["version"])).toEqual(["1.0.1"]);
   });
 
   test("keeps the last deliveries also when many are from the same moment", async () => {

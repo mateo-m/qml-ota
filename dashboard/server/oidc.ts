@@ -14,6 +14,13 @@ const ALGORITHMS = ["RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256
 
 const GOOGLE = "https://accounts.google.com";
 
+/** One tenant of Microsoft Entra ID, in the worldwide cloud or a national one. */
+const ENTRA =
+  /^https:\/\/login\.(microsoftonline\.com|microsoftonline\.us|partner\.microsoftonline\.cn)\/([\da-f-]{36})\/v2\.0$/;
+
+/** The tenant that all personal accounts share, where everyone enters their own address. */
+const PERSONAL_TENANT = "9188040d-6c67-4c5b-b112-36a304b66dad";
+
 const CLOCK_SECONDS = 60;
 
 export type Client = { readonly issuer: string; readonly clientId: string; readonly clientSecret: string };
@@ -147,6 +154,13 @@ const verify = async (token: string, keys: JSONWebKeySet, checks: JWTVerifyOptio
   }
 };
 
+/** Entra ID never says whether an address is verified, but there the admins of the tenant set it. */
+export const setsAddresses = (issuer: string) => {
+  const tenant = ENTRA.exec(issuer)?.[2];
+
+  return tenant !== undefined && tenant !== PERSONAL_TENANT;
+};
+
 /** OAuth encodes both parts of the login as a form does, so a space is a plus. */
 const encodeForm = (text: string) => new URLSearchParams([["", text]]).toString().slice(1);
 
@@ -216,17 +230,17 @@ export const readPerson = async (
     claims = body;
   }
 
+  const said = [payload, claims].map((part: Json) => part["email_verified"]).filter((value) => value !== undefined);
+
   return {
     subject,
     email: readText(claims["email"])?.toLowerCase() ?? null,
     name: readText(claims["name"]),
-    // Some providers, such as Microsoft, say nothing about it. Google verifies an address too when it is outside of the
-    // organization, for example the one that a person had at a company before:
-    // https://developers.google.com/identity/openid-connect/openid-connect#an-id-tokens-payload
+    // Google verifies an address too when it is outside of the organization, for example the one that a person had at a
+    // company before: https://developers.google.com/identity/openid-connect/openid-connect#an-id-tokens-payload
     isVerified:
-      [payload, claims].every((said: Json) =>
-        [undefined, true, "true"].some((fine) => said["email_verified"] === fine),
-      ) &&
+      (said.length > 0 || setsAddresses(issuer)) &&
+      said.every((value) => value === true || value === "true") &&
       (issuer !== GOOGLE || readText(payload["hd"]) !== null),
   };
 };

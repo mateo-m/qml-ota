@@ -4,7 +4,8 @@ import { and, eq } from "drizzle-orm";
 
 import { AGENT_PATH, READ, STAY, WRITE } from "../../src/access.js";
 import { getCallback, readDomain } from "../server/sso.ts";
-import { createAttempt, createSignInAddress, discover, readPerson } from "../server/oidc.ts";
+import { selectSameReach, setConsentOrganization } from "../server/apps.ts";
+import { createAttempt, createSignInAddress, discover, readPerson, setsAddresses } from "../server/oidc.ts";
 import {
   activity,
   deviceCode,
@@ -16,6 +17,7 @@ import {
   session,
   sso,
   ssoLink,
+  ssoRemoval,
   user,
 } from "../server/schema.ts";
 import {
@@ -173,6 +175,16 @@ const getAcme = async () => {
   return acme?.id ?? "";
 };
 
+const MEMBERS = "/api/organizations/acme/members";
+
+const findMember = async (name: string) => {
+  const { members } = await readJson<{ members: { id: string; name: string }[] }>(
+    dashboard.send("GET", "/api/organizations/acme/people"),
+  );
+
+  return members.find((member) => member.name === name)?.id ?? "";
+};
+
 const countLinks = () => dashboard.database.select().from(ssoLink).all().length;
 
 const turnOnTwoSteps = async (browser: Browser) => {
@@ -240,6 +252,18 @@ test.each([
   ["*.example.com", null],
   ["", null],
 ])("the domain in %p is %p", (text, domain) => expect(readDomain(text)).toBe(domain));
+
+const TENANT = "1b2c3d4e-0000-4000-8000-0123456789ab";
+
+test.each([
+  [`https://login.microsoftonline.com/${TENANT}/v2.0`, true],
+  [`https://login.microsoftonline.us/${TENANT}/v2.0`, true],
+  ["https://login.microsoftonline.com/9188040d-6c67-4c5b-b112-36a304b66dad/v2.0", false],
+  ["https://login.microsoftonline.com/common/v2.0", false],
+  [`https://login.microsoftonline.com.example.com/${TENANT}/v2.0`, false],
+  [`https://example.com/login.microsoftonline.com/${TENANT}/v2.0`, false],
+  ["https://accounts.google.com", false],
+])("only the admins set the addresses of %s: %p", (issuer, answer) => expect(setsAddresses(issuer)).toBe(answer));
 
 describe("the settings", () => {
   test("belong to the owners", async () => {
@@ -367,9 +391,9 @@ describe("two changes of the settings at the same moment", () => {
   };
 
   /** Saves the values, while the other change happens between the start and the end of it. */
-  const saveDuring = async (values: object, change: () => Promise<unknown>) => {
+  const saveDuring = async (values: object, change: () => Promise<unknown>, browser = dashboard.owner) => {
     const { arrival, release } = provider.hold("/.well-known/openid-configuration");
-    const saved = save(values);
+    const saved = save(values, browser);
 
     await arrival;
     await change();
@@ -446,6 +470,29 @@ describe("two changes of the settings at the same moment", () => {
     expect((await prove()).status).toBe(409);
     expect((await readRow())?.provedDomain).toBeNull();
     expect(await readLog()).not.toContain("sso-domain-proved");
+  });
+
+  test.each([
+    ["is no owner any more", (id: string) => dashboard.send("PUT", `${MEMBERS}/${id}/role`, { role: "member" })],
+    ["is not in the organization any more", (id: string) => dashboard.send("DELETE", `${MEMBERS}/${id}`)],
+  ])("do nothing for someone who %s", async (_, change) => {
+    const grace = await dashboard.createPerson("owner", "grace");
+    const id = await findMember("grace");
+
+    await save({}, grace);
+    onLookup = async () => {
+      onLookup = async () => undefined;
+      expect((await change(id)).status).toBe(204);
+    };
+    expect((await prove(grace)).status).toBe(409);
+    expect((await readRow())?.provedDomain).toBeNull();
+
+    const heidi = await dashboard.createPerson("owner", "heidi");
+    const other = await findMember("heidi");
+    const answer = await saveDuring({ role: "admin" }, () => change(other), heidi);
+
+    expect(answer.status).toBe(409);
+    expect((await readRow())?.role).toBe("member");
   });
 
   test("do not give a role that someone deletes", async () => {
@@ -613,6 +660,72 @@ describe("a new person", () => {
   });
 });
 
+describe("someone whom an admin removed", () => {
+  const remove = async () =>
+    expect((await dashboard.send("DELETE", `${MEMBERS}/${await findMember("Ada")}`)).status).toBe(204);
+
+  const deleteAccount = async () =>
+    expect((await dashboard.send("DELETE", `/api/users/${findUser(ADA.email)?.id}`)).status).toBe(204);
+
+  beforeEach(async () => {
+    await setUp();
+    await openAda();
+  });
+
+  test.each([
+    ["the organization, with the same address", remove, { sub: "ada-2" }],
+    ["the organization, with another address", remove, { email: "ada.l@example.com" }],
+    ["the server, with the same address", deleteAccount, { sub: "ada-2" }],
+    ["the server, with another address", deleteAccount, { email: "ada.l@example.com" }],
+  ])("from %s does not get in again", async (_, leave, person) => {
+    await leave();
+
+    const browser = dashboard.openBrowser();
+
+    expect(await signIn(browser, person)).toBe("removed");
+    expect((await readSession(browser)).status).toBe("signed-out");
+    expect(countLinks()).toBe(0);
+  });
+
+  test("gets in again with an invitation, and stays in", async () => {
+    await remove();
+    await dashboard.invite("acme", ADA.email, "member");
+    await openAda();
+    await openAda();
+    expect(await getSlugs(await openAda())).toEqual(["acme"]);
+  });
+
+  test("gets in with the provider after they accept an invitation", async () => {
+    await remove();
+    await dashboard.createPerson("member", "ada");
+    expect(await signIn(dashboard.openBrowser())).toBe("confirm");
+  });
+
+  test("does not get in while the admin removes them", async () => {
+    const acme = await getAcme();
+    const other = dashboard.openBrowser();
+
+    provider.setPerson({ ...ADA, sub: "grace-1", email: "grace@example.com" });
+
+    const address = await goToProvider(other);
+
+    interrupt(ssoLink, () =>
+      dashboard.database
+        .insert(ssoRemoval)
+        .values({ organizationId: acme, email: "grace@example.com", subject: "" })
+        .run(),
+    );
+    expect(await comeBack(other, address)).toBe("expired");
+    expect(findUser("grace@example.com")).toBeUndefined();
+  });
+
+  test("is known only by their address after a change of the provider", async () => {
+    await remove();
+    await save({ clientId: "other" });
+    expect(dashboard.database.select().from(ssoRemoval).all()).toMatchObject([{ email: ADA.email, subject: "" }]);
+  });
+});
+
 const openAda = async () => {
   const browser = dashboard.openBrowser();
 
@@ -646,6 +759,7 @@ describe("the answer of the provider", () => {
     { email_verified: "no" },
     { email_verified: 0 },
     { email_verified: null },
+    { email_verified: undefined },
   ])("does not count for %p", (person) => expectRefusal("email", person));
 
   test("does not count when either part of it says that nobody verified the address", async () => {
@@ -664,8 +778,7 @@ describe("the answer of the provider", () => {
     expect(login).toEqual([`Basic ${btoa("quilm:the+secret+of+the+provider")}`]);
   });
 
-  test("can leave out whether the address is verified, as the one of Microsoft does", async () => {
-    expect(await signIn(dashboard.openBrowser(), { email_verified: undefined })).toBe("done");
+  test("can say with a text that the address is verified", async () => {
     expect(await signIn(dashboard.openBrowser(), { email_verified: "true" })).toBe("done");
   });
 
@@ -1314,6 +1427,30 @@ describe("an app that was connected with single sign-on", () => {
 
     await connectApp(inside, id);
     expect((await askAgent(token)).status).toBe(200);
+  });
+
+  test("keeps its token when the person connects it again with the link of an agent", async () => {
+    const id = await registerApp({
+      grant_types: ["authorization_code", "refresh_token", "urn:ietf:params:oauth:grant-type:device_code"],
+    });
+    const { token } = await connectApp(inside, id);
+
+    await inside.send("POST", `/api/codes/${await askForCode(id)}`, { access: "read" });
+    expect((await askAgent(token)).status).toBe(200);
+  });
+
+  test("becomes another connection only when what it opens is different by then", async () => {
+    const { id: clientId } = await connectApp(inside);
+    const viewer = { id: findUser(ADA.email)?.id ?? "", ssoOrganizationId: await getAcme() };
+    const read = () => selectSameReach(dashboard.database, clientId, viewer).get()?.id;
+    const before = read();
+
+    setConsentOrganization(dashboard.database, clientId, viewer, true).run();
+    expect(read()).toBe(before);
+    dashboard.database.update(oauthConsent).set({ ssoOrganizationId: null }).run();
+    setConsentOrganization(dashboard.database, clientId, viewer, true).run();
+    expect(read()).toBeString();
+    expect(read()).not.toBe(before);
   });
 
   test("shows and ends only the apps of this organization", async () => {

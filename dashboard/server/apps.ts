@@ -1,4 +1,4 @@
-import { and, desc, eq, exists, isNull, like, lte, ne, notExists, notLike } from "drizzle-orm";
+import { and, desc, eq, exists, isNotNull, isNull, like, lte, ne, notExists, notLike, or } from "drizzle-orm";
 
 import { WRITE } from "../../src/access.js";
 import type { Database } from "./database.ts";
@@ -11,6 +11,7 @@ import {
   oauthRefreshToken,
   session,
   ssoLink,
+  ssoRemoval,
   user,
   verification,
 } from "./schema.ts";
@@ -98,6 +99,8 @@ const TOKENS = [oauthAccessToken, oauthRefreshToken] as const;
 /** Ends all that people opened through the provider of an organization. */
 export const endSso = (database: Database, organizationId: string, actingSessionId?: string) => [
   database.delete(ssoLink).where(eq(ssoLink.organizationId, organizationId)),
+  // Another provider can give the same name to another person. The address stays.
+  database.delete(ssoRemoval).where(and(eq(ssoRemoval.organizationId, organizationId), ne(ssoRemoval.subject, ""))),
   // An app renews its access with its tokens alone, so they would come back with the next consent.
   ...TOKENS.map((table) =>
     database.delete(table).where(
@@ -187,17 +190,24 @@ export const endOtherAccess = (
   ),
 ];
 
-/** With another reach it is another connection, so the access tokens from before open nothing. */
+/**
+ * With another reach it is another connection, so the access tokens from before open nothing. The same person can decide
+ * in another tab since `isSameReach` was read, so the row itself has a say too.
+ */
 export const setConsentOrganization = (
   database: Database,
   clientId: string,
   { id, ssoOrganizationId }: Viewer,
   isSameReach: boolean,
-) =>
-  database
+) => {
+  const reach = oauthConsent.ssoOrganizationId;
+  const isOther = ssoOrganizationId === null ? isNotNull(reach) : or(isNull(reach), ne(reach, ssoOrganizationId));
+
+  return database
     .update(oauthConsent)
-    .set({ ssoOrganizationId, ...(!isSameReach && { id: crypto.randomUUID() }) })
-    .where(and(eq(oauthConsent.clientId, clientId), eq(oauthConsent.userId, id)));
+    .set({ ssoOrganizationId, id: crypto.randomUUID() })
+    .where(and(eq(oauthConsent.clientId, clientId), eq(oauthConsent.userId, id), isSameReach ? isOther : undefined));
+};
 
 const disconnect = (database: Database, userId: string, clientId?: string) =>
   database.transaction((transaction) => {

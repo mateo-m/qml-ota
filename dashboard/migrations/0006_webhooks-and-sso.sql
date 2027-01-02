@@ -42,6 +42,14 @@ CREATE TABLE `sso_link` (
 );
 --> statement-breakpoint
 CREATE INDEX `sso_link_user_id` ON `sso_link` (`user_id`);--> statement-breakpoint
+CREATE TABLE `sso_removal` (
+	`organization_id` text NOT NULL,
+	`email` text NOT NULL,
+	`subject` text NOT NULL,
+	PRIMARY KEY(`organization_id`, `email`, `subject`),
+	FOREIGN KEY (`organization_id`) REFERENCES `organization`(`id`) ON UPDATE no action ON DELETE cascade
+);
+--> statement-breakpoint
 CREATE TABLE `webhook` (
 	`id` text PRIMARY KEY NOT NULL,
 	`organization_id` text NOT NULL,
@@ -57,6 +65,7 @@ CREATE TABLE `webhook` (
 --> statement-breakpoint
 CREATE INDEX `webhook_organization_id` ON `webhook` (`organization_id`);--> statement-breakpoint
 ALTER TABLE `oauth_consent` ADD `sso_organization_id` text;--> statement-breakpoint
+ALTER TABLE `reports` ADD `is_told` integer DEFAULT false NOT NULL;--> statement-breakpoint
 ALTER TABLE `session` ADD `sso_organization_id` text;--> statement-breakpoint
 -- A role that could do everything before the webhooks still can. Otherwise it could no longer give the role of an admin.
 UPDATE `organization_role` SET `abilities` = json_insert(`abilities`, '$[#]', 'manage-webhooks') WHERE (

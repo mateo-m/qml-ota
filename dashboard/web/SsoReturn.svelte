@@ -20,6 +20,7 @@
     expired: "This took too long. Go back and sign in again.",
     email:
       "Your provider did not send a verified email address of your organization. Ask an owner of your organization.",
+    removed: "An admin removed you from this organization. Ask them for a new invitation.",
     blocked: "This account is blocked. Ask an admin of the server.",
   };
 

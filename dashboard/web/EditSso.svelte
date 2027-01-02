@@ -20,13 +20,16 @@
 
   const { callback, connection } = $derived(settings);
 
+  /** The step stays until the tray is gone, also when the domain is verified and the settings say so. */
+  let isVerifying = $state(false);
+
   const people = createQuery(() => peopleQuery({ slug: organization }));
   const save = createMutation(() => saveSsoMutation(organization));
 </script>
 
 <Tray {onclose}>
   {#snippet children(close)}
-    {#if save.status === "success" && connection && !connection.isProved}
+    {#if isVerifying && connection}
       <DomainRecord {organization} {connection} onclose={close} />
     {:else}
       <Step title={connection ? "Change single sign-on" : "Set up single sign-on"}>
@@ -51,6 +54,7 @@
                 {
                   onSuccess: () => {
                     if (settings.connection?.isProved) close();
+                    else isVerifying = true;
                   },
                 },
               );
@@ -80,7 +84,7 @@
               label="Client secret"
               name="secret"
               type="password"
-              autocomplete="off"
+              autocomplete="new-password"
               required={connection === null}
               maxlength={ADDRESS_LENGTH}
               {...connection && { hint: "Leave it empty to keep the one you have." }}

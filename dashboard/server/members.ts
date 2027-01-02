@@ -5,6 +5,7 @@ import type { Database } from "./database.ts";
 import { isOpen, readInvitation } from "./invitations.ts";
 import { logOrganization } from "./log.ts";
 import { findMember, hasPeople, removeUsersWithoutOrganization } from "./organizations.ts";
+import { keepRemovals } from "./removals.ts";
 import { cancelLostInvitations, checkGivable, checkGiven, findRole, type Viewer } from "./roles.ts";
 import { invitation, member, user } from "./schema.ts";
 
@@ -124,7 +125,10 @@ export const removeMember = (database: Database, viewer: Viewer, id: string) => 
 
   if (found.role === "owner") checkOtherOwner(database, organizationId);
 
-  database.delete(member).where(eq(member.id, id)).run();
+  database.transaction(() => {
+    keepRemovals(database, { id: found.userId, email: found.email }, [organizationId]);
+    database.delete(member).where(eq(member.id, id)).run();
+  });
   cancelLostInvitations(database, actor, organizationId);
 
   const isGone = removeUsersWithoutOrganization(database, [found.userId]).length > 0;
