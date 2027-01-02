@@ -1,6 +1,7 @@
 <script lang="ts">
   import { useQueryClient } from "@tanstack/svelte-query";
 
+  import Apps from "./Apps.svelte";
   import Avatar from "./Avatar.svelte";
   import ChangePassword from "./ChangePassword.svelte";
   import EditPicture from "./EditPicture.svelte";
@@ -64,7 +65,7 @@
   {#if user.impersonator}
     <section class="card" aria-labelledby="sign-in">
       <h2 id="sign-in">Sign-in</h2>
-      <p class="quiet">Only {user.name} can change the password, two-step sign-in and passkeys.</p>
+      <p class="quiet">Only {user.name} can change the password, two-step sign-in, passkeys and apps.</p>
     </section>
   {:else}
     <SettingCard title="Sign-in">
@@ -95,6 +96,7 @@
     </SettingCard>
 
     <Passkeys />
+    <Apps />
   {/if}
 </div>
 

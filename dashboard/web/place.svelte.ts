@@ -71,6 +71,16 @@ export const place = {
   get reset() {
     return values.get("reset");
   },
+  /** An app sent the person here to get access. */
+  get request() {
+    if (location.pathname !== "/connect") return null;
+
+    return {
+      clientId: values.has("error") ? null : values.get("client_id"),
+      target: values.get("redirect_uri") ?? "",
+      scopes: values.get("scope")?.split(" ") ?? [],
+    };
+  },
 };
 
 /** Loads the page from the start, so nothing that one person saw stays for the next one. */

@@ -196,6 +196,21 @@ describe("connecting an app", () => {
     });
   });
 
+  test.each([
+    "http://localhost:33418/callback",
+    "cursor://anysphere.cursor-mcp/callback",
+    "https://agent.example.org/",
+  ])("takes an app that only says it waits at %s", async (address) => {
+    const answer = await createAgent().send("https://dashboard.example.org/api/auth/oauth2/register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ client_name: "Robot", redirect_uris: [address], token_endpoint_auth_method: "none" }),
+    });
+
+    expect(await answer.text()).toContain(address);
+    expect(answer.ok).toBe(true);
+  });
+
   test("shows the page with the name of the app before the person decides", async () => {
     const agent = createAgent();
     const page = await agent.ask();

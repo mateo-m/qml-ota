@@ -4,6 +4,7 @@
   import Account from "./Account.svelte";
   import Centered from "./Centered.svelte";
   import Channel from "./Channel.svelte";
+  import Connect from "./Connect.svelte";
   import Failed from "./Failed.svelte";
   import Impersonation from "./Impersonation.svelte";
   import Invitation from "./Invitation.svelte";
@@ -67,6 +68,15 @@
   <Setup code={place.setup} />
 {:else if place.invitation}
   <Invitation id={place.invitation} />
+{:else if place.request}
+  {#if place.request.clientId === null}
+    <Centered title="Connect an app">
+      <p>The dashboard cannot use this request. Remove the dashboard from the app, and add it again.</p>
+      <a class="button" href="/">Open the dashboard</a>
+    </Centered>
+  {:else}
+    <Connect {...place.request} clientId={place.request.clientId} />
+  {/if}
 {:else if session.status === "pending"}
   <Loading />
 {:else if session.data === undefined}

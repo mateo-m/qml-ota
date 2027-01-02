@@ -15,6 +15,9 @@ const WRONG_ADDRESS =
 type BrowserCode =
   "ERROR_AUTHENTICATOR_PREVIOUSLY_REGISTERED" | "ERROR_INVALID_DOMAIN" | "ERROR_INVALID_RP_ID" | "SESSION_NOT_FRESH";
 
+/** The ones of OAuth, which an app and a person go through together. */
+type AppCode = "invalid_signature";
+
 const MESSAGES: Partial<Record<string, string>> = {
   INVALID_EMAIL_OR_PASSWORD: "The email address or the password is wrong.",
   INVALID_PASSWORD: "The current password is wrong.",
@@ -24,13 +27,14 @@ const MESSAGES: Partial<Record<string, string>> = {
   TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE: "Too many wrong codes. Go back and sign in again.",
   ACCOUNT_TEMPORARILY_LOCKED: "Too many wrong codes. Try again in 15 minutes.",
   INVALID_TWO_FACTOR_COOKIE: "This took too long. Go back and sign in again.",
+  invalid_signature: "This took too long. Start again in the app.",
   CHALLENGE_NOT_FOUND: "This took too long. Try again.",
   PASSKEY_NOT_FOUND: "This passkey is not in this dashboard any more. Sign in with your password.",
   SESSION_NOT_FRESH: "You signed in more than a day ago. Sign out, sign in again, and then add the passkey.",
   ERROR_AUTHENTICATOR_PREVIOUSLY_REGISTERED: "This device already has a passkey for your account.",
   ERROR_INVALID_DOMAIN: WRONG_ADDRESS,
   ERROR_INVALID_RP_ID: WRONG_ADDRESS,
-} satisfies Partial<Record<keyof typeof auth.$ERROR_CODES | BrowserCode, string>>;
+} satisfies Partial<Record<keyof typeof auth.$ERROR_CODES | BrowserCode | AppCode, string>>;
 
 type Answer<Data> =
   | { readonly data: Data; readonly error: null }
@@ -40,15 +44,19 @@ type Answer<Data> =
         readonly status: number;
         readonly code?: string | undefined;
         readonly message?: string | undefined;
+        /** The code in an answer of OAuth. */
+        readonly error?: string | undefined;
       };
     };
 
 const readData = <Data>({ data, error }: Answer<Data>) => {
   if (error === null) return data;
-  if (error.status === 429 && !MESSAGES[error.code ?? ""])
-    throw new Failure("Too many attempts. Try again in 10 minutes.", error.status);
 
-  throw new Failure(MESSAGES[error.code ?? ""] ?? error.message ?? NO_ANSWER, error.status);
+  const message = MESSAGES[error.code ?? error.error ?? ""];
+
+  if (error.status === 429 && !message) throw new Failure("Too many attempts. Try again in 10 minutes.", error.status);
+
+  throw new Failure(message ?? error.message ?? NO_ANSWER, error.status);
 };
 
 const reach = <Data>(request: Promise<Answer<Data>>) =>

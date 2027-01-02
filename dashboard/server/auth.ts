@@ -152,6 +152,8 @@ export const createAuth = ({ database, url, secret }: Options) =>
         // An agent has no account here before a person connects it.
         allowDynamicClientRegistration: true,
         allowUnauthenticatedClientRegistration: true,
+        // Most agents wait on the computer of the person, and do not say so.
+        clientRegistrationDefaultApplicationType: "infer",
       }),
     ],
   });

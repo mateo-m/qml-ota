@@ -46,7 +46,13 @@
           <time class="quiet small" datetime={new Date(entry.at).toISOString()} title={formatTime(entry.at)}>
             {formatAgo(entry.at)}
           </time>
-          <span class="person quiet small">{entry.person ?? "Changed outside this dashboard"}</span>
+          <span class="person quiet small"
+            >{entry.person === null
+              ? "Changed outside this dashboard"
+              : entry.app === null
+                ? entry.person
+                : `${entry.person}, with ${entry.app}`}</span
+          >
         </li>
       {/each}
     </ol>
