@@ -181,6 +181,16 @@ describe("make live", () => {
     expect((await dashboard.read()).activity[0]).toMatchObject({ action: "live", version: "1.0.1", person: "octocat" });
   });
 
+  test("has an activity of its own for each person who does the same at the same moment", async () => {
+    const release = host.publish("1.0.1");
+    const answers = await Promise.all([makeLive(release), makeLive(release)]);
+    const { activity } = await dashboard.read();
+
+    expect(answers.map(({ status }) => status)).toEqual([200, 200]);
+    expect(activity).toHaveLength(2);
+    expect(new Set(activity.map(({ id }) => id)).size).toBe(2);
+  });
+
   test("keeps the live version when the host misses a file", async () => {
     const other = createHost();
 

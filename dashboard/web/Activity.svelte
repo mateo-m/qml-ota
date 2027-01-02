@@ -34,7 +34,7 @@
 {#if activity[0]}
   <Details title="Activity" note={formatAgo(activity[0].at)}>
     <ol>
-      {#each activity as entry (`${entry.channel} ${entry.at} ${entry.action} ${entry.revision}`)}
+      {#each activity as entry (entry.id)}
         {const { icon, text } = $derived(describe(entry))}
         <li>
           <span class="icon quiet">

@@ -100,6 +100,7 @@ export const logAccount = (database: Database, entry: Shared & { readonly userId
 };
 
 const channelShown = {
+  id: activity.id,
   at: activity.at,
   action: activity.action,
   version: activity.version,
