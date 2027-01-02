@@ -25,6 +25,21 @@ let isDrawn = false;
 
 let isLeaving = false;
 
+/**
+ * When the new page is short and the bottom bar of Safari on an iPhone is closed, Safari moves the page down again after
+ * `scrollTo`. It does not while the page stays as high as the last one.
+ */
+const holdHeight = () => {
+  const root = document.documentElement;
+
+  if (!("onscrollend" in window)) return false;
+  root.style.minBlockSize = `${root.scrollHeight}px`;
+
+  return true;
+};
+
+const releaseHeight = () => document.documentElement.style.removeProperty("min-block-size");
+
 // A browser without this API loads the page again, and then the address says the same.
 if ("navigation" in window) {
   navigation.addEventListener("navigate", (event) => {
@@ -41,11 +56,16 @@ if ("navigation" in window) {
       // The focus stays on a tab, so the next key press goes on from there.
       focusReset: "manual",
       handler: async () => {
+        const before = scrollY;
+        const isHeld = holdHeight();
+
         isDrawn = event.hasUAVisualTransition;
         search = next.search;
         await tick();
         // Safari does not have this state in `event.destination`.
         scrollTo(0, Number(navigation.currentEntry?.getState() ?? 0));
+        if (scrollY === before) releaseHeight();
+        else if (isHeld) addEventListener("scrollend", releaseHeight, { once: true });
         if (document.activeElement === document.body || document.activeElement?.closest("[inert]")) focusTitle();
       },
     });
