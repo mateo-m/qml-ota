@@ -146,7 +146,7 @@
   "src/config.ts": "48d8560cb110",
   "src/connection.ts": "fe2a1d6c56ae",
   "src/deadline.ts": "5b158d844efe",
-  "src/github.ts": "4004e782d257",
+  "src/github.ts": "88e1607d3090",
   "src/index.ts": "53d53fe02170",
   "src/link.ts": "899b168e9359",
   "src/manage.ts": "5f82fcc0286b",
@@ -161,7 +161,7 @@
   "src/secret.ts": "082636b93a28",
   "src/sign.ts": "cc5050ccabea",
   "src/signed-format.d.ts": "96a296d224f2",
-  "src/storage.ts": "98b2a4f91170",
+  "src/storage.ts": "b15653012dfd",
   "tsconfig.build.json": "eab9b7685508",
   "tsconfig.json": "795501b0eb8e",
   "wiki.json": "b374230efd5e"
