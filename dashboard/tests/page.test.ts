@@ -1,14 +1,15 @@
-import { afterAll, beforeAll, describe, expect, setSystemTime, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, setSystemTime, spyOn, test } from "bun:test";
 
+import { createKeyPair } from "../../src/sign.js";
 import type { Channel } from "../web/channel.ts";
-import { findProblem, readChosen } from "../web/folder.ts";
 import { describeRole } from "../web/abilities.ts";
 import { formatAgo, formatDevices, formatLogDay, formatShare, getRoleName } from "../web/format.ts";
 
 Object.assign(globalThis, { location: { origin: "http://localhost" } });
 
 // The client of the API reads the address of the page when it loads.
-const { countDay, findPrevious, getNextVersion, isLive, listDays } = await import("../web/channel.ts");
+const { countDay, findPrevious, getNextVersion, isLive, listDays, uploadMutation } = await import("../web/channel.ts");
+const { findProblem, readChosen } = await import("../web/folder.ts");
 const { readAnswer } = await import("../web/api.ts");
 
 const FIRST = { version: "1.0.0", revision: "aaaaaaaaaaaa", isSigned: false };
@@ -161,6 +162,28 @@ test("says why a folder cannot be uploaded", () => {
   expect(findProblem(folder(128 * 1024 * 1024 + 1))).toStartWith(
     "This folder has 129 MB, and an upload can have 128 MB.",
   );
+});
+
+test("sends nothing of a folder with a private key", async () => {
+  const request = spyOn(globalThis, "fetch").mockRejectedValue(new Error("offline"));
+  const upload = (files: Record<string, string>) => {
+    const items = Object.entries(files).map(([path, text]) => ({ path, file: new File([text], path) }));
+    const { mutationFn } = uploadMutation("clock");
+
+    return mutationFn?.({ version: "1.0.0", folder: { name: "clock", left: 0, items } }, {} as never).catch(String);
+  };
+
+  try {
+    expect(await upload({ "Root.qml": "Item {}", "keys/ota.pem": createKeyPair().privateKey })).toContain(
+      "keys/ota.pem has a private key. Nothing was uploaded.",
+    );
+    expect(request).not.toHaveBeenCalled();
+
+    await upload({ "Root.qml": "Item {}" });
+    expect(request).toHaveBeenCalledTimes(1);
+  } finally {
+    request.mockRestore();
+  }
 });
 
 test("says that the dashboard does not answer", async () => {

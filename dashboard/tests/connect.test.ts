@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 
+import { createKeyPair } from "../../src/sign.js";
 import { deviceCode } from "../server/schema.ts";
 import { ACCOUNT, createDashboard, createFiles, createHost, type Host, readJson } from "./host.ts";
 
@@ -223,6 +224,20 @@ describe("an agent on another computer", () => {
       text: "The person lets this app only look at channels.",
     });
     expect(await listApps()).toMatchObject([{ canChange: false }]);
+  });
+
+  test("sends nothing of a folder with a private key", async () => {
+    const agent = await openAgent();
+    const folder = build();
+
+    await answer(await askForLink(agent), "change");
+    writeFileSync(join(folder, "parts", "ota.pem"), createKeyPair().privateKey);
+
+    // The dashboard has other words for this, so the answer is from the computer of the agent.
+    expect(await agent.call("upload_version", { channel: "clock", version: "1.0.0", folder })).toEqual({
+      isError: true,
+      text: "parts/ota.pem has a private key. Nothing was uploaded. Take it out of the folder first.",
+    });
   });
 
   test("asks only to look with --read-only, and has no tool for more", async () => {

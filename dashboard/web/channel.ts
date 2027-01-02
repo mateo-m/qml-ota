@@ -1,6 +1,7 @@
 import { mutationOptions, type QueryClient, queryOptions } from "@tanstack/svelte-query";
 
 import { api, readAnswer } from "./api.ts";
+import { type Folder, refuseSecrets } from "./folder.ts";
 import { sumDevices } from "./format.ts";
 
 const POLL_MS = 60_000;
@@ -115,7 +116,16 @@ export const turnOffMutation = (name: string) =>
 
 export const uploadMutation = (name: string) =>
   mutationOptions({
-    mutationFn: (values: { version: string; paths: string[]; files: File[] }) =>
-      readAnswer(api.channels({ name }).versions.post(values)),
+    mutationFn: async ({ version, folder }: { version: string; folder: Folder }) => {
+      await refuseSecrets(folder);
+
+      return readAnswer(
+        api.channels({ name }).versions.post({
+          version,
+          paths: folder.items.map(({ path }) => path),
+          files: folder.items.map(({ file }) => file),
+        }),
+      );
+    },
     onSuccess: (_data, _values, _result, { client }) => refresh(client, name),
   });

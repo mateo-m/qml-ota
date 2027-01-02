@@ -36,11 +36,7 @@
     problem = findProblem(folder);
     if (!folder || problem) return;
 
-    upload.mutate({
-      version: getText(values, "version"),
-      paths: folder.items.map(({ path }) => path),
-      files: folder.items.map(({ file }) => file),
-    });
+    upload.mutate({ version: getText(values, "version"), folder });
   };
 </script>
 

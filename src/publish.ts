@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { basename, dirname, join } from "node:path";
 
 import { type AppFile, type LinkedApp, linkApp } from "./link.js";
+import { hasPrivateKey } from "./secret.js";
 import { signRelease } from "./sign.js";
 
 const API = 1;
@@ -52,9 +53,6 @@ export const listFiles = (folder: string) =>
 
 const readFiles = (folder: string, paths: readonly string[]): AppFile[] =>
   [...new Set(paths)].sort().map((path) => ({ path, bytes: readFileSync(join(folder, path)) }));
-
-// The start of a key in the PEM format, also in the quotes of some code.
-const PRIVATE_KEY = /PRIVATE KEY-----(?:\\[nr]|[\s"'`+,\\])*[A-Za-z0-9+/]{16}/;
 
 // CMake writes these lines. With `prefer`, Qt 6 takes the types of the folder from the installed app and not from the update. Qt never finds a `plugin` over HTTP, and then opens nothing.
 const removeInstalled = ({ path, bytes }: AppFile): AppFile =>
@@ -108,7 +106,7 @@ export const publishUpdate = (update: Update): PublishedUpdate => {
 
   check("revision", revision, REVISION);
 
-  if (files.some(({ bytes }) => PRIVATE_KEY.test(Buffer.from(bytes).toString("latin1")))) {
+  if (files.some(({ bytes }) => hasPrivateKey(bytes))) {
     throw new Error("The files of the update include a private key");
   }
 

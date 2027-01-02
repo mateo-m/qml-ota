@@ -1,4 +1,6 @@
+import { hasPrivateKey } from "../../src/secret.js";
 import { MB, UPLOAD_MB } from "../shared/limits.ts";
+import { Failure } from "./api.ts";
 
 type Item = { readonly path: string; readonly file: File };
 
@@ -20,6 +22,22 @@ export const findProblem = (folder: Folder | null) => {
   return size > UPLOAD_MB * MB
     ? `This folder has ${Math.ceil(size / MB)} MB, and an upload can have ${UPLOAD_MB} MB. Take out the files that your app does not need.`
     : null;
+};
+
+/** Stops an upload with a private key before it leaves this computer. */
+export const refuseSecrets = async ({ items }: Folder) => {
+  // One after the other, because a folder can be large.
+  for (const { path, file } of items) {
+    const bytes = await file.arrayBuffer().catch(() => {
+      throw new Failure(`Your browser cannot read ${path} any more. Choose the folder again.`);
+    });
+
+    if (hasPrivateKey(new Uint8Array(bytes))) {
+      throw new Failure(
+        `${path} has a private key. Nothing was uploaded. Take it out of the folder, and choose the folder again.`,
+      );
+    }
+  }
 };
 
 /** From a field that chooses a folder. Each path starts with the name of that folder. */

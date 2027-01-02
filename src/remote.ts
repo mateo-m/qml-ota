@@ -8,6 +8,7 @@ import { createConnection } from "./connection.js";
 import { type AgentHost, serveAgent } from "./mcp.js";
 import { Problem } from "./problem.js";
 import { listFiles } from "./publish.js";
+import { hasPrivateKey } from "./secret.js";
 import type { StoredFile } from "./storage.js";
 
 /** A change waits for the changes before it, and for the check of a whole version. */
@@ -72,7 +73,17 @@ export const serveRemoteAgent = ({ version, address, isReadOnly }: Options) => {
       makeLive: (revision) => call("make_live", { channel, revision }, true),
       turnOff: () => call("turn_off_updates", { channel }, true),
       upload: (version, source) => {
-        const files = (typeof source === "string" ? readFolder(source) : source).map(({ path, bytes }) => ({
+        const found = typeof source === "string" ? readFolder(source) : source;
+        const secret = found.find(({ bytes }) => hasPrivateKey(bytes));
+
+        if (secret) {
+          throw new Problem(
+            422,
+            `${secret.path} has a private key. Nothing was uploaded. Take it out of the folder first.`,
+          );
+        }
+
+        const files = found.map(({ path, bytes }) => ({
           path,
           content: Buffer.from(bytes).toString("base64"),
           encoding: "base64",
