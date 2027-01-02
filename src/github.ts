@@ -1,3 +1,4 @@
+import { readAtMost } from "./answer.js";
 import type { StorageConfig } from "./config.js";
 import { withDeadline } from "./deadline.js";
 import { Problem } from "./problem.js";
@@ -25,6 +26,19 @@ const CONFLICT = "Someone else changed the branch at the same moment. Try again.
 /** `current.json` and its copies have at most this size. */
 const RELEASE_BYTES = 1024;
 
+/** GitHub lists at most 7 MB of a tree. */
+const ANSWER_BYTES = 16 * 1024 * 1024;
+
+const REFUSAL_BYTES = 64 * 1024;
+
+const readMessage = (bytes: Uint8Array | null) => {
+  try {
+    return (JSON.parse(new TextDecoder().decode(bytes ?? undefined)) as { message?: string }).message;
+  } catch {
+    return undefined;
+  }
+};
+
 const readText = (bytes: Uint8Array) => {
   try {
     return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
@@ -42,7 +56,11 @@ export const createGitHubStorage = ({ repository, branch = "gh-pages", path: fol
 
   const ref = `heads/${branch.split("/").map(encodeURIComponent).join("/")}`;
 
-  const send = (path: string, init: { method?: string; body?: string } = {}, accept = "application/vnd.github+json") =>
+  const send = (
+    path: string,
+    init: { method?: string; body?: string } = {},
+    { accept = "application/vnd.github+json", most = ANSWER_BYTES } = {},
+  ) =>
     withDeadline({ host: "GitHub", changes: init.body?.length ?? 0 }, async (signal) => {
       const response = await fetch(root + path, {
         ...init,
@@ -55,13 +73,19 @@ export const createGitHubStorage = ({ repository, branch = "gh-pages", path: fol
         },
       });
 
-      if (response.ok) return response.bytes();
+      if (response.ok) {
+        const bytes = await readAtMost(response, most);
 
-      const { message = response.statusText } = (await response.json().catch(() => ({}))) as { message?: string };
+        if (bytes) return bytes;
+
+        throw new Problem(502, `GitHub sent too much for ${repository}`);
+      }
 
       if (init.method === "PATCH" && response.status === 422) {
         throw new Problem(409, CONFLICT);
       }
+
+      const message = readMessage(await readAtMost(response, REFUSAL_BYTES)) ?? response.statusText;
 
       throw new Problem(502, `GitHub refused the request for ${repository}: ${message} (${response.status})`);
     });
@@ -75,12 +99,12 @@ export const createGitHubStorage = ({ repository, branch = "gh-pages", path: fol
 
   const readHead = async () => (await get<{ object: { sha: string } }>(`/git/ref/${ref}`)).object.sha;
 
-  const readBlob = async (sha: string) => {
+  const readBlob = async ({ sha, size }: { readonly sha: string; readonly size: number }) => {
     const known = releases.get(sha);
 
     if (known) return known;
 
-    const bytes = await send(`/git/blobs/${sha}`, {}, "application/vnd.github.raw+json");
+    const bytes = await send(`/git/blobs/${sha}`, {}, { accept: "application/vnd.github.raw+json", most: size });
 
     if (bytes.length <= RELEASE_BYTES) releases.set(sha, bytes);
 
@@ -116,7 +140,7 @@ export const createGitHubStorage = ({ repository, branch = "gh-pages", path: fol
       read: async (path, most = Number.POSITIVE_INFINITY) => {
         const blob = blobs.get(path);
 
-        return blob && blob.size <= most ? readBlob(blob.sha) : null;
+        return blob && blob.size <= most ? readBlob(blob) : null;
       },
     };
 

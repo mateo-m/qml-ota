@@ -176,6 +176,39 @@ describe("the github storage", () => {
   });
 });
 
+test("the github storage stops an answer without an end", async () => {
+  let status = 200;
+  const broken = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: ({ url }) => {
+      if (url.includes("/git/ref/")) return Response.json({ object: { sha: "a" } });
+      if (url.includes("/git/trees/")) {
+        return Response.json({ tree: [{ path: "updates/clock/icon.svg", type: "blob", sha: "b", size: 5 }] });
+      }
+
+      return new Response(answerEndlessly().body, { status });
+    },
+  });
+  const { GITHUB_API_URL } = process.env;
+
+  process.env.GITHUB_API_URL = broken.url.origin;
+
+  const storage = createStorage({ type: "github", repository: "octocat/updates", path: "updates/clock" });
+
+  process.env.GITHUB_API_URL = GITHUB_API_URL;
+
+  try {
+    const snapshot = await storage.open();
+
+    expect(await snapshot.read("icon.svg").catch(String)).toContain("GitHub sent too much for octocat/updates");
+    status = 500;
+    expect(await snapshot.read("icon.svg").catch(String)).toContain("Internal Server Error (500)");
+  } finally {
+    await broken.stop(true);
+  }
+});
+
 describe("a host of files that stops in the middle", () => {
   const ANSWERS = {
     "before its answer": () => new Promise<Response>(() => undefined),
@@ -268,6 +301,31 @@ describe("the s3 storage", () => {
       );
     } finally {
       await strict.stop(true);
+    }
+  });
+
+  test.each(Object.entries(changes))("does not wait for an answer without an end (%s)", async (_, change) => {
+    const stopped = Promise.withResolvers<string>();
+    let status = 200;
+    const broken = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: ({ signal }) => {
+        signal.addEventListener("abort", () => stopped.resolve("stopped"));
+
+        return new Response(answerEndlessly().body, { status });
+      },
+    });
+
+    try {
+      const storage = openStorage(broken.url.origin);
+
+      await change(storage);
+      expect(await Promise.race([stopped.promise, Bun.sleep(1000)])).toBe("stopped");
+      status = 500;
+      expect(await change(storage).catch(String)).toContain("The S3 storage refused the change: Internal Server Error");
+    } finally {
+      await broken.stop(true);
     }
   });
 

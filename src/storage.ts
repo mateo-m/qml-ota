@@ -12,6 +12,9 @@ import { runEach } from "./queue.js";
 /** An address for one change works for as long as the change can take. */
 const LINK_SECONDS = 5 * 60;
 
+/** S3 answers a change with nothing, or with a short reason against it. */
+const ANSWER_BYTES = 64 * 1024;
+
 export type StoredFile = { readonly path: string; readonly bytes: Uint8Array };
 
 /** The files of a channel at one moment. Paths have forward slashes and start at the channel. */
@@ -65,11 +68,11 @@ const createS3Storage = (bucket: string, folder: string): Storage => {
     withDeadline({ host, changes }, async (signal) => {
       const address = client.presign(prefix + path, { method: init.method, expiresIn: LINK_SECONDS });
       const response = await fetch(address, { ...init, signal, headers: { "content-type": Bun.file(path).type } });
-      const answer = await response.text();
+      const answer = await readAtMost(response, ANSWER_BYTES);
 
       if (response.ok) return;
 
-      const reason = /<Code>([^<]+)/.exec(answer)?.[1] ?? response.statusText;
+      const reason = /<Code>([^<]+)/.exec(answer?.toString() ?? "")?.[1] ?? response.statusText;
 
       throw new Problem(502, `${host} refused the change: ${reason} (${response.status})`);
     });
