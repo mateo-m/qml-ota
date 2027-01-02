@@ -321,8 +321,8 @@ export const manageChannel = (
       const before = await readCurrent(snapshot);
       const after = giveShare(before, release, share);
 
-      // Some devices have it already, so the host passed the check before.
-      if (!isSame(before.rollout, release)) await checkHost(snapshot, revision);
+      // Another percentage is no new version for the host. But `quilm publish` starts a rollout without a check, so all devices wait for one.
+      if (share === 100 || !isSame(before.rollout, release)) await checkHost(snapshot, revision);
       await runAlone(async () => {
         const latest = await storage.open();
 

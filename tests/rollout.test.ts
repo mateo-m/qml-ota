@@ -286,6 +286,7 @@ describe("a channel with its host", () => {
     expect(asked).toEqual([]);
     expect(await read()).toMatchObject({ rollout: ["1.0.2", 50] });
     await channel.makeLive(revision, 100);
+    expect(asked).toContain(`/clock/${revision}/Root.qml`);
     expect(await read()).toMatchObject({ live: "1.0.2", rollout: null });
     await expect(channel.stopRollout()).rejects.toThrow("This channel has no rollout.");
 
@@ -294,6 +295,16 @@ describe("a channel with its host", () => {
     await channel.stopRollout();
     expect(await read()).toMatchObject({ live: "1.0.2", rollout: null });
     await expect(channel.makeLive(third, 0)).rejects.toThrow("The share must be");
+  });
+
+  test("does not give a rollout to all devices when the host does not serve it", async () => {
+    publish("1.0.1");
+
+    const { revision } = publish("1.0.2", 10);
+
+    server.reload({ fetch: () => new Response("", { status: 404 }) });
+    await expect(open().makeLive(revision, 100)).rejects.toThrow("The host does not serve all files");
+    expect(JSON.parse(readText("current.json"))).toMatchObject({ version: "1.0.1", rollout: { share: 10 } });
   });
 
   test("turns off a rollout without a live version, with both ways", async () => {
