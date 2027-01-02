@@ -422,9 +422,11 @@ export const webhook = sqliteTable(
     isOn: integer("is_on", { mode: "boolean" }).notNull().default(true),
     /** Encrypted, see `vault.ts`. */
     secret: text("secret").notNull(),
-    /** The secret before this one, which signs too for a while. */
-    oldSecret: text("old_secret"),
-    oldSecretUntil: time("old_secret_until"),
+    /** The secrets before this one, encrypted too. They sign as well for a while. */
+    oldSecrets: text("old_secrets", { mode: "json" })
+      .$type<readonly { readonly secret: string; readonly until: number }[]>()
+      .notNull()
+      .default([]),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

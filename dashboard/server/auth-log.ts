@@ -2,9 +2,9 @@ import { eq, type SQL } from "drizzle-orm";
 
 import { WRITE } from "../../src/access.js";
 import { endImpersonations, listPasskeys } from "./accounts.ts";
-import { endOtherAccess, findConnection, setConsentOrganization } from "./apps.ts";
+import { endOtherAccess, findConnection, selectSameReach, setConsentOrganization } from "./apps.ts";
 import { APP_AUTH, type Auth, AUTH_PATH } from "./auth.ts";
-import type { Database } from "./database.ts";
+import { type Database, runTogether } from "./database.ts";
 import { logAccount } from "./log.ts";
 import { passkey, user, verification } from "./schema.ts";
 import { readVisitor } from "./visitor.ts";
@@ -134,7 +134,9 @@ export const createAuthLog = (auth: Auth, database: Database) => {
     const passkeys = signedIn ? listPasskeys(database, signedIn.id) : [];
     const clientId = new URLSearchParams(values.oauth_query).get("client_id") ?? "";
 
-    if (viewer && path === "/oauth2/consent") await endOtherAccess(database, clientId, viewer);
+    const isConsent = path === "/oauth2/consent" && values.accept === true;
+    // Better Auth writes the consent itself, and after that nobody can see what the app opened before.
+    const isSameReach = viewer !== null && isConsent && (await selectSameReach(database, clientId, viewer)).length > 0;
 
     const answer = await auth.handler(request);
     const actor = signedIn && { userId: signedIn.id, person: signedIn.name, email: signedIn.email, ...visitor };
@@ -152,10 +154,13 @@ export const createAuthLog = (auth: Auth, database: Database) => {
     } else if (actor && answer.ok && isChange(path)) {
       if (path === "/change-password") endImpersonations(database, actor.userId);
       logAccount(database, { action: CHANGES[path], ...actor });
-    } else if (viewer && actor && answer.ok && path === "/oauth2/consent") {
-      await setConsentOrganization(database, clientId, viewer);
+    } else if (viewer && actor && answer.ok && isConsent) {
+      await runTogether(database, [
+        ...endOtherAccess(database, clientId, viewer, { sessionId: current.session.id, isSameReach }),
+        setConsentOrganization(database, clientId, viewer),
+      ]);
 
-      const connection = values.accept ? findConnection(database, clientId, actor.userId) : null;
+      const connection = findConnection(database, clientId, actor.userId);
 
       if (connection) {
         const detail = connection.scopes.includes(WRITE) ? "change" : "read";

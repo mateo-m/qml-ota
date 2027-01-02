@@ -52,21 +52,25 @@ export const removePicture = (database: Database, owner: Owner) =>
 
 /** The picture, when the viewer meets its person or its organization on a page. The menu shows a locked organization. */
 export const readPicture = (database: Database, id: string, viewer: Opened) => {
-  const opened = listAccess(database, viewer).map(({ id }) => id);
-  const locked = listLocked(database, viewer).map(({ id }) => id);
-  const isShared = or(
-    inArray(picture.organizationId, [...opened, ...locked]),
-    exists(
-      database
-        .select({ id: member.id })
-        .from(member)
-        .where(and(eq(member.userId, picture.userId), inArray(member.organizationId, opened))),
-    ),
-  );
+  const isShown = () => {
+    const opened = listAccess(database, viewer).map(({ id }) => id);
+    const locked = listLocked(database, viewer).map(({ id }) => id);
+
+    return or(
+      eq(picture.userId, viewer.id),
+      inArray(picture.organizationId, [...opened, ...locked]),
+      exists(
+        database
+          .select({ id: member.id })
+          .from(member)
+          .where(and(eq(member.userId, picture.userId), inArray(member.organizationId, opened))),
+      ),
+    );
+  };
   const found = database
     .select({ bytes: picture.bytes })
     .from(picture)
-    .where(and(eq(picture.id, id), viewer.isAdmin ? undefined : or(eq(picture.userId, viewer.id), isShared)))
+    .where(and(eq(picture.id, id), viewer.isAdmin ? undefined : isShown()))
     .get();
 
   if (!found) throw new Problem(404, "This picture does not exist.");

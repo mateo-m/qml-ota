@@ -2,6 +2,7 @@ import { mutationOptions, type QueryClient, queryOptions } from "@tanstack/svelt
 
 import { api, Failure, NO_ANSWER, readAnswer } from "./api.ts";
 import { auth, readAuthAnswer } from "./auth.ts";
+import { invitationQuery } from "./join.ts";
 import { logKeys } from "./log.ts";
 import { refreshSession } from "./session.ts";
 
@@ -58,25 +59,29 @@ export const removeSsoMutation = (slug: string) =>
 
 const RETURN = "sso-return";
 
-/** Where the person was before they went to their provider. */
-export const takeReturn = () => {
+/** Where the person was before they went to their provider. The start page is no place of its own. */
+export const takeReturn = (fallback = "/") => {
   const address = sessionStorage.getItem(RETURN);
 
   sessionStorage.removeItem(RETURN);
 
-  return address ?? "/";
+  return address === null || address === "/" ? fallback : address;
 };
 
-/** Sends the person to the sign-in page of their organization. */
+/** Sends the person to the sign-in page of their organization. Members can name it, whatever their address is. */
 export const startSsoMutation = mutationOptions({
-  mutationFn: async (email: string) => {
+  mutationFn: async (body: { email: string } | { organization: string }, { client }) => {
     const answer = await readAuthAnswer(
-      auth.$fetch<{ url: string }>("/sso/start", { method: "POST", body: { email } }),
+      auth.$fetch<{ url: string; organization: string }>("/sso/start", { method: "POST", body }),
     );
 
     if (answer === null) throw new Failure(NO_ANSWER);
-    // An invitation ends with the sign-in, so there is no way back to it.
-    if (location.search.includes("invitation=")) sessionStorage.removeItem(RETURN);
+
+    const id = new URLSearchParams(location.search).get("invitation");
+    const invited = id === null ? undefined : client.getQueryData(invitationQuery(id).queryKey)?.slug;
+
+    // An invitation to this organization ends with the sign-in, so there is no way back to it.
+    if (invited === answer.organization) sessionStorage.removeItem(RETURN);
     else sessionStorage.setItem(RETURN, `${location.pathname}${location.search}`);
     location.assign(answer.url);
   },

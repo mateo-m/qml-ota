@@ -383,9 +383,10 @@ describe("a webhook", () => {
     await dashboard.upload("1.0.1");
     await receiver.waitFor(1);
     await dashboard.owner.send("PUT", `${PATH}/${id}/on`, { isOn: false });
-    expect(await list(id)).toMatchObject([{ status: "failed", problem: "Someone turned the webhook off." }]);
+    // It can still arrive.
+    expect(await list(id)).toMatchObject([{ status: "waiting", problem: null }]);
     held.resolve();
-    await Bun.sleep(50);
+    expect(await waitForStatus(id, "failed")).toMatchObject({ problem: "Someone turned the webhook off." });
     await dashboard.owner.send("PUT", `${PATH}/${id}/on`, { isOn: true });
     setTime(new Date());
     await dashboard.webhooks.deliverDue();
@@ -407,6 +408,47 @@ describe("a webhook", () => {
     await dashboard.owner.send("PUT", `${PATH}/${id}/on`, { isOn: false });
     held.resolve();
     expect(await waitForStatus(id, "delivered")).toMatchObject({ answer: 200, problem: null });
+  });
+
+  test("does not get a message that a change added at the moment someone turned it off", async () => {
+    const { id } = await add();
+    const late = { id: "msg_late", webhookId: id, event: "version.live", body: "{}", nextAt: new Date(0) } as const;
+
+    await dashboard.owner.send("PUT", `${PATH}/${id}/on`, { isOn: false });
+    await dashboard.database.insert(delivery).values({ ...late, status: "waiting" });
+    await dashboard.owner.send("PUT", `${PATH}/${id}/on`, { isOn: true });
+    await dashboard.webhooks.deliverDue();
+    expect(receiver.received).toHaveLength(0);
+    expect(await list(id)).toMatchObject([{ status: "failed", problem: "Someone turned the webhook off." }]);
+  });
+
+  test("shows the result of the last time, not of an earlier one that answers late", async () => {
+    const { id } = await add();
+    const late = Promise.withResolvers<Response>();
+    const held = Promise.withResolvers<Response>();
+    const send = (path = "") => dashboard.owner.send("POST", `${PATH}/${id}/deliveries${path}`);
+
+    receiver.setAnswer(() => late.promise);
+
+    const first = send();
+
+    await receiver.waitFor(1);
+    setTime(new Date(0));
+    receiver.setAnswer(() => new Response(null, { status: 500 }));
+    await dashboard.webhooks.deliverDue();
+
+    const failed = await waitForStatus(id, "failed");
+
+    receiver.setAnswer(() => held.promise);
+
+    const again = send(`/${failed.id}`);
+
+    await receiver.waitFor(3);
+    late.resolve(new Response("ok"));
+    await first;
+    expect(await list(id)).toMatchObject([{ status: "waiting" }]);
+    held.resolve(new Response(null, { status: 404 }));
+    expect(await readJson<Shown>(again)).toMatchObject({ status: "failed", answer: 404 });
   });
 
   test("can be turned off, and then gets nothing", async () => {
@@ -451,6 +493,54 @@ describe("a webhook", () => {
     expect(dashboard.database.select().from(delivery).all().length).toBeLessThanOrEqual(MOST_DELIVERIES + 1);
   });
 
+  test("keeps the last deliveries also when many are from the same moment", async () => {
+    const { id } = await add();
+    const createdAt = new Date(Date.now() - 1000);
+
+    await dashboard.database.insert(delivery).values(
+      Array.from({ length: MOST_DELIVERIES + 5 }, (_, index) => ({
+        id: `msg_${index}`,
+        webhookId: id,
+        event: "version.live" as const,
+        body: "{}",
+        status: "delivered" as const,
+        nextAt: createdAt,
+        createdAt,
+      })),
+    );
+
+    const sent = await readJson<Shown>(dashboard.owner.send("POST", `${PATH}/${id}/deliveries`));
+    const shown = await list(id);
+
+    expect(shown[0]?.id).toBe(sent.id);
+    expect(shown).toHaveLength(MOST_DELIVERIES);
+    expect(dashboard.database.select().from(delivery).all()).toHaveLength(MOST_DELIVERIES);
+  });
+
+  test("signs with each old secret for a day, also after two changes", async () => {
+    const { id, secret } = await add();
+    const replace = () => readJson<{ secret: string }>(dashboard.owner.send("POST", `${PATH}/${id}/secret`));
+    const secrets = [secret, (await replace()).secret, (await replace()).secret].reverse();
+
+    await dashboard.owner.send("POST", `${PATH}/${id}/deliveries`);
+
+    const [message] = receiver.received;
+
+    if (!message) throw new Error("There is no message.");
+    expect(message.headers.get("webhook-signature")?.split(" ")).toEqual(
+      secrets.map((secret) => sign(secret, message)),
+    );
+  });
+
+  test("gives only one new secret when two people replace it at the same moment", async () => {
+    const { id } = await add();
+    const answers = await Promise.all(
+      Array.from({ length: 2 }, () => dashboard.owner.send("POST", `${PATH}/${id}/secret`)),
+    );
+
+    expect(answers.map(({ status }) => status).toSorted()).toEqual([200, 409]);
+  });
+
   test("shows its secret once, and signs with the old one too after a change", async () => {
     const { id, secret } = await add();
     const replaced = await readJson<{ secret: string }>(dashboard.owner.send("POST", `${PATH}/${id}/secret`));
@@ -463,17 +553,22 @@ describe("a webhook", () => {
     expect(message?.headers.get("webhook-signature")?.split(" ")).toEqual(
       [replaced.secret, secret].map((secret) => sign(secret, message ?? { headers: new Headers(), text: "" })),
     );
-    dashboard.database.update(webhook).set({ oldSecretUntil: new Date() }).run();
+
+    const [stored] = dashboard.database.select().from(webhook).all();
+    const oldSecrets = (stored?.oldSecrets ?? []).map(({ secret }) => ({ secret, until: Date.now() }));
+
+    expect(oldSecrets).toHaveLength(1);
+    dashboard.database.update(webhook).set({ oldSecrets }).run();
     await dashboard.owner.send("POST", `${PATH}/${id}/deliveries`);
     expect(receiver.received[1]?.headers.get("webhook-signature")?.split(" ")).toHaveLength(1);
 
     const shown = await (await dashboard.owner.send("GET", PATH)).text();
-    const stored = JSON.stringify(dashboard.database.select().from(webhook).all());
+    const rows = JSON.stringify(dashboard.database.select().from(webhook).all());
 
     expect(shown).not.toMatch(/secret/i);
     for (const text of [secret, replaced.secret]) {
-      expect(stored).not.toContain(text);
-      expect(stored).not.toContain(text.replace("whsec_", ""));
+      expect(rows).not.toContain(text);
+      expect(rows).not.toContain(text.replace("whsec_", ""));
     }
   });
 

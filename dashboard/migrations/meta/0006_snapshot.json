@@ -2877,19 +2877,13 @@
           "notNull": true,
           "autoincrement": false
         },
-        "old_secret": {
-          "name": "old_secret",
+        "old_secrets": {
+          "name": "old_secrets",
           "type": "text",
           "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "old_secret_until": {
-          "name": "old_secret_until",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'[]'"
         },
         "created_at": {
           "name": "created_at",

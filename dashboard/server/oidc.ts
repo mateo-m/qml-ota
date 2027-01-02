@@ -102,7 +102,8 @@ export const createSignInAddress = async (
   clientId: string,
   { state, nonce, verifier }: Attempt,
   redirect: string,
-  email: string,
+  /** Who signs in, when that is known. */
+  email: string | null,
 ) => {
   const address = new URL(authorizationUrl);
   const challenge = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
@@ -116,7 +117,7 @@ export const createSignInAddress = async (
     nonce,
     code_challenge: encode(new Uint8Array(challenge)),
     code_challenge_method: "S256",
-    login_hint: email,
+    ...(email !== null && { login_hint: email }),
   })) {
     address.searchParams.set(name, value);
   }

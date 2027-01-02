@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, inArray, lte, ne, notExists, notInArray, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, lte, ne, notExists, notInArray, or, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 
 import { Problem } from "../../src/problem.js";
@@ -21,6 +21,9 @@ const WAITS_MS = [MINUTE_MS, 5 * MINUTE_MS, 30 * MINUTE_MS, 2 * HOUR_MS, 5 * HOU
 const LEASE_MS = MINUTE_MS;
 
 const OLD_SECRET_MS = 24 * HOUR_MS;
+
+/** Each one makes the signature longer, and a receiver limits the size of the headers. */
+const MOST_OLD_SECRETS = 10;
 
 /** One slow receiver must not hold up all others, and many must not take all connections. All runs share this. */
 const MOST_AT_ONCE = 50;
@@ -64,6 +67,9 @@ const sign = async (secret: string, text: string) => {
 /** An address can hold a token, and more people read the log than see the webhooks. */
 const getName = (url: string) => new URL(url).host;
 
+const getValid = (secrets: (typeof webhook.$inferSelect)["oldSecrets"]) =>
+  secrets.filter(({ until }) => until > Date.now());
+
 const deliveryShown = {
   id: delivery.id,
   event: delivery.event,
@@ -89,6 +95,35 @@ export const createWebhooks = ({ database, vault, outside }: Options) => {
   const isDue = () => and(inArray(delivery.status, ["waiting", "sending"]), lte(delivery.nextAt, new Date()));
 
   const isFinished = () => notInArray(delivery.status, ["waiting", "sending"]);
+
+  /**
+   * Ends what waits for a webhook that is off, because old news would surprise a receiver that comes back after a week.
+   * A message that is on its way can still arrive, so that one ends when its result is known.
+   */
+  const endWaiting = () =>
+    database
+      .update(delivery)
+      .set({ status: "failed", answer: null, problem: "Someone turned the webhook off." })
+      .where(
+        and(
+          or(eq(delivery.status, "waiting"), and(eq(delivery.status, "sending"), lte(delivery.nextAt, new Date()))),
+          inArray(delivery.webhookId, database.select({ id: webhook.id }).from(webhook).where(eq(webhook.isOn, false))),
+        ),
+      );
+
+  const newest = () => [desc(delivery.createdAt), desc(delivery.id)];
+
+  const prune = async (webhookId: string) => {
+    const which = and(eq(delivery.webhookId, webhookId), isFinished());
+    const kept = database
+      .select({ id: delivery.id })
+      .from(delivery)
+      .where(which)
+      .orderBy(...newest())
+      .limit(MOST_DELIVERIES);
+
+    await database.delete(delivery).where(and(which, notInArray(delivery.id, kept)));
+  };
 
   /** A receiver gets one message at a time. */
   const isFree = () =>
@@ -135,9 +170,9 @@ export const createWebhooks = ({ database, vault, outside }: Options) => {
 
     if (!found) throw new Problem(404, "This webhook does not exist any more.");
 
-    const { url, secret, oldSecret, oldSecretUntil } = found;
+    const { url, secret, oldSecrets } = found;
     const timestamp = Math.floor(Date.now() / 1000);
-    const secrets = [secret, ...(oldSecret && oldSecretUntil && oldSecretUntil > new Date() ? [oldSecret] : [])];
+    const secrets = [secret, ...getValid(oldSecrets).map(({ secret }) => secret)];
     const signatures = await Promise.all(
       secrets.map(async (secret) => sign(await vault.decrypt(PURPOSE, secret), `${id}.${timestamp}.${body}`)),
     );
@@ -167,26 +202,32 @@ export const createWebhooks = ({ database, vault, outside }: Options) => {
     const isDelivered = answer !== null && answer >= 200 && answer < 300;
     const wait = claimed.event === "test" ? undefined : WAITS_MS[claimed.attempts - 1];
 
-    await database
-      .update(delivery)
-      .set({
-        answer,
-        problem,
-        status: isDelivered ? "delivered" : wait === undefined ? "failed" : "waiting",
-        nextAt: new Date(Date.now() + (wait ?? 0)),
-      })
-      .where(
-        and(
-          eq(delivery.id, claimed.id),
-          eq(delivery.attempts, claimed.attempts),
-          // Someone can turn the webhook off in the meantime. That ends the delivery, unless it arrives after all.
-          isDelivered ? undefined : eq(delivery.status, "sending"),
+    await runTogether(database, [
+      database
+        .update(delivery)
+        .set({
+          answer,
+          problem,
+          status: isDelivered ? "delivered" : wait === undefined ? "failed" : "waiting",
+          nextAt: new Date(Date.now() + (wait ?? 0)),
+        })
+        .where(
+          and(
+            eq(delivery.id, claimed.id),
+            eq(delivery.status, "sending"),
+            eq(delivery.attempts, claimed.attempts),
+            // Someone can send it again after the lease, which counts the attempts from the start.
+            eq(delivery.nextAt, claimed.nextAt),
+          ),
         ),
-      );
+      endWaiting(),
+    ]);
   };
 
   /** Sends all that is due. A timer calls it, or a cron, and several runs can overlap. */
   const deliverDue = async () => {
+    await endWaiting();
+
     const due = await database
       .selectDistinct({ id: delivery.webhookId })
       .from(delivery)
@@ -199,6 +240,7 @@ export const createWebhooks = ({ database, vault, outside }: Options) => {
         const which = eq(delivery.webhookId, id);
 
         for (let claimed = await claim(which); claimed; claimed = await claim(which)) await attempt(claimed);
+        await prune(id);
       }),
     );
   };
@@ -206,7 +248,6 @@ export const createWebhooks = ({ database, vault, outside }: Options) => {
   const add = async (webhookId: string, event: DeliveredEvent, data: object) => {
     const now = new Date();
     const id = `msg_${crypto.randomUUID()}`;
-    const isOfWebhook = eq(delivery.webhookId, webhookId);
 
     await database.insert(delivery).values({
       id,
@@ -216,18 +257,6 @@ export const createWebhooks = ({ database, vault, outside }: Options) => {
       status: "waiting",
       nextAt: now,
     });
-
-    const [extra] = await database
-      .select({ createdAt: delivery.createdAt })
-      .from(delivery)
-      .where(and(isOfWebhook, isFinished()))
-      .orderBy(desc(delivery.createdAt))
-      .limit(1)
-      .offset(MOST_DELIVERIES);
-
-    if (extra) {
-      await database.delete(delivery).where(and(isOfWebhook, isFinished(), lte(delivery.createdAt, extra.createdAt)));
-    }
 
     return id;
   };
@@ -276,7 +305,7 @@ export const createWebhooks = ({ database, vault, outside }: Options) => {
       .select(deliveryShown)
       .from(delivery)
       .where(eq(delivery.webhookId, webhookId))
-      .orderBy(desc(delivery.createdAt))
+      .orderBy(...newest())
       .limit(rows);
 
   const deliverNow = async (id: string) => {
@@ -284,11 +313,18 @@ export const createWebhooks = ({ database, vault, outside }: Options) => {
 
     if (claimed) await attempt(claimed);
 
-    const [sent] = await database.select(deliveryShown).from(delivery).where(eq(delivery.id, id));
+    const [sent] = await database
+      .select({ webhookId: delivery.webhookId, ...deliveryShown })
+      .from(delivery)
+      .where(eq(delivery.id, id));
 
     if (!sent) throw new Problem(404, "This delivery does not exist any more.");
 
-    return showDelivery(sent);
+    const { webhookId, ...shown } = sent;
+
+    await prune(webhookId);
+
+    return showDelivery(shown);
   };
 
   const openOn = async (viewer: Viewer, id: string) => {
@@ -363,30 +399,33 @@ export const createWebhooks = ({ database, vault, outside }: Options) => {
 
       if (isOn === before) return;
 
-      await database.update(webhook).set({ isOn }).where(eq(webhook.id, id));
-      // Old news would surprise a receiver that comes back after a week.
-      if (!isOn) {
-        await database
-          .update(delivery)
-          .set({ status: "failed", answer: null, problem: "Someone turned the webhook off." })
-          .where(and(eq(delivery.webhookId, id), inArray(delivery.status, ["waiting", "sending"])));
-      }
+      const change = database.update(webhook).set({ isOn }).where(eq(webhook.id, id));
+
+      // A change of a channel can add a message at the moment it goes off, so what waits ends before it goes on too.
+      await runTogether(database, isOn ? [endWaiting(), change] : [change, endWaiting()]);
+      await prune(id);
       log(viewer, isOn ? "webhook-on" : "webhook-off", url);
     },
 
-    /** The old secret signs too for a day, so the receiver can change to the new one without a gap. */
+    /** The old ones sign too for a day, so the receiver can change to the new one without a gap. */
     replaceSecret: async (viewer: Viewer, id: string) => {
-      const { url, secret: oldSecret } = await find(viewer, id);
+      const { url, secret: before, oldSecrets } = await find(viewer, id);
       const secret = createSecret();
-
-      await database
+      const replaced = await database
         .update(webhook)
         .set({
           secret: await vault.encrypt(PURPOSE, secret),
-          oldSecret,
-          oldSecretUntil: new Date(Date.now() + OLD_SECRET_MS),
+          oldSecrets: [{ secret: before, until: Date.now() + OLD_SECRET_MS }, ...getValid(oldSecrets)].slice(
+            0,
+            MOST_OLD_SECRETS,
+          ),
         })
-        .where(eq(webhook.id, id));
+        .where(and(eq(webhook.id, id), eq(webhook.secret, before)))
+        .returning({ id: webhook.id });
+
+      if (replaced.length === 0) {
+        throw new Problem(409, "Someone else replaced the secret at the same moment. Use theirs, or replace it again.");
+      }
       log(viewer, "webhook-secret-replaced", url);
 
       return { secret };

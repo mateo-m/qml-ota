@@ -165,6 +165,7 @@ export const createApp = ({ database, url, secret, vault, outside, channels, web
 
     return {
       id: user.id,
+      sessionId: id,
       name: user.name,
       email: user.email,
       hasTwoSteps: user.twoFactorEnabled === true,
@@ -251,6 +252,12 @@ export const createApp = ({ database, url, secret, vault, outside, channels, web
 
   const openOrganization = async (call: Call, slug: string, ability?: Ability) =>
     findMembership(await openAccount(call), slug, "This organization does not exist, or you are not in it.", ability);
+
+  const openSso = async (call: Call, slug: string) => {
+    const { sessionId } = await readUser(call.request);
+
+    return { ...(await openOrganization(call, slug)), sessionId };
+  };
 
   const openWebhooks = (call: Call, slug: string) => openOrganization(call, slug, "manage-webhooks");
 
@@ -374,9 +381,11 @@ export const createApp = ({ database, url, secret, vault, outside, channels, web
     .get("/api/auth/*", ({ request, server }) => answerAuth({ request, server }))
     .post("/api/auth/*", { parse: "none" }, ({ request, server }) => answerAuth({ request, server }))
     .get("/api/session", async ({ request }) => {
-      const user = await findUser(request);
+      const found = await findUser(request);
 
-      if (!user) return { status: "signed-out", isNew: !hasAdmins(database) } as const;
+      if (!found) return { status: "signed-out", isNew: !hasAdmins(database) } as const;
+
+      const { sessionId: _, ...user } = found;
 
       return {
         status: "signed-in",
@@ -645,20 +654,20 @@ export const createApp = ({ database, url, secret, vault, outside, channels, web
       return listOrganizationLog(database, organizationId, query.before);
     })
     .get("/api/organizations/:slug/sso", async ({ params, request, server }) =>
-      sso.read(await openOrganization({ request, server }, params.slug), params.slug),
+      sso.read(await openSso({ request, server }, params.slug), params.slug),
     )
     .put("/api/organizations/:slug/sso", { body: ssoValues }, async ({ params, body, request, server, status }) => {
-      await sso.save(await openOrganization({ request, server }, params.slug), body);
+      await sso.save(await openSso({ request, server }, params.slug), body);
 
       return status(204);
     })
     .delete("/api/organizations/:slug/sso", async ({ params, request, server, status }) => {
-      await sso.remove(await openOrganization({ request, server }, params.slug));
+      await sso.remove(await openSso({ request, server }, params.slug));
 
       return status(204);
     })
     .post("/api/organizations/:slug/sso/proof", async ({ params, request, server, status }) => {
-      await sso.prove(await openOrganization({ request, server }, params.slug));
+      await sso.prove(await openSso({ request, server }, params.slug));
 
       return status(204);
     })
@@ -666,7 +675,7 @@ export const createApp = ({ database, url, secret, vault, outside, channels, web
       "/api/organizations/:slug/sso/required",
       { body: t.Object({ isRequired: t.Boolean() }) },
       async ({ params, body, request, server, status }) => {
-        await sso.setRequired(await openOrganization({ request, server }, params.slug), body.isRequired);
+        await sso.setRequired(await openSso({ request, server }, params.slug), body.isRequired);
 
         return status(204);
       },

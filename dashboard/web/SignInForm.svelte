@@ -132,7 +132,7 @@
       action="Continue"
       sending="Opening your provider"
       mutation={start}
-      send={(values) => start.mutate(getText(values, "email"))}
+      send={(values) => start.mutate({ email: getText(values, "email") })}
     >
       <EmailField value={typed} isFixed={email !== undefined} />
     </Form>

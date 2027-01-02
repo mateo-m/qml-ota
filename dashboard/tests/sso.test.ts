@@ -7,6 +7,7 @@ import { getCallback, readDomain } from "../server/sso.ts";
 import { createAttempt, createSignInAddress, discover, readPerson } from "../server/oidc.ts";
 import {
   activity,
+  deviceCode,
   member,
   oauthAccessToken,
   oauthConsent,
@@ -66,8 +67,14 @@ let onLookup: () => Promise<unknown>;
 
 let quiet: { mockRestore: () => void };
 
+/** Better Auth counts the requests of an address for the whole run, so each test has its own. */
+let agentAddress = "";
+
+let tests = 0;
+
 beforeEach(async () => {
   host = createHost();
+  agentAddress = `10.3.${++tests >> 8}.${tests & 255}`;
   provider = createProvider();
   provider.setPerson(ADA);
   texts = new Map();
@@ -126,6 +133,9 @@ const require = (isRequired = true, browser: Browser = dashboard.owner) =>
   browser.send("PUT", `${PATH}/required`, { isRequired });
 
 const start = (browser: Browser, email = ADA.email) => browser.send("POST", "/api/auth/sso/start", { email });
+
+const startFor = (browser: Browser, organization: string) =>
+  browser.send("POST", "/api/auth/sso/start", { organization });
 
 /** Where the provider sends the browser. */
 const goToProvider = async (browser: Browser, email = ADA.email) => {
@@ -436,6 +446,47 @@ describe("two changes of the settings at the same moment", () => {
     expect((await prove()).status).toBe(409);
     expect((await readRow())?.provedDomain).toBeNull();
     expect(await readLog()).not.toContain("sso-domain-proved");
+  });
+
+  test("do not give a role that someone deletes", async () => {
+    await dashboard.send("POST", "/api/organizations/acme/roles", { name: "guest", abilities: [] });
+
+    const { roles } = await readJson<{ roles: { id: string; name: string }[] }>(
+      dashboard.send("GET", "/api/organizations/acme/people"),
+    );
+    const id = roles.find(({ name }) => name === "guest")?.id ?? "";
+    const answer = await saveDuring({ role: "guest" }, async () => {
+      expect((await dashboard.send("DELETE", `/api/organizations/acme/roles/${id}`)).ok).toBe(true);
+    });
+
+    expect(answer.status).toBe(409);
+    expect(await readRow()).toBeUndefined();
+  });
+
+  test("give a new person no role that an owner just took back", async () => {
+    await setUp({ role: "admin" });
+
+    const browser = dashboard.openBrowser();
+
+    interrupt(ssoLink, () => dashboard.database.update(sso).set({ role: "member" }).run());
+    expect(await signIn(browser)).toBe("expired");
+    expect(findUser(ADA.email)).toBeUndefined();
+    await signIn(browser);
+    expect((await readSession(browser)).organizations).toMatchObject([{ role: { name: "member" } }]);
+  });
+
+  test("do not take a domain from an organization that verified it in the meantime", async () => {
+    const path = "/api/organizations/globex/sso";
+
+    await save();
+    await save({}, dashboard.owner, path);
+    onLookup = async () => {
+      onLookup = async () => undefined;
+      expect((await prove()).status).toBe(204);
+    };
+    expect((await prove(dashboard.owner, path)).status).toBe(409);
+    expect((await readSettings()).connection?.isProved).toBe(true);
+    expect((await readSettings(dashboard.owner, path)).connection?.isProved).toBe(false);
   });
 
   test("let only the people of the verified domain in", async () => {
@@ -837,6 +888,32 @@ describe("someone who has an account", () => {
     expect((await readSession(ada)).status).toBe("signed-in");
   });
 
+  test("shares one person at the provider with nobody", async () => {
+    const bob = await dashboard.createPerson("member", "bob");
+
+    await setUp();
+
+    const { url } = await readJson<{ url: string }>(startFor(bob, "acme"));
+
+    expect(await comeBack(bob, provider.authorize(url))).toBe("confirm");
+    await openAda();
+    expect((await bob.send("POST", "/api/auth/sso/link", {})).status).toBe(410);
+    expect(countLinks()).toBe(1);
+  });
+
+  test("keeps all rights of a server admin after they connect it", async () => {
+    const ada = await createAda();
+
+    await dashboard.database.update(user).set({ role: "admin" }).where(eq(user.email, ADA.email));
+    await setUp();
+    await require();
+    await connectAda(ada);
+    expect(await readSession(ada)).toMatchObject({
+      user: { isAdmin: true },
+      organizations: [{ slug: "acme" }, { slug: "globex" }],
+    });
+  });
+
   test("does not join an organization by a link to the way back of someone else", async () => {
     await createAda();
     await setUp();
@@ -946,6 +1023,19 @@ describe("a hostile owner, who decides what the provider says,", () => {
     expect((await askAgent(token)).text).not.toContain("weather");
   });
 
+  test("keeps no session of the owner who changes the provider, except the one they use", async () => {
+    provider.setPerson({ ...ADA, sub: "octocat-1", email: ACCOUNT.email });
+    await comeBack(dashboard.owner, await goToProvider(dashboard.owner, ACCOUNT.email));
+    await dashboard.send("POST", "/api/auth/sso/link", {});
+
+    const attacker = dashboard.openBrowser();
+
+    expect(await comeBack(attacker, await goToProvider(attacker, ACCOUNT.email))).toBe("done");
+    await save({ clientId: "other" });
+    expect((await readSession(attacker)).status).toBe("signed-out");
+    expect((await readSession(dashboard.owner)).status).toBe("signed-in");
+  });
+
   test("loses the sessions, links and apps when the provider changes", async () => {
     await connectApp(inside);
     await save({ clientId: "other" });
@@ -1012,7 +1102,7 @@ const askForToken = async (clientId: string, values: Record<string, string>) => 
       headers: {
         "Content-Type": "application/x-www-form-urlencoded",
         "Content-Length": String(body.length),
-        "X-Forwarded-For": "10.3.0.1",
+        "X-Forwarded-For": agentAddress,
       },
       body,
     }),
@@ -1047,7 +1137,7 @@ const askAgent = async (token: string | undefined) => {
         Authorization: `Bearer ${token}`,
         "Content-Type": "application/json",
         "Content-Length": String(body.length),
-        "X-Forwarded-For": "10.3.0.1",
+        "X-Forwarded-For": agentAddress,
       },
       body,
     }),
@@ -1064,6 +1154,24 @@ const connectApp = async (browser: Browser, clientId?: string) => {
   expect(next).toBeString();
 
   return { id, token, next };
+};
+
+/** The code in the link that an agent shows. */
+const askForCode = async (clientId: string) => {
+  const body = new URLSearchParams({ client_id: clientId, scope: READ, resource: `${LOCAL}${AGENT_PATH}` }).toString();
+  const answer = await dashboard.app.handle(
+    new Request(`${LOCAL}/api/auth/device/code`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Content-Length": String(body.length),
+        "X-Forwarded-For": agentAddress,
+      },
+      body,
+    }),
+  );
+
+  return (await readJson<{ user_code: string }>(answer)).user_code;
 };
 
 describe("an app that was connected with single sign-on", () => {
@@ -1089,25 +1197,41 @@ describe("an app that was connected with single sign-on", () => {
 
   test("reaches only this organization with the link of an agent too", async () => {
     const id = await registerApp({ grant_types: ["urn:ietf:params:oauth:grant-type:device_code"] });
-    const body = new URLSearchParams({ client_id: id, scope: READ, resource: `${LOCAL}${AGENT_PATH}` }).toString();
-    const answer = await dashboard.app.handle(
-      new Request(`${LOCAL}/api/auth/device/code`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/x-www-form-urlencoded",
-          "Content-Length": String(body.length),
-          "X-Forwarded-For": "10.3.0.1",
-        },
-        body,
-      }),
-    );
-    const { user_code } = await readJson<{ user_code: string }>(answer);
+    const code = await askForCode(id);
 
-    expect((await inside.send("POST", `/api/codes/${user_code}`, { access: "read" })).ok).toBe(true);
+    expect((await inside.send("POST", `/api/codes/${code}`, { access: "read" })).ok).toBe(true);
 
     const [consent] = await dashboard.database.select().from(oauthConsent);
 
     expect(consent?.ssoOrganizationId).toBe(await getAcme());
+  });
+
+  test.each([
+    ["says no", { accept: false }],
+    ["sends something that is no request", { accept: true, oauth_query: "client_id=other" }],
+  ])("keeps what it opens when the person %s", async (_, values) => {
+    const { id, token } = await connectApp(ada);
+    const code = await allow(ada, id);
+    const oauth_query = await askToConnect(id);
+
+    await inside.send("POST", "/api/auth/oauth2/consent", { oauth_query, scope: READ, ...values });
+    expect((await askAgent(token)).text).toContain("weather");
+    expect((await tradeCode(id, code)).access_token).toBeString();
+
+    const [consent] = await dashboard.database.select().from(oauthConsent);
+
+    expect(consent?.ssoOrganizationId).toBeNull();
+  });
+
+  test("gets nothing from an earlier link when the person connects the same app again", async () => {
+    const id = await registerApp({
+      grant_types: ["authorization_code", "refresh_token", "urn:ietf:params:oauth:grant-type:device_code"],
+    });
+    const code = await askForCode(id);
+
+    expect((await inside.send("POST", `/api/codes/${code}`, { access: "read" })).ok).toBe(true);
+    await connectApp(ada, id);
+    expect(await dashboard.database.select().from(deviceCode)).toEqual([]);
   });
 
   test("gets nothing more when the person connects the same app the earlier way", async () => {
@@ -1297,6 +1421,38 @@ describe("only single sign-on", () => {
     await require(false);
     await signInWithPassword(ada, ADA.email);
     expect(await getSlugs(ada)).toEqual(["acme", "globex"]);
+  });
+
+  test("opens for a member whose address has another domain, with the account they have", async () => {
+    const bob = await dashboard.createPerson("member", "bob");
+
+    await dashboard.database.update(user).set({ email: "bob@example.net" }).where(eq(user.email, "bob@example.com"));
+    await setUp();
+    await require();
+    expect((await start(bob, "bob@example.net")).status).toBe(404);
+
+    const { url } = await readJson<{ url: string }>(startFor(bob, "acme"));
+
+    expect(new URL(url).searchParams.has("login_hint")).toBe(false);
+    provider.setPerson({ ...ADA, sub: "bob-1", email: "bob@example.com" });
+    expect(await comeBack(bob, provider.authorize(url))).toBe("confirm");
+    expect((await bob.send("POST", "/api/auth/sso/link", {})).status).toBe(200);
+    expect(await getSlugs(bob)).toEqual(["acme"]);
+
+    const browser = dashboard.openBrowser();
+
+    expect(await signIn(browser, { sub: "bob-1", email: "bob@example.com" }, "bob@example.com")).toBe("done");
+    expect((await readSession(browser)).user.name).toBe("bob");
+    expect(dashboard.database.select().from(user).all()).toHaveLength(2);
+  });
+
+  test("tells only the members that an organization has it", async () => {
+    const mallory = await dashboard.createPerson("member", "mallory", "globex");
+
+    await setUp();
+    for (const browser of [mallory, dashboard.openBrowser()]) {
+      for (const slug of ["acme", "unknown"]) expect((await startFor(browser, slug)).status).toBe(404);
+    }
   });
 
   test("hides the pictures of the people, but not the one of the organization", async () => {

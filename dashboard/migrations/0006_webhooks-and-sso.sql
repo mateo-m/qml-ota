@@ -49,8 +49,7 @@ CREATE TABLE `webhook` (
 	`events` text NOT NULL,
 	`is_on` integer DEFAULT true NOT NULL,
 	`secret` text NOT NULL,
-	`old_secret` text,
-	`old_secret_until` integer,
+	`old_secrets` text DEFAULT '[]' NOT NULL,
 	`created_at` integer NOT NULL,
 	`updated_at` integer NOT NULL,
 	FOREIGN KEY (`organization_id`) REFERENCES `organization`(`id`) ON UPDATE no action ON DELETE cascade

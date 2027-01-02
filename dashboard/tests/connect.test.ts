@@ -358,6 +358,19 @@ describe("a link", () => {
     expect(await listApps()).toMatchObject([{ canChange: false }]);
   });
 
+  test("takes only the first of two answers at the same moment", async () => {
+    const code = await askForLink(await openAgent());
+    const answers = await Promise.all([answer(code, "change"), answer(code, "none")]);
+
+    const isConnected = answers[0]?.status === 204;
+
+    expect(answers.map(({ status }) => status).toSorted()).toEqual([204, 404]);
+    expect(await listApps()).toHaveLength(isConnected ? 1 : 0);
+    expect(dashboard.database.select({ status: deviceCode.status }).from(deviceCode).all()).toEqual([
+      { status: isConnected ? "approved" : "denied" },
+    ]);
+  });
+
   test("needs the session of the person themselves, on the page of the dashboard", async () => {
     const code = await askForLink(await openAgent());
 

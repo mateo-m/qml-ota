@@ -1,17 +1,20 @@
-import { and, eq, exists, isNotNull, ne, notExists } from "drizzle-orm";
+import { and, eq, exists, isNotNull, ne, notExists, type SQL } from "drizzle-orm";
 
 import { Problem } from "../../src/problem.js";
+import { BUILT_IN } from "../shared/permissions.ts";
 import { TOKENS } from "./apps.ts";
 import { type Database, runTogether } from "./database.ts";
 import { logOrganization } from "./log.ts";
 import { discover } from "./oidc.ts";
 import { hasPeople } from "./organizations.ts";
 import type { Outside } from "./outside.ts";
-import { checkGiven, type Viewer } from "./roles.ts";
-import { oauthConsent, organization, session, sso, ssoLink } from "./schema.ts";
+import { checkGiven, type Viewer as Member } from "./roles.ts";
+import { oauthConsent, organization, organizationRole, session, sso, ssoLink } from "./schema.ts";
 import type { Vault } from "./vault.ts";
 
 export const SSO_PURPOSE = "client secret";
+
+type Viewer = Member & { readonly sessionId: string };
 
 const DOMAIN = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/;
 
@@ -73,7 +76,7 @@ export const createSso = ({ database, vault, outside, authUrl }: Options) => {
   };
 
   /** What the old provider said about people does not count for the next one. */
-  const endSignIns = (organizationId: string, actingUserId?: string) => [
+  const endSignIns = (organizationId: string, actingSessionId?: string) => [
     database.delete(ssoLink).where(eq(ssoLink.organizationId, organizationId)),
     // An app renews its access with its tokens alone, so they would come back with the next consent.
     ...TOKENS.map((table) =>
@@ -98,7 +101,7 @@ export const createSso = ({ database, vault, outside, authUrl }: Options) => {
       .where(
         and(
           eq(session.ssoOrganizationId, organizationId),
-          actingUserId === undefined ? undefined : ne(session.userId, actingUserId),
+          actingSessionId === undefined ? undefined : ne(session.id, actingSessionId),
         ),
       ),
   ];
@@ -128,7 +131,7 @@ export const createSso = ({ database, vault, outside, authUrl }: Options) => {
     save: async (viewer: Viewer, values: SsoValues) => {
       checkOwner(viewer);
 
-      const { organizationId, actor, userId } = viewer;
+      const { organizationId, actor, sessionId } = viewer;
       const before = await find(organizationId);
       const issuer = values.issuer.trim();
       const clientId = values.clientId.trim();
@@ -167,20 +170,31 @@ export const createSso = ({ database, vault, outside, authUrl }: Options) => {
             before && eq(sso.version, before.version),
             before && eq(sso.clientSecret, before.clientSecret),
             before && eq(sso.isRequired, before.isRequired),
+            before && eq(sso.role, before.role),
           ),
         );
+      const given = database
+        .select({ id: organizationRole.id })
+        .from(organizationRole)
+        .where(and(eq(organizationRole.organizationId, organizationId), eq(organizationRole.role, role)));
       const isSaved = await runTogether(
         database,
         [
           before
             ? database.update(sso).set(kept).where(eq(sso.organizationId, organizationId))
             : database.insert(sso).values({ organizationId, clientSecret: "", proof: "", version: "", ...kept }),
-          ...(isSameClient && isSameDomain ? [] : endSignIns(organizationId, userId)),
+          ...(isSameClient && isSameDomain ? [] : endSignIns(organizationId, sessionId)),
         ],
         database
           .select({ id: organization.id })
           .from(organization)
-          .where(and(eq(organization.id, organizationId), before ? exists(mine) : notExists(mine))),
+          .where(
+            and(
+              eq(organization.id, organizationId),
+              before ? exists(mine) : notExists(mine),
+              BUILT_IN.some(({ name }) => name === role) ? undefined : exists(given),
+            ),
+          ),
       );
 
       if (!isSaved) throw createConflict();
@@ -207,19 +221,24 @@ export const createSso = ({ database, vault, outside, authUrl }: Options) => {
 
       if (found.provedDomain !== null) return;
 
+      // The holder comes first, so one that verifies the domain during the look at the DNS does not lose it.
+      const [other] = await database.select().from(sso).where(eq(sso.provedDomain, domain));
       const texts = await outside.readTexts(name);
 
       if (!texts.includes(value)) {
         throw new Problem(422, "The DNS record is not there yet. It can take up to an hour. Then try again.");
       }
 
-      const [other] = await database.select().from(sso).where(eq(sso.provedDomain, domain));
-
       if (other && texts.includes(getRecord(other).value)) {
         throw new Problem(409, `Another organization of this dashboard uses ${domain}.`);
       }
 
       const isSame = and(eq(sso.organizationId, organizationId), eq(sso.proof, found.proof));
+      const selectHolder = (isHolder?: SQL) =>
+        database
+          .select({ id: sso.organizationId })
+          .from(sso)
+          .where(and(eq(sso.provedDomain, domain), isHolder));
 
       const isProved = await runTogether(
         database,
@@ -236,7 +255,18 @@ export const createSso = ({ database, vault, outside, authUrl }: Options) => {
             : []),
           database.update(sso).set({ provedDomain: domain }).where(isSame),
         ],
-        database.select({ id: sso.organizationId }).from(sso).where(isSame),
+        database
+          .select({ id: organization.id })
+          .from(organization)
+          .where(
+            and(
+              eq(organization.id, organizationId),
+              exists(database.select({ id: sso.organizationId }).from(sso).where(isSame)),
+              other
+                ? exists(selectHolder(and(eq(sso.organizationId, other.organizationId), eq(sso.proof, other.proof))))
+                : notExists(selectHolder()),
+            ),
+          ),
       );
 
       if (!isProved) throw createConflict();
@@ -269,12 +299,12 @@ export const createSso = ({ database, vault, outside, authUrl }: Options) => {
     remove: async (viewer: Viewer) => {
       checkOwner(viewer);
 
-      const { organizationId, actor, userId } = viewer;
+      const { organizationId, actor, sessionId } = viewer;
       const { issuer } = await read(viewer);
 
       await runTogether(database, [
         database.delete(sso).where(eq(sso.organizationId, organizationId)),
-        ...endSignIns(organizationId, userId),
+        ...endSignIns(organizationId, sessionId),
       ]);
       logOrganization(database, {
         organizationId,

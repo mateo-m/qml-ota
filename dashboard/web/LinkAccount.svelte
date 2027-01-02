@@ -10,7 +10,7 @@
   import Retry from "./Retry.svelte";
   import { sessionQuery, signOutMutation } from "./session.ts";
   import SignInForm from "./SignInForm.svelte";
-  import { cancelLinkMutation, confirmLinkMutation, ssoLinkQuery } from "./sso.ts";
+  import { cancelLinkMutation, confirmLinkMutation, ssoLinkQuery, takeReturn } from "./sso.ts";
 
   const link = createQuery(() => ssoLinkQuery);
   const session = createQuery(() => sessionQuery);
@@ -18,7 +18,8 @@
   const cancel = createMutation(() => cancelLinkMutation);
   const signOut = createMutation(() => signOutMutation);
 
-  const refuse = () => cancel.status === "pending" || cancel.mutate(undefined, { onSuccess: () => loadPlace("/") });
+  const refuse = () =>
+    cancel.status === "pending" || cancel.mutate(undefined, { onSuccess: () => loadPlace(takeReturn()) });
 </script>
 
 {#if link.data === undefined && link.error}
@@ -44,7 +45,8 @@
         action="Connect account"
         sending="Connecting account"
         mutation={confirm}
-        send={() => confirm.mutate(undefined, { onSuccess: (answer) => loadPlace(getPlace(answer?.slug ?? "")) })}
+        send={() =>
+          confirm.mutate(undefined, { onSuccess: (answer) => loadPlace(takeReturn(getPlace(answer?.slug ?? ""))) })}
       >
         <p>
           The provider of {organization} can then sign you in to this account. That way in opens only {organization}.

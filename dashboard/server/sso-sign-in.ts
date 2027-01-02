@@ -2,7 +2,7 @@ import type { GenericEndpointContext } from "@better-auth/core";
 import { APIError, createAuthEndpoint, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
 import { setSessionCookie } from "better-auth/cookies";
 import type { BetterAuthPlugin } from "better-auth/types";
-import { and, eq, exists, isNotNull, notExists } from "drizzle-orm";
+import { and, eq, exists, isNotNull, ne, notExists } from "drizzle-orm";
 
 import { Problem } from "../../src/problem.js";
 import { NAME } from "../shared/limits.ts";
@@ -36,9 +36,15 @@ type Options = {
 };
 
 /** Ties the way back to the browser that started, and to the settings at that time. */
-type Started = Attempt & { readonly organizationId: string; readonly slug: string; readonly version: string };
+type Started = Attempt & {
+  readonly organizationId: string;
+  readonly slug: string;
+  readonly version: string;
+  /** A member who was signed in already. Their address at the provider can be another one. */
+  readonly userId?: string;
+};
 
-/** A person at the provider whose email address already has an account here. */
+/** A person at the provider who already has an account here. */
 type Waiting = {
   readonly organizationId: string;
   readonly version: string;
@@ -178,7 +184,7 @@ export const createSsoSignIn = ({ database, vault, outside, url }: Options) => {
 
   /**
    * Connects the person at the provider with the account, and lets it join. Answers whether it did, because the
-   * provider can change while it is asked.
+   * settings can change while the provider is asked, and someone else can connect that person.
    */
   const link = async (
     { organizationId, version, role }: Settings,
@@ -188,9 +194,18 @@ export const createSsoSignIn = ({ database, vault, outside, url }: Options) => {
     first: readonly { readonly run: () => unknown }[] = [],
   ) => {
     const isMember = (await readRole(organizationId, userId)) !== undefined;
+    const membership = database
+      .select({ id: member.id })
+      .from(member)
+      .where(and(eq(member.organizationId, organizationId), eq(member.userId, userId)));
     const invited = and(eq(invitation.organizationId, organizationId), eq(invitation.email, email), isOpen());
     // They are in now, and a second way in would give them a second place.
     const invitations = await database.select({ role: invitation.role }).from(invitation).where(invited);
+
+    const isOfOther = database
+      .select({ id: ssoLink.userId })
+      .from(ssoLink)
+      .where(and(eq(ssoLink.organizationId, organizationId), eq(ssoLink.subject, subject), ne(ssoLink.userId, userId)));
 
     const isLinked = await runTogether(
       database,
@@ -208,7 +223,16 @@ export const createSsoSignIn = ({ database, vault, outside, url }: Options) => {
             ]),
         database.update(invitation).set({ status: "canceled" }).where(invited),
       ],
-      database.select({ id: sso.organizationId }).from(sso).where(isCurrent(organizationId, version)),
+      database
+        .select({ id: sso.organizationId })
+        .from(sso)
+        .where(
+          and(
+            isCurrent(organizationId, version),
+            isMember ? exists(membership) : eq(sso.role, role),
+            notExists(isOfOther),
+          ),
+        ),
     );
 
     if (!isLinked) return false;
@@ -316,6 +340,12 @@ export const createSsoSignIn = ({ database, vault, outside, url }: Options) => {
       .where(linked ? eq(user.id, linked.userId) : eq(user.email, email));
 
     if (known?.banned) return "blocked";
+    // Otherwise a member whose address has another domain would get a second account here.
+    if (!known && started.userId && (await readRole(organizationId, started.userId)) !== undefined) {
+      await keep(ctx, "waiting", { organizationId, version, subject, userId: started.userId });
+
+      return "confirm";
+    }
     if (!known) {
       const person = { id: crypto.randomUUID(), name: readName(name, email), email };
 
@@ -343,6 +373,28 @@ export const createSsoSignIn = ({ database, vault, outside, url }: Options) => {
     const known = waiting && (await findUser(waiting.userId));
 
     return settings && known ? { settings, known, subject: waiting.subject } : null;
+  };
+
+  const selectProved = () =>
+    database
+      .select({ sso, slug: organization.slug })
+      .from(sso)
+      .innerJoin(organization, eq(organization.id, sso.organizationId))
+      .$dynamic();
+
+  const findByDomain = async (domain: string) => {
+    const [found] = await selectProved().where(eq(sso.provedDomain, domain));
+
+    return found;
+  };
+
+  /** Someone outside an organization does not learn that it exists. */
+  const findOwn = async (userId: string, slug: string) => {
+    const [found] = await selectProved()
+      .innerJoin(member, and(eq(member.organizationId, sso.organizationId), eq(member.userId, userId)))
+      .where(and(eq(organization.slug, slug), isNotNull(sso.provedDomain)));
+
+    return found;
   };
 
   /** The organization and the version of its settings, when a code is the second step of this way in. */
@@ -401,15 +453,15 @@ export const createSsoSignIn = ({ database, vault, outside, url }: Options) => {
     },
     endpoints: {
       startSso: createAuthEndpoint("/sso/start", { method: "POST" }, async (ctx) => {
-        const { email } = (ctx.body ?? {}) as { readonly email?: unknown };
-        const domain = typeof email === "string" ? getEmailDomain(email) : null;
-        const [found] = domain
-          ? await database
-              .select({ sso, slug: organization.slug })
-              .from(sso)
-              .innerJoin(organization, eq(organization.id, sso.organizationId))
-              .where(eq(sso.provedDomain, domain))
-          : [];
+        const { email, organization: wanted } = (ctx.body ?? {}) as {
+          readonly email?: unknown;
+          /** A member can name their organization, because their address here can have another domain. */
+          readonly organization?: unknown;
+        };
+        const current = typeof wanted === "string" ? (await getSessionFromCtx(ctx))?.user : undefined;
+        const address = current?.email ?? (typeof email === "string" ? email : "");
+        const domain = getEmailDomain(address);
+        const found = current ? await findOwn(current.id, String(wanted)) : domain && (await findByDomain(domain));
 
         if (!found) {
           throw new APIError("NOT_FOUND", {
@@ -417,22 +469,28 @@ export const createSsoSignIn = ({ database, vault, outside, url }: Options) => {
           });
         }
 
-        const { organizationId, version, issuer, clientId } = found.sso;
+        const { organizationId, version, issuer, clientId, provedDomain } = found.sso;
         const { slug } = found;
         const attempt = createAttempt();
 
         try {
-          const address = await createSignInAddress(
+          const url = await createSignInAddress(
             await discover(outside, issuer),
             clientId,
             attempt,
             getCallback(ctx.context.baseURL, slug),
-            String(email),
+            domain === provedDomain ? address : null,
           );
 
-          await keep(ctx, "started", { ...attempt, organizationId, slug, version });
+          await keep(ctx, "started", {
+            ...attempt,
+            organizationId,
+            slug,
+            version,
+            ...(current && { userId: current.id }),
+          });
 
-          return ctx.json({ url: address });
+          return ctx.json({ url, organization: slug });
         } catch (error) {
           console.error(error instanceof Problem ? error.message : error);
 
@@ -468,24 +526,25 @@ export const createSsoSignIn = ({ database, vault, outside, url }: Options) => {
         if (!current) throw new APIError("UNAUTHORIZED", { message: "Sign in again." });
 
         const { settings, known, subject } = waiting;
-        const { ssoOrganizationId } = current.session as Partial<typeof session.$inferSelect>;
+        const { ssoOrganizationId, impersonatedBy } = current.session as Partial<typeof session.$inferSelect>;
         const { organizationId, isRequired } = settings;
 
-        if (current.user.id !== known.id || ssoOrganizationId) {
+        if (current.user.id !== known.id || ssoOrganizationId || impersonatedBy) {
           throw new APIError("FORBIDDEN", {
             message: `Sign in as ${known.email} the way you did before, and then connect the account.`,
           });
         }
 
         const actor = { person: known.name, email: known.email, ...readVisitor(new Headers(ctx.headers)) };
-        const opensHere = isRequired && (await readRole(organizationId, known.id)) !== "owner";
+        // The organization is open for these two anyway, and the session keeps their other rights.
+        const isExempt = known.role === "admin" || (await readRole(organizationId, known.id)) === "owner";
         const isLinked = await link(
           settings,
           subject,
           known,
           actor,
           // They showed both, so the organization opens without another way through the provider.
-          opensHere
+          isRequired && !isExempt
             ? [
                 database
                   .update(session)

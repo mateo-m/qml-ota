@@ -9,19 +9,24 @@
   import { startSsoMutation } from "./sso.ts";
 
   type Props = {
+    slug: string;
     name: string;
-    email: string;
     /** One that is open now. */
     other: { readonly slug: string; readonly name: string } | undefined;
   };
 
-  const { name, email, other }: Props = $props();
+  const { slug, name, other }: Props = $props();
 
   const start = createMutation(() => startSsoMutation);
 </script>
 
 <Centered title="Sign in to {name}">
-  <Form action="Continue" sending="Opening your provider" mutation={start} send={() => start.mutate(email)}>
+  <Form
+    action="Continue"
+    sending="Opening your provider"
+    mutation={start}
+    send={() => start.mutate({ organization: slug })}
+  >
     <p>{name} opens only with single sign-on.</p>
   </Form>
   {#if other}

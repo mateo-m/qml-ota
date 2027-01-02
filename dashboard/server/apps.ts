@@ -1,7 +1,7 @@
-import { and, desc, eq, like, lte, notExists } from "drizzle-orm";
+import { and, desc, eq, isNull, like, lte, notExists, notLike } from "drizzle-orm";
 
 import { WRITE } from "../../src/access.js";
-import { type Database, runTogether } from "./database.ts";
+import type { Database } from "./database.ts";
 import { type Actor, logAccount } from "./log.ts";
 import {
   deviceCode,
@@ -92,44 +92,72 @@ export const findConnection = (database: Database, clientId: string, userId: str
 
 export const TOKENS = [oauthAccessToken, oauthRefreshToken] as const;
 
-/** An app keeps its access when the person connects it again, but not when that opens more or other organizations. */
-export const endOtherAccess = async (database: Database, clientId: string, { id, ssoOrganizationId }: Viewer) => {
-  const isConnected = and(eq(oauthConsent.clientId, clientId), eq(oauthConsent.userId, id));
-  const [known] = await database
-    .select({ ssoOrganizationId: oauthConsent.ssoOrganizationId })
+/** Finds the connection when the app opens now what it opens after the next decision. */
+export const selectSameReach = (database: Database, clientId: string, { id, ssoOrganizationId }: Viewer) =>
+  database
+    .select({ id: oauthConsent.id })
     .from(oauthConsent)
-    .where(isConnected);
-
-  await runTogether(database, [
-    // A code from before would give what the person decides now.
-    database
-      .delete(verification)
-      .where(
-        and(
-          like(verification.value, '{"type":"authorization_code"%'),
-          like(verification.value, `%"client_id":${JSON.stringify(clientId)}%`),
-          like(verification.value, `%"userId":${JSON.stringify(id)}%`),
-        ),
+    .where(
+      and(
+        eq(oauthConsent.clientId, clientId),
+        eq(oauthConsent.userId, id),
+        ssoOrganizationId === null
+          ? isNull(oauthConsent.ssoOrganizationId)
+          : eq(oauthConsent.ssoOrganizationId, ssoOrganizationId),
       ),
-    database
-      .delete(deviceCode)
-      .where(and(eq(deviceCode.clientId, clientId), eq(deviceCode.userId, id), eq(deviceCode.status, "approved"))),
-    ...(known?.ssoOrganizationId !== ssoOrganizationId
-      ? TOKENS.map((table) => database.delete(table).where(and(eq(table.clientId, clientId), eq(table.userId, id))))
-      : []),
-  ]);
+    );
+
+type Decision = {
+  /** The session of the decision, which can already have a code for it. */
+  readonly sessionId?: string;
+  /** Whether the app opened the same before the decision. */
+  readonly isSameReach?: boolean;
 };
 
-export const setConsentOrganization = async (
+/**
+ * An app keeps its access when the person connects it again, but not when that opens more or other organizations. So
+ * these run together with the statement that writes down the decision, and before it.
+ */
+export const endOtherAccess = (
   database: Database,
   clientId: string,
-  { id, ssoOrganizationId }: Viewer,
-) => {
-  await database
+  viewer: Viewer,
+  { sessionId, isSameReach = true }: Decision = {},
+) => [
+  // A code from before would give what the person decides now.
+  database
+    .delete(verification)
+    .where(
+      and(
+        like(verification.value, '{"type":"authorization_code"%'),
+        like(verification.value, `%"client_id":${JSON.stringify(clientId)}%`),
+        like(verification.value, `%"userId":${JSON.stringify(viewer.id)}%`),
+        sessionId === undefined ? undefined : notLike(verification.value, `%"sessionId":${JSON.stringify(sessionId)}%`),
+      ),
+    ),
+  database
+    .delete(deviceCode)
+    .where(
+      and(eq(deviceCode.oauthClientId, clientId), eq(deviceCode.userId, viewer.id), eq(deviceCode.status, "approved")),
+    ),
+  ...TOKENS.map((table) =>
+    database
+      .delete(table)
+      .where(
+        and(
+          eq(table.clientId, clientId),
+          eq(table.userId, viewer.id),
+          isSameReach ? notExists(selectSameReach(database, clientId, viewer)) : undefined,
+        ),
+      ),
+  ),
+];
+
+export const setConsentOrganization = (database: Database, clientId: string, { id, ssoOrganizationId }: Viewer) =>
+  database
     .update(oauthConsent)
     .set({ ssoOrganizationId })
     .where(and(eq(oauthConsent.clientId, clientId), eq(oauthConsent.userId, id)));
-};
 
 const disconnect = (database: Database, userId: string, clientId?: string) =>
   database.transaction((transaction) => {
