@@ -93,6 +93,7 @@
 
   --gap: clamp(1rem, 0.5rem + 1.6vw, 2rem);
   --control: 2rem;
+  --icon: 1.15em;
   --shadow-thumb: 0 1px 2px oklch(0% 0 none / 0.12);
   --shadow-near: 0 1px 2px oklch(0% 0 none / 0.04), 0 0.5rem 1.5rem -0.25rem oklch(0% 0 none / 0.08);
   --shadow:
@@ -313,16 +314,31 @@ code {
   }
 }
 
-.button {
-  position: relative;
+/* An icon sits in the center of the round end, as far from the side as from the top and the bottom. Text is wider than
+   the middle of the curve, so it starts a part of the radius later. */
+.button,
+.badge {
+  --icon-side: calc((var(--height) - var(--icon)) / 2 - var(--border));
+  --text-side: calc(var(--padding) + 0.21 * var(--radius-end));
+
   display: inline-flex;
   align-items: center;
-  justify-content: center;
   gap: 0.375rem;
-  min-block-size: var(--control);
-  padding: 0.25rem 0.75rem;
-  border: 1px solid var(--edge-button);
-  border-radius: var(--radius);
+  min-block-size: var(--height);
+  padding-inline: var(--text-side);
+  border: var(--border) solid var(--edge-button);
+  border-radius: var(--radius-end);
+}
+
+.button {
+  --height: var(--control);
+  --padding: 0.75rem;
+  --border: 1px;
+  --radius-end: var(--radius);
+
+  position: relative;
+  justify-content: center;
+  padding-block: 0.25rem;
   background: var(--surface);
   font-weight: 500;
   line-height: 1.25;
@@ -330,8 +346,12 @@ code {
   cursor: pointer;
   user-select: none;
 
-  &:has(> svg:first-child) {
-    padding-inline-start: 0.625rem;
+  &:has(> :is(svg, .spinner):first-child) {
+    padding-inline-start: var(--icon-side);
+  }
+
+  &:has(> .spinner:first-child) {
+    --icon: 1em;
   }
 
   &.primary,
@@ -354,8 +374,8 @@ code {
   }
 
   &.small {
-    min-block-size: 1.75rem;
-    padding-inline: 0.5rem;
+    --height: 1.75rem;
+    --padding: 0.5rem;
 
     /* A finger needs 44 px. */
     &::after {
@@ -582,11 +602,13 @@ tbody tr {
 
 /* A state in one word. The dot is full while it is on. */
 .badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.375rem;
-  padding: 0.125rem 0.5rem;
-  border-radius: var(--radius-full);
+  --height: 1.4375rem;
+  --icon: 0.4375rem;
+  --padding: 0.5rem;
+  --border: 0px;
+  --radius-end: calc(var(--height) / 2);
+
+  padding-inline-start: var(--icon-side);
   font-size: var(--size-small);
   font-weight: 500;
   letter-spacing: 0;
@@ -597,8 +619,8 @@ tbody tr {
   &::before {
     content: "";
     flex: none;
-    inline-size: 0.4375rem;
-    block-size: 0.4375rem;
+    inline-size: var(--icon);
+    block-size: var(--icon);
     border: 1.5px solid currentColor;
     border-radius: 50%;
   }
