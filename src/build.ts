@@ -110,7 +110,17 @@ const APPLE_KEY = ["APPLE_API_KEY", "APPLE_API_KEY_ID", "APPLE_API_ISSUER"] as c
 
 const IOS_KEY = [...APPLE_KEY, "APPLE_TEAM_ID"] as const;
 
-const SECRETS = new Set<string>([...ANDROID_KEY, "ANDROID_KEY_PASSWORD", ...WINDOWS_KEY, ...MACOS_KEY, ...IOS_KEY]);
+// A build signs no update, so its tools do not need that key either.
+const UPDATE_KEY = ["QUILM_PRIVATE_KEY", "QML_OTA_PRIVATE_KEY"] as const;
+
+const SECRETS = new Set<string>([
+  ...ANDROID_KEY,
+  "ANDROID_KEY_PASSWORD",
+  ...WINDOWS_KEY,
+  ...MACOS_KEY,
+  ...IOS_KEY,
+  ...UPDATE_KEY,
+]);
 
 export const isPlatform = (value: string): value is Platform => (PLATFORMS as readonly string[]).includes(value);
 
@@ -179,7 +189,7 @@ export const listNeeds = (folder: string, platform: Platform) => {
   return `qt=${settings.qt}\nmodules=${settings.modules.join(" ")}\narchitectures=${architectures}`;
 };
 
-// The code of the app and its dependencies runs in most of these steps, so only the step that signs gets a secret.
+// Most steps print what they get or keep it in a cache, so only the step that signs gets a secret. This does not stop code that looks for one.
 const run = (
   [name = "", ...args]: readonly string[],
   variables: Readonly<Record<string, string>> = {},

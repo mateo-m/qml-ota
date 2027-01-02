@@ -1,7 +1,7 @@
 import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 
 import { buildApp, listNeeds, readSecrets, readSettings } from "../src/build.js";
 
@@ -49,6 +49,48 @@ test("a build does not leave out the signature when only a part of the key is th
   expect(readSecrets(names, { KEY: "", PASSWORD: "" })).toBeNull();
   expect(readSecrets(names, { KEY: "a", PASSWORD: "b" })).toEqual({ KEY: "a", PASSWORD: "b" });
   expect(() => readSecrets(names, { KEY: "a", PASSWORD: "" })).toThrow("Missing: PASSWORD");
+});
+
+test("the code of the app builds without the keys", () => {
+  const app = join(folder, "app");
+  const qt = join(folder, "qt");
+  const tools = join(folder, "tools");
+  const seen = join(folder, "seen.txt");
+
+  for (const path of [app, tools, join(qt, "lib/cmake/Qt6")]) mkdirSync(path, { recursive: true });
+
+  writeFileSync(join(app, "quilm.json"), '{ "qt": "6.12.1" }');
+  writeFileSync(join(app, "CMakeLists.txt"), "");
+  writeFileSync(join(app, "app.keystore"), "key");
+  writeFileSync(join(qt, "lib/cmake/Qt6/qt.toolchain.cmake"), "");
+  writeFileSync(join(qt, "lib/cmake/Qt6/Qt6ConfigVersion.cmake"), 'set(PACKAGE_VERSION "6.12.1")');
+  writeFileSync(join(tools, "cmake.cmd"), `@set > "${seen}"\r\n@exit 1\r\n`);
+  writeFileSync(join(tools, "cmake"), `#!/bin/sh\nenv > "${seen}"\nexit 1\n`, { mode: 0o755 });
+
+  const { PATH, ...variables } = process.env;
+  const command = [process.execPath, join(import.meta.dir, "../src/cli.ts"), "build", "--platform", "android"];
+  const { stderr } = Bun.spawnSync(command, {
+    cwd: app,
+    env: {
+      ...variables,
+      PATH: `${tools}${delimiter}${PATH}`,
+      QT_ROOT_DIR: qt,
+      ANDROID_SDK_ROOT: folder,
+      ANDROID_NDK_ROOT: folder,
+      ANDROID_KEYSTORE: join(app, "app.keystore"),
+      ANDROID_KEYSTORE_PASSWORD: "hidden-1",
+      ANDROID_KEY_ALIAS: "hidden-2",
+      QUILM_PRIVATE_KEY: "hidden-3",
+      QML_OTA_PRIVATE_KEY: "hidden-4",
+    },
+  });
+
+  expect(stderr.toString()).toContain("cmake failed");
+
+  const given = readFileSync(seen, "utf8");
+
+  expect(given).toContain("ANDROID_SDK_ROOT");
+  expect(given).not.toContain("hidden-");
 });
 
 test("a build for another system says which computer it needs", () => {
