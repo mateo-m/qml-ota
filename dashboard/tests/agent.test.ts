@@ -167,6 +167,7 @@ describe("connecting an app", () => {
     expect(await listTools(client)).toEqual([
       "list_channels",
       "read_channel",
+      "explain_update",
       "upload_version",
       "make_live",
       "set_rollout",
@@ -348,9 +349,13 @@ describe("the rights of an app", () => {
 
     const { client } = await connect(dashboard.owner, [READ, STAY]);
 
-    expect(await listTools(client)).toEqual(["list_channels", "read_channel"]);
+    expect(await listTools(client)).toEqual(["list_channels", "read_channel", "explain_update"]);
     expect((await call(client, "read_channel", { channel: "clock" })).value).toMatchObject({
       versions: [{ version: "1.0.0" }],
+    });
+    expect((await call(client, "explain_update", { channel: "clock", version: "1.0.0" })).value).toMatchObject({
+      gets: null,
+      causes: [{ code: "updates-off" }],
     });
     expect(await listApps()).toMatchObject([{ canChange: false }]);
     expect((await readLog("/api/account/log"))[0]).toMatchObject({ detail: "read" });
@@ -387,10 +392,15 @@ describe("the rights of an app", () => {
     const { client } = await connect(await dashboard.createPerson("member"));
 
     expect((await call(client, "list_channels")).value).toMatchObject([{ name: "clock", organization: "acme" }]);
-    expect(await call(client, "read_channel", { channel: "weather" })).toMatchObject({
-      isError: true,
-      text: "This channel does not exist, or you cannot see it.",
-    });
+    for (const [tool, device] of [
+      ["read_channel", {}],
+      ["explain_update", { version: "1.0.0" }],
+    ] as const) {
+      expect(await call(client, tool, { channel: "weather", ...device })).toMatchObject({
+        isError: true,
+        text: "This channel does not exist, or you cannot see it.",
+      });
+    }
   });
 
   test("become smaller for the old access too when the person connects the app again", async () => {
@@ -402,7 +412,7 @@ describe("the rights of an app", () => {
     await connect(dashboard.owner, [READ, STAY], agent);
     agent.saved.tokens = old as never;
 
-    expect(await listTools(client)).toEqual(["list_channels", "read_channel"]);
+    expect(await listTools(client)).toEqual(["list_channels", "read_channel", "explain_update"]);
     expect(await listApps()).toHaveLength(1);
   });
 });
@@ -450,7 +460,7 @@ describe("the end of the access", () => {
 
     await finish((await readJson<{ url: string }>(answer)).url);
 
-    expect(await listTools(await open())).toHaveLength(9);
+    expect(await listTools(await open())).toHaveLength(10);
   });
 
   test("comes while the dashboard still reads the question of the app", async () => {
@@ -531,14 +541,14 @@ describe("the end of the access", () => {
 
     await dashboard.owner.send("POST", "/api/auth/sign-out");
 
-    expect(await listTools(client)).toHaveLength(9);
+    expect(await listTools(client)).toHaveLength(10);
 
     // The access is over after an hour, and the app gets a new one without the person.
     const first = saved.tokens?.access_token;
 
     saved.tokens = { ...(saved.tokens as OAuthTokens), access_token: "over" };
 
-    expect(await listTools(await open())).toHaveLength(9);
+    expect(await listTools(await open())).toHaveLength(10);
     expect(saved.tokens.access_token).not.toBe(first as string);
   });
 });

@@ -22,6 +22,8 @@ export type Release = Channel["versions"][number];
 
 export type TestDevice = Channel["devices"][number];
 
+export type { Explanation as DeviceExplanation } from "../../src/explain.js";
+
 export const countToday = ({ counts, days }: Channel, version: string, outcome: "opened" | "failed") =>
   counts.find((count) => count.day === days.at(-1) && count.version === version && count.outcome === outcome)
     ?.devices ?? 0;
@@ -155,6 +157,13 @@ export const removeDeviceMutation = (name: string) =>
   mutationOptions({
     mutationFn: (code: string) => readAnswer(api.channels({ name }).devices({ code }).delete()),
     onSuccess: (_data, _code, _result, { client }) => refresh(client, name),
+  });
+
+type DeviceFacts = Parameters<ReturnType<typeof api.channels>["explanation"]["post"]>[0];
+
+export const checkDeviceMutation = (name: string) =>
+  mutationOptions({
+    mutationFn: (facts: DeviceFacts) => readAnswer(api.channels({ name }).explanation.post(facts)),
   });
 
 export const turnOffMutation = (name: string) =>

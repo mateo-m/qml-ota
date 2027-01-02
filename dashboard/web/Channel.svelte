@@ -2,6 +2,7 @@
   import { createQuery } from "@tanstack/svelte-query";
 
   import Activity from "./Activity.svelte";
+  import CheckDevice from "./CheckDevice.svelte";
   import { channelQuery, countToday, findPrevious, type Release } from "./channel.ts";
   import Devices from "./Devices.svelte";
   import DropArea from "./DropArea.svelte";
@@ -31,6 +32,7 @@
   type Open =
     | { readonly tray: "upload"; readonly folder: Folder | null }
     | { readonly tray: "version"; readonly release: Release; readonly isSure: boolean }
+    | { readonly tray: "check" }
     | { readonly tray: "off" }
     | { readonly tray: "stop" };
 
@@ -105,6 +107,7 @@
     {/if}
 
     <Live channel={channel.data}>
+      <button class="button" onclick={() => (open = { tray: "check" })}><Icon name="screen" />Check a device</button>
       {#if (live || rollout) && role.abilities.includes("turn-off")}
         <button class="button" onclick={() => (open = { tray: "off" })}>Turn off updates</button>
       {/if}
@@ -140,6 +143,8 @@
     <Upload channel={channel.data} folder={open.folder} onclose={close} />
   {:else if open?.tray === "version"}
     <Version channel={channel.data} release={open.release} isSure={open.isSure} onclose={close} />
+  {:else if open?.tray === "check"}
+    <CheckDevice {name} onclose={close} />
   {:else if open?.tray === "off"}
     <TurnOff channel={channel.data} onclose={close} />
   {:else if open?.tray === "stop"}

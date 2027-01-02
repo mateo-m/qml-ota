@@ -601,6 +601,23 @@ export const createApp = ({ database, url, secret, channels, pages, isProxy }: O
 
       return { role, others: listOthers(channel), ...(await channel.read()) };
     })
+    // A code in an address would be in the log of each proxy on the way.
+    .post(
+      "/api/channels/:name/explanation",
+      {
+        body: t.Object({
+          version: t.String(),
+          code: t.Optional(t.String()),
+          publicKeys: t.Optional(t.Array(t.String())),
+          failures: t.Optional(t.String()),
+        }),
+      },
+      async ({ params, body, request, server }) => {
+        const { channel } = await openChannel({ request, server }, params.name);
+
+        return channel.explain(body);
+      },
+    )
     .get("/api/channels/:name/icon", async ({ params, request, server, set, status }) => {
       const { channel } = await openChannel({ request, server }, params.name);
       const icon = await channel.readIcon();

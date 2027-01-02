@@ -84,6 +84,7 @@ export const createAgent = ({ auth, database, url, listChannels, findChannel, fi
 
           return details;
         },
+        explain: async (device) => openChannel(name).channel.explain(device),
         makeLive: (revision, share) => {
           const open = () => openChannel(name, "make-live");
           const { channel, actor } = open();
