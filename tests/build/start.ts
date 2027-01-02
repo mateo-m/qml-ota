@@ -155,7 +155,9 @@ const child = Bun.spawn(command, {
   stdio: ["ignore", "inherit", "inherit"],
 });
 
-const answer = await Promise.race([reported, Bun.sleep(MOST_MS).then(() => "no report")]);
+// On Android, this is only the command that asks the emulator to start the app.
+const stopped = platform === "android" ? reported : child.exited.then((code) => `it stopped with the code ${code}`);
+const answer = await Promise.race([reported, stopped, Bun.sleep(MOST_MS).then(() => "no report")]);
 
 if (platform === "android")
   console.info(await run(["adb", "logcat", "-d", "-s", "clock", "qt", "AndroidRuntime", "DEBUG"]));

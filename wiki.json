@@ -80,7 +80,11 @@
     "GitHub": [
       "gh-pages"
     ],
+    "Ubuntu": [
+      "libxcb-cursor0"
+    ],
     "Qt": [
+      "QT_HOST_PATH",
       "qt_add_qml_module",
       "QtCore",
       "ShaderEffect",

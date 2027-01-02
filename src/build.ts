@@ -266,7 +266,7 @@ const configure = (platform: Platform, build: Build, options: readonly string[] 
     ...options,
   ]);
 
-  const [name = "", version = "", target = ""] = readFileSync(join(folder, "quilm-app.txt"), "utf8").split("\n");
+  const [name = "", version = "", target = ""] = readFileSync(join(folder, "quilm-app.txt"), "utf8").split(/\r?\n/);
 
   return { name, version, target, file: join(build.output, `${name.replace(/[^\w.-]+/g, "-")}-${version}`) };
 };

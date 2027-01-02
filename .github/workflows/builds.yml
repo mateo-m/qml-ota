@@ -89,7 +89,11 @@ jobs:
           name: ${{ matrix.artifact }}-${{ matrix.platform }}
           path: packages
       - if: matrix.platform == 'linux'
-        run: chmod +x packages/*.AppImage
+        # An AppImage leaves out the libraries that belong to the graphics driver. A desktop has them, and a runner does not.
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -qq --no-install-recommends libegl1 libglx0 libopengl0
+          chmod +x packages/*.AppImage
       - if: matrix.platform != 'android'
         run: bun tests/build/start.ts ${{ matrix.platform }} packages
       - if: matrix.platform == 'android'
