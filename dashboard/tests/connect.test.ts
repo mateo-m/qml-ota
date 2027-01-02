@@ -10,6 +10,16 @@ import { ACCOUNT, createDashboard, createFiles, createHost, type Host, readJson 
 
 const CLI = join(import.meta.dir, "../../src/cli.ts");
 
+/** Opens the connection to the address in its argument, and prints the request that this needs. */
+const OPEN = `
+  import { createConnection } from ${JSON.stringify(join(import.meta.dir, "../../src/connection.ts"))};
+
+  globalThis.fetch = async (url) => {
+    throw new Error("asked " + url);
+  };
+  console.log(await createConnection(process.argv.at(-1), false).open().then(() => "nothing", String));
+`;
+
 /** An agent asks for the answer of the person every 5 seconds, which is as long as a test can take by default. */
 const WAIT_MS = 30_000;
 
@@ -52,6 +62,12 @@ afterEach(async () => {
   await host.close();
 });
 
+const getEnvironment = () => ({
+  ...(process.env as Record<string, string>),
+  HOME: host.folder,
+  USERPROFILE: host.folder,
+});
+
 /** An agent on a computer that no person looks at. */
 const openAgent = async (...args: string[]) => {
   const client = new Client({ name: "robot", version: "1.0.0" });
@@ -61,7 +77,7 @@ const openAgent = async (...args: string[]) => {
     new StdioClientTransport({
       command: process.execPath,
       args: [CLI, "mcp", "--dashboard", server.url.origin, ...args],
-      env: { ...(process.env as Record<string, string>), HOME: host.folder, USERPROFILE: host.folder },
+      env: getEnvironment(),
     }),
   );
 
@@ -181,6 +197,19 @@ describe("an agent on another computer", () => {
     expect(answers.map(({ isError }) => isError)).toEqual([false, false]);
     expect((JSON.parse(readFileSync(path, "utf8")) as typeof saved).tokens.access).not.toBe(saved.tokens.access);
     expect((await first.call("list_channels")).isError).toBe(false);
+  });
+
+  test("keeps its access for the exact address of the dashboard", async () => {
+    const agent = await openAgent();
+
+    await answer(await askForLink(agent), "change");
+    await agent.call("list_channels");
+
+    const open = (address: string) => Bun.$`${process.execPath} -e ${OPEN} ${address}`.env(getEnvironment()).text();
+    const other = server.url.origin.replace("http:", "https:");
+
+    expect(await open(server.url.origin)).toBe("nothing\n");
+    expect(await open(other)).toContain(`asked ${other}/`);
   });
 
   test("can only look when the person chose that", async () => {

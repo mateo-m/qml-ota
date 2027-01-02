@@ -72,8 +72,9 @@ const checkAnswer = <Answer extends object>(answer: Answer | Refusal) => {
 /** What this computer keeps about one dashboard, for all agents on it. */
 const openFile = (address: string, isReadOnly: boolean) => {
   const folder = join(homedir(), ".quilm");
-  const name = new URL(address).host.replaceAll(/[^\w.-]/g, "_");
-  const path = join(folder, `${name}${isReadOnly ? ".read-only" : ""}.json`);
+  // A server on the same host can have another scheme or port, and must not get this access.
+  const name = encodeURIComponent(new URL(address).origin);
+  const path = join(folder, `${isReadOnly ? "read-only-" : ""}${name}.json`);
 
   return {
     read: () => {

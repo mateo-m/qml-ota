@@ -214,7 +214,7 @@
     "src/connection.ts#createConnection": "b260c2217e49",
     "src/connection.ts#describeLink": "d5e035fd51ff",
     "src/connection.ts#isRefusal": "8ea49154228c",
-    "src/connection.ts#openFile": "61d1f247abe3",
+    "src/connection.ts#openFile": "d7420d9036f7",
     "src/publish.ts#listFiles": "5f0a242755d8",
     "src/remote.ts#CALL_MS": "8a2213b634c1",
     "src/remote.ts#Options": "acef3361af3e",
@@ -1703,6 +1703,7 @@
    "text": "83e6545ce047",
    "code": {
     "dashboard/server/channel.ts#Channel": "5e9e6f6ea5cb",
+    "dashboard/server/channel.ts#openChannel": "038ba2d2d44a",
     "qml/ReleaseRequest.qml#channel": "c02eb160c46c",
     "qml/UpdateCheck.qml#channel": "c02eb160c46c",
     "qml/UpdateLoader.qml#channel": "c02eb160c46c",
@@ -1710,10 +1711,10 @@
     "src/channel.ts#CHANNEL": "01c82c8063f6",
     "src/channel.ts#isChannel": "323093275494",
     "src/check.ts#Channel": "38637a4a8991",
-    "src/connection.ts#openFile": "61d1f247abe3",
     "src/index.ts#Channel": "acda5b4c8dd1",
     "src/index.ts#isChannel": "a021a12e5a8d",
-    "src/mcp.ts#channel": "12f067d5ae35"
+    "src/mcp.ts#channel": "12f067d5ae35",
+    "src/mcp.ts#serveLocalAgent": "57499f60ec7d"
    }
   },
   "Protocol#compatibility-promise": {
@@ -1995,7 +1996,6 @@
    "code": {
     "qml/qmldir": "bdc46066e7e0",
     "qml/release.js#isNewer": "909f6734f860",
-    "src/connection.ts#openFile": "61d1f247abe3",
     "src/publish.ts#PublishedUpdate": "59ef296912f9",
     "src/publish.ts#SERVABLE_NAME": "bb3398d03bcc",
     "src/publish.ts#Update": "6c584cfaeadc"
