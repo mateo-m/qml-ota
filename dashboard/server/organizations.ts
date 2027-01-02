@@ -1,10 +1,10 @@
 import { and, asc, count, eq, isNull, ne, notExists, or } from "drizzle-orm";
 
+import { Problem } from "../../src/problem.js";
 import { BUILT_IN, canGive, type Role } from "../shared/permissions.ts";
 import type { Database } from "./database.ts";
 import { listInvitations } from "./invitations.ts";
 import { type Actor, logOrganization, logServer } from "./log.ts";
-import { Problem } from "./problem.ts";
 import { findRole, listRoles, type Viewer } from "./roles.ts";
 import { member, organization, picture, user } from "./schema.ts";
 

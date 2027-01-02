@@ -4,11 +4,11 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { publishUpdate } from "../../src/publish.js";
+import type { Storage } from "../../src/storage.js";
 import { createApp } from "../server/app.ts";
 import { type ChannelDetails, openChannel } from "../server/channel.ts";
 import type { ChannelConfig } from "../server/config.ts";
 import { type Database, openDatabase } from "../server/database.ts";
-import type { Storage } from "../server/storage.ts";
 import { PICTURE_SIZE } from "../shared/limits.ts";
 
 export const ID = "org.example.clock";

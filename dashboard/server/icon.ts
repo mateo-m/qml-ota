@@ -1,6 +1,6 @@
 import { posix } from "node:path";
 
-import type { Snapshot, StoredFile } from "./storage.ts";
+import type { Snapshot, StoredFile } from "../../src/storage.js";
 
 const ICON = /^icon\.(png|svg|webp|jpe?g)$/i;
 

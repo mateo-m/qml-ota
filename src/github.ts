@@ -1,7 +1,7 @@
-import type { StorageConfig } from "./config.ts";
-import { withDeadline } from "./deadline.ts";
-import { Problem } from "./problem.ts";
-import type { Snapshot, Storage, StoredFile } from "./storage.ts";
+import type { StorageConfig } from "./config.js";
+import { withDeadline } from "./deadline.js";
+import { Problem } from "./problem.js";
+import type { Snapshot, Storage, StoredFile } from "./storage.js";
 
 type GitHubConfig = Extract<StorageConfig, { type: "github" }>;
 
@@ -44,7 +44,7 @@ export const createGitHubStorage = ({ repository, branch = "gh-pages", path: fol
         headers: {
           Accept: accept,
           Authorization: `Bearer ${process.env.GITHUB_TOKEN ?? ""}`,
-          "User-Agent": "qml-ota-dashboard",
+          "User-Agent": "qml-ota",
           "X-GitHub-Api-Version": "2022-11-28",
         },
       });

@@ -3,8 +3,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { type Storage, createStorage } from "../server/storage.ts";
-import { createGitHub } from "./github.ts";
+import { type Storage, createStorage } from "../src/storage.js";
+import { createGitHub } from "./github.js";
 
 const TOKEN = "a-token-for-the-test";
 

@@ -3,8 +3,7 @@ import { join } from "node:path";
 
 import { isChannel } from "./channel.js";
 import { listFiles, nameSignedFile } from "./publish.js";
-
-const REQUESTS = 8;
+import { runEach } from "./queue.js";
 
 export type Channel = {
   /** The local folder that `publishUpdate()` wrote. */
@@ -44,20 +43,16 @@ export const checkChannel = async ({ channelFolder, channel, signal }: Channel):
   const current = readFileSync(join(channelFolder, "current.json"));
   const { revision } = JSON.parse(current.toString()) as { revision: string };
   const paths = listFiles(join(channelFolder, revision)).map((path) => `${revision}/${path}`);
-  const problems: string[] = [];
   const compare = (path: string, expected: Uint8Array) => findProblem(channel + path, expected, signal ?? null);
 
   if (existsSync(join(channelFolder, nameSignedFile(revision)))) paths.push(nameSignedFile(revision));
 
-  const checkNext = async () => {
-    for (let path = paths.pop(); path; path = paths.pop()) {
-      const problem = await compare(path, readFileSync(join(channelFolder, path)));
+  const answers = await runEach(paths, async (path) => {
+    const problem = await compare(path, readFileSync(join(channelFolder, path)));
 
-      if (problem) problems.push(`${path}: ${problem}`);
-    }
-  };
-
-  await Promise.all(Array.from({ length: REQUESTS }, checkNext));
+    return problem && `${path}: ${problem}`;
+  });
+  const problems = answers.filter((answer) => answer !== null);
 
   if (problems.length > 0)
     throw new Error(`The host does not serve the published files:\n${problems.sort().join("\n")}`);

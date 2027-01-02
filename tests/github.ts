@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import { readJson } from "./host.ts";
+const readJson = async <Body>(request: Request) => (await request.json()) as Body;
 
 type Tree = ReadonlyMap<string, string>;
 
@@ -13,7 +13,7 @@ const encode = (text: string) => new TextEncoder().encode(text);
 /** The second one has a character that an address uses for something else. */
 const BRANCHES = ["gh-pages", "feature/release#1"];
 
-/** The part of the GitHub API that the dashboard uses, with one repository in memory. */
+/** The part of the GitHub API that the storage uses, with one repository in memory. */
 export const createGitHub = (token: string) => {
   const blobs = new Map<string, Uint8Array<ArrayBuffer>>();
   const trees = new Map<string, Tree>();

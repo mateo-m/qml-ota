@@ -1,10 +1,10 @@
 import { and, asc, eq } from "drizzle-orm";
 
+import { Problem } from "../../src/problem.js";
 import { type Ability, BUILT_IN, canGive, type Role } from "../shared/permissions.ts";
 import type { Database } from "./database.ts";
 import { isOpen } from "./invitations.ts";
 import { type Actor, logOrganization } from "./log.ts";
-import { Problem } from "./problem.ts";
 import { invitation, member, organizationRole, user } from "./schema.ts";
 
 const MOST_ROLES = 50;

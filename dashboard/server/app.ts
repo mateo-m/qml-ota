@@ -2,6 +2,7 @@ import { APIError } from "better-auth/api";
 import { eq } from "drizzle-orm";
 import { Elysia, NotFound, ParseError, t, ValidationError } from "elysia";
 
+import { Problem } from "../../src/problem.js";
 import { VERSION } from "../../src/publish.js";
 import { NAME, PASSWORD, ROLE_NAME } from "../shared/limits.ts";
 import { ABILITIES, type Ability } from "../shared/permissions.ts";
@@ -25,7 +26,6 @@ import {
   renameOrganization,
 } from "./organizations.ts";
 import { findPicture, readPicture, removePicture, savePicture } from "./pictures.ts";
-import { Problem } from "./problem.ts";
 import { createRole, deleteRole, updateRole } from "./roles.ts";
 import { type Admin, createUsers, findAdmin, hasAdmins, listUsers } from "./users.ts";
 import { session } from "./schema.ts";

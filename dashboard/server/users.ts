@@ -1,11 +1,11 @@
 import { eq, max } from "drizzle-orm";
 
+import { Problem } from "../../src/problem.js";
 import { endImpersonations, turnOffTwoSteps } from "./accounts.ts";
 import type { Auth } from "./auth.ts";
 import type { Database } from "./database.ts";
 import { type Actor, logServer } from "./log.ts";
 import { compareNames } from "./organizations.ts";
-import { Problem } from "./problem.ts";
 import { cancelLostInvitations } from "./roles.ts";
 import { activity, member, organization, picture, session, user, verification } from "./schema.ts";
 

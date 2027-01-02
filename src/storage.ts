@@ -1,12 +1,12 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-import { listFiles } from "../../src/publish.js";
-import type { StorageConfig } from "./config.ts";
-import { withDeadline } from "./deadline.ts";
-import { createGitHubStorage } from "./github.ts";
-import { Problem } from "./problem.ts";
-import { runEach } from "./queue.ts";
+import { listFiles } from "./publish.js";
+import type { StorageConfig } from "./config.js";
+import { withDeadline } from "./deadline.js";
+import { createGitHubStorage } from "./github.js";
+import { Problem } from "./problem.js";
+import { runEach } from "./queue.js";
 
 /** An address for one change works for as long as the change can take. */
 const LINK_SECONDS = 5 * 60;

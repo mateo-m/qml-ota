@@ -1,10 +1,10 @@
 import { and, count, eq } from "drizzle-orm";
 
+import { Problem } from "../../src/problem.js";
 import type { Database } from "./database.ts";
 import { isOpen, readInvitation } from "./invitations.ts";
 import { logOrganization } from "./log.ts";
 import { findMember, hasPeople, removeUsersWithoutOrganization } from "./organizations.ts";
-import { Problem } from "./problem.ts";
 import { cancelLostInvitations, checkGivable, checkGiven, findRole, type Viewer } from "./roles.ts";
 import { invitation, member, user } from "./schema.ts";
 

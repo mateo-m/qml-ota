@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { runEach } from "../server/queue.ts";
+import { runEach } from "../src/queue.js";
 
 test("keeps the order of the items", async () => {
   const items = Array.from({ length: 30 }, (_, index) => index);

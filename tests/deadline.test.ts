@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
 
-import { withDeadline } from "../server/deadline.ts";
-import { MB } from "../shared/limits.ts";
+import { withDeadline } from "../src/deadline.js";
 
 const timeout = AbortSignal.timeout.bind(AbortSignal);
 
@@ -14,7 +13,7 @@ afterEach(() => mock.restore());
 test.each([
   ["a question", 0, "The host did not answer within 1 minute. Try again."],
   ["a change", 1, "The host did not answer within 1 minute. The change can still be there"],
-  ["a large change", 2 * MB, "The host did not answer within 5 minutes. The change can still be there"],
+  ["a large change", 2 * 1024 * 1024, "The host did not answer within 5 minutes. The change can still be there"],
 ])("ends the wait for %s", async (_, changes, message) => {
   const never = withDeadline({ host: "The host", changes }, () => new Promise(() => undefined));
 

@@ -4,10 +4,10 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { createStorage } from "../../src/storage.js";
 import { openChannel } from "../server/channel.ts";
 import { getDay, openDatabase } from "../server/database.ts";
 import { reports } from "../server/schema.ts";
-import { createStorage } from "../server/storage.ts";
 import { type Host, ID, ORIGIN, createDashboard, createFiles, createHost, readJson } from "./host.ts";
 
 let host: Host;
@@ -156,7 +156,7 @@ describe("a channel", () => {
     }
     expect((await createSignedIn(other.address).then(({ read }) => read())).served).toEqual({
       status: "error",
-      reason: "The dashboard cannot connect to it (ECONNREFUSED).",
+      reason: "There is no connection to it (ECONNREFUSED).",
     });
   });
 });

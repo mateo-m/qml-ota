@@ -1,12 +1,12 @@
 import { randomBytes } from "node:crypto";
 
+import { Problem } from "../../src/problem.js";
+import { createQueue } from "../../src/queue.js";
 import type { Auth } from "./auth.ts";
 import type { Database } from "./database.ts";
 import { readInvitation } from "./invitations.ts";
 import { type Actor, logOrganization } from "./log.ts";
 import { listUnowned, removeUsersWithoutOrganization } from "./organizations.ts";
-import { Problem } from "./problem.ts";
-import { createQueue } from "./queue.ts";
 import { hasAdmins, makeAdmin } from "./users.ts";
 import type { Visitor } from "./visitor.ts";
 

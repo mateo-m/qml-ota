@@ -1,5 +1,6 @@
-import { MB } from "../shared/limits.ts";
-import { Problem } from "./problem.ts";
+import { Problem } from "./problem.js";
+
+const LARGE_BYTES = 1024 * 1024;
 
 type Request = {
   /** Who has to answer, for a person. */
@@ -13,7 +14,7 @@ export const withDeadline = <Result>(
   { host, changes = 0 }: Request,
   work: (signal: AbortSignal) => Promise<Result>,
 ): Promise<Result> => {
-  const minutes = changes > MB ? 5 : 1;
+  const minutes = changes > LARGE_BYTES ? 5 : 1;
   const signal = AbortSignal.timeout(minutes * 60_000);
   const late = Promise.withResolvers<never>();
 

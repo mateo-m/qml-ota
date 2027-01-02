@@ -1,9 +1,9 @@
 import { and, eq, exists, or } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 
+import { Problem } from "../../src/problem.js";
 import { PICTURE_SIZE } from "../shared/limits.ts";
 import type { Database } from "./database.ts";
-import { Problem } from "./problem.ts";
 import { member, picture } from "./schema.ts";
 
 /** More than such a picture takes without any compression. */
