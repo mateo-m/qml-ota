@@ -374,6 +374,30 @@ TestCase {
         expectVersion(loader, "1.0.1");
     }
 
+    function test_new_version_of_the_same_files() {
+        var later = { loader: { waitForCheck: false } };
+        var first = publish("1.0.1");
+
+        expectVersion(open(), "1.0.1");
+        compare(publish("1.0.2", "&files=1.0.1"), first);
+
+        var loader = open(later);
+
+        expectVersion(loader, "1.0.1");
+        tryCompare(loader, "newestVersion", "1.0.2");
+        tryCompare(loader, "updateStatus", "current");
+        readRequests();
+        expectVersion(open(later), "1.0.2");
+        compare(readParts(), []);
+    }
+
+    function test_refused_new_version_of_the_same_files() {
+        publish("1.0.1");
+        expectVersion(open(), "1.0.1");
+        publish("1.0.2", "&files=1.0.1&damaged-list");
+        expectVersion(open(), "1.0.1");
+    }
+
     function test_applies_an_update_that_the_device_cannot_save() {
         var loader = open({ loader: { waitForCheck: false } });
 

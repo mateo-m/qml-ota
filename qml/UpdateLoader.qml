@@ -170,9 +170,10 @@ FocusScope {
             internal.candidates = internal.candidates.filter(internal.isStored);
         }
 
-        function isStored(release) {
-            return internal.stored.some(function (other) { return other.revision === release.revision && other.version === release.version; });
-        }
+        // The same files can come back under another version.
+        function isSame(one, other) { return one.revision === other.revision && one.version === other.version; }
+
+        function isStored(release) { return internal.stored.some(function (other) { return internal.isSame(other, release); }); }
 
         function begin() {
             var opensFirst = store.item !== null && !loader.waitForCheck;
@@ -238,7 +239,7 @@ FocusScope {
 
         function chooseFirst(release, isNewer, isOff) {
             internal.search = !store.item ? "idle" : isOff || (release && (!isNewer || internal.isStored(release))) ? "done" : "failed";
-            internal.candidates = (isNewer ? [release] : []).concat(internal.stored.filter(function (other) { return !isNewer || other.revision !== release.revision; }));
+            internal.candidates = (isNewer ? [release] : []).concat(internal.stored.filter(function (other) { return !isNewer || !internal.isSame(other, release); }));
 
             if (internal.candidates.length === 0) internal.openInstalled();
             else {
@@ -251,7 +252,7 @@ FocusScope {
         // The app is on the screen during this search.
         function searchNewest() {
             if (Release.countFailures(internal.record, internal.newest.revision) >= Release.MOST_FAILURES) return "failed";
-            if (internal.isStored(internal.newest) || (internal.isUpdate && internal.offered.revision === internal.newest.revision)) return "done";
+            if (internal.isStored(internal.newest) || (internal.isUpdate && internal.isSame(internal.offered, internal.newest))) return "done";
             internal.isAwaited = false;
             internal.search = "downloading";
             // A device that cannot save an update answers before the end of this call.
