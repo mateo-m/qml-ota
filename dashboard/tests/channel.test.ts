@@ -428,6 +428,7 @@ describe("a signed version", () => {
     const revision = publishSigned("1.0.1");
 
     rmSync(join(host.channelFolder, `${revision}.json`));
+    expect(await dashboard.read()).toMatchObject({ versions: [], unnamed: 1, hasSigned: true });
     expect((await dashboard.upload("1.0.2", FILES)).status).toBe(409);
     expect(host.list()).not.toContain(`${revision}.json`);
   });

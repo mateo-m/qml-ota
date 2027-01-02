@@ -410,6 +410,7 @@ describe("the account of another person", () => {
     ["POST", "/api/auth/passkey/verify-registration"],
     ["POST", "/api/auth/passkey/delete-passkey"],
     ["POST", "/api/auth/sign-out"],
+    ["DELETE", "/api/apps/some-app"],
   ])("does not let the admin change how the person signs in (%s %s)", async (method, path) => {
     await enter();
 

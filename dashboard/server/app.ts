@@ -335,6 +335,7 @@ export const createApp = ({ database, url, secret, channels, pages, isProxy }: O
     .delete("/api/apps/:id", async ({ params, request, server, status }) => {
       const { user, actor } = await openAccount({ request, server });
 
+      checkSelf(user);
       disconnectApp(database, user.id, params.id, actor);
 
       return status(204);

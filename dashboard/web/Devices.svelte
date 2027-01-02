@@ -27,7 +27,9 @@
 
 <Details
   title="Devices"
-  note={channel.counts.length > 0 ? `${formatNumber(countDay(channel, 0, "opened"))} today` : "No reports yet"}
+  note={channel.counts.length > 0
+    ? `${formatNumber(countDay(channel, channel.days.at(-1), "opened"))} today`
+    : "No reports yet"}
 >
   {#if channel.counts.length > 0}
     <DayChart days={listDays([channel])} hasLive={channel.live !== null} />

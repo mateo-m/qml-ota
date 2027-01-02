@@ -92,7 +92,12 @@
     {/if}
   </header>
 
-  <nav aria-label="Pages" class={{ joined: bars.isSmall, away: bars.isAlone }}>
+  <nav
+    aria-label="Pages"
+    class={{ joined: bars.isSmall, away: bars.isAlone }}
+    onfocusin={bars.holdFocus}
+    onfocusout={bars.releaseFocus}
+  >
     <ul>
       {#if channels.length > 1}
         <li>

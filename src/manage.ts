@@ -168,6 +168,8 @@ export const manageChannel = (
       versions: versions.sort((first, second) => compareVersions(first.version, second.version)),
       /** Revisions from a publisher that did not write the copies of `current.json` yet. */
       unnamed: revisions.size - versions.length,
+      /** Whether some devices can have a public key, and then open only signed versions. */
+      hasSigned: [...revisions].some((revision) => snapshot.paths.includes(nameSignedFile(revision))),
     };
   };
 

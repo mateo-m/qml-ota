@@ -49,7 +49,7 @@
       <tbody>
         {#each channels as { name, query } (name)}
           {const channel = $derived(query?.data)}
-          {const failed = $derived(channel ? countDay(channel, 0, "failed") : 0)}
+          {const failed = $derived(channel ? countDay(channel, channel.days.at(-1), "failed") : 0)}
           <tr>
             <td>
               <div class="channel">
@@ -63,7 +63,7 @@
             <td><Status {channel} hasFailed={query?.status === "error"} /></td>
             <td class="number">
               {#if channel && channel.counts.length > 0}
-                {formatNumber(countDay(channel, 0, "opened"))} <span class="unit quiet">today</span>
+                {formatNumber(countDay(channel, channel.days.at(-1), "opened"))} <span class="unit quiet">today</span>
               {/if}
               {#if failed > 0}
                 <div class="small"><span class="bad"><Icon name="warning" />{formatNumber(failed)} failed</span></div>

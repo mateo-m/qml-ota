@@ -8,7 +8,7 @@ import { formatAgo, formatDevices, formatLogDay, formatShare, getRoleName } from
 Object.assign(globalThis, { location: { origin: "http://localhost" } });
 
 // The client of the API reads the address of the page when it loads.
-const { countDay, findPrevious, getNextVersion } = await import("../web/channel.ts");
+const { countDay, findPrevious, getNextVersion, isLive, listDays } = await import("../web/channel.ts");
 const { readAnswer } = await import("../web/api.ts");
 
 const FIRST = { version: "1.0.0", revision: "aaaaaaaaaaaa", isSigned: false };
@@ -57,9 +57,30 @@ test("adds the devices of all versions for one day", () => {
     ],
   } as unknown as Channel;
 
-  expect(countDay(channel, 0, "opened")).toBe(5);
-  expect(countDay(channel, 1, "opened")).toBe(7);
-  expect(countDay(channel, 0, "failed")).toBe(1);
+  expect(countDay(channel, "2026-01-31", "opened")).toBe(5);
+  expect(countDay(channel, "2026-01-30", "opened")).toBe(7);
+  expect(countDay(channel, "2026-01-31", "failed")).toBe(1);
+});
+
+test("adds the same day of two channels, also when one of them is a day ahead", () => {
+  const create = (days: readonly string[]) =>
+    ({
+      days,
+      live: FIRST,
+      counts: days.map((day, index) => ({ day, version: "1.0.0", outcome: "opened", devices: index + 1 })),
+    }) as unknown as Channel;
+
+  expect(listDays([create(["2026-01-30", "2026-01-31"]), create(["2026-01-31", "2026-02-01"])])).toEqual([
+    { day: "2026-01-30", live: 1, other: 0, failed: 0 },
+    { day: "2026-01-31", live: 3, other: 0, failed: 0 },
+  ]);
+});
+
+test("is live only with the same version number", () => {
+  const channel = createChannel(FIRST, []);
+
+  expect(isLive(channel, FIRST)).toBe(true);
+  expect(isLive(channel, { ...FIRST, version: "1.0.2" })).toBe(false);
 });
 
 test("suggests the next version", () => {

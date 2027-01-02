@@ -6,6 +6,9 @@
   type Props = { folder: Folder | null; problem: string | null; onchoose: (folder: Folder | null) => void };
 
   const { folder, problem, onchoose }: Props = $props();
+
+  /** The person can choose another folder while the browser still reads a large one. */
+  let dropped: DataTransfer | null = null;
 </script>
 
 <FileField
@@ -18,10 +21,18 @@
   note={folder && folder.left > 0 ? `${formatFiles(folder.left)} left out, because the name starts with a dot.` : null}
   webkitdirectory
   multiple
-  ondrop={async (transfer) => onchoose(await readDropped(transfer))}
+  ondrop={async (transfer) => {
+    dropped = transfer;
+
+    const found = await readDropped(transfer);
+
+    if (dropped === transfer) onchoose(found);
+  }}
   onchange={({ currentTarget }) => {
     const chosen = readChosen(currentTarget.files ?? []);
 
-    if (chosen) onchoose(chosen);
+    if (!chosen) return;
+    dropped = null;
+    onchoose(chosen);
   }}
 />

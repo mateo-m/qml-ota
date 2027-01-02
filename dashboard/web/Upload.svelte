@@ -1,7 +1,7 @@
 <script lang="ts">
   import { createMutation } from "@tanstack/svelte-query";
 
-  import { type Channel, getNextVersion, hasSigned, uploadMutation } from "./channel.ts";
+  import { type Channel, getNextVersion, uploadMutation } from "./channel.ts";
   import Field from "./Field.svelte";
   import { findProblem, type Folder } from "./folder.ts";
   import FolderField from "./FolderField.svelte";
@@ -72,7 +72,7 @@
             hint={newest ? `The newest version here is ${newest}.` : "Three numbers, for example 1.0.0."}
             problem="Use three numbers, for example 1.0.0."
           />
-          {#if hasSigned(channel)}
+          {#if channel.hasSigned}
             <p class="quiet small">
               A version that you upload here is not signed. To sign one, publish it from the computer that has the key.
             </p>

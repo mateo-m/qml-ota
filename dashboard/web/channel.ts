@@ -23,15 +23,18 @@ export const countToday = ({ counts, days }: Channel, version: string, outcome: 
   counts.find((count) => count.day === days.at(-1) && count.version === version && count.outcome === outcome)
     ?.devices ?? 0;
 
-/** For all versions of a channel. Today is 0. */
-export const countDay = ({ counts, days }: Channel, daysAgo: number, outcome: "opened" | "failed") =>
-  sumDevices(counts.filter((count) => count.day === days.at(-1 - daysAgo) && count.outcome === outcome));
+/** For all versions of a channel. */
+export const countDay = ({ counts }: Channel, day: string | undefined, outcome: "opened" | "failed") =>
+  sumDevices(counts.filter((count) => count.day === day && count.outcome === outcome));
 
-/** The devices that opened the version that is live now. Today is 0. */
-const countLive = ({ counts, days, live }: Channel, daysAgo: number) =>
-  counts.find(
-    ({ day, version, outcome }) => day === days.at(-1 - daysAgo) && version === live?.version && outcome === "opened",
-  )?.devices ?? 0;
+/** The devices that opened the version that is live now. */
+const countLive = ({ counts, live }: Channel, day: string) =>
+  counts.find((count) => count.day === day && count.version === live?.version && count.outcome === "opened")?.devices ??
+  0;
+
+/** The same files can come back under another version. */
+export const isLive = ({ live }: Channel, { version, revision }: Release) =>
+  revision === live?.revision && version === live.version;
 
 export const findUpload = ({ activity }: Channel, { revision }: Release) =>
   activity.find((entry) => entry.action === "uploaded" && entry.revision === revision);
@@ -43,23 +46,20 @@ export const findPrevious = ({ activity, live, versions }: Channel) =>
     .map((entry) => versions.find(({ revision }) => revision === entry.revision))
     .find((release) => release !== undefined);
 
-/** What the chart shows for some channels together. Their hosts send the same days. */
+/** What the chart shows for some channels together. */
 export const listDays = (channels: readonly Channel[]) =>
-  (channels[0]?.days ?? []).map((day, index, { length }) => {
-    const sum = (count: (channel: Channel, daysAgo: number) => number) =>
-      channels.reduce((total, channel) => total + count(channel, length - 1 - index), 0);
+  (channels[0]?.days ?? []).map((day) => {
+    const sum = (count: (channel: Channel, day: string) => number) =>
+      channels.reduce((total, channel) => total + count(channel, day), 0);
     const live = sum(countLive);
 
     return {
       day,
       live,
-      other: sum((channel, daysAgo) => countDay(channel, daysAgo, "opened")) - live,
-      failed: sum((channel, daysAgo) => countDay(channel, daysAgo, "failed")),
+      other: sum((channel, day) => countDay(channel, day, "opened")) - live,
+      failed: sum((channel, day) => countDay(channel, day, "failed")),
     };
   });
-
-/** Whether some devices of this channel can have a public key, and then open only signed versions. */
-export const hasSigned = ({ versions }: Channel) => versions.some(({ isSigned }) => isSigned);
 
 export const getNextVersion = (version: string) =>
   version.replace(/\d+$/, (last) => String(Math.min(99_999, Number(last) + 1)));

@@ -16,6 +16,8 @@ const isSmall = $derived((scrollY.current ?? 0) > smallFrom);
 
 let isDown = $state(false);
 
+let hasFocus = $state(false);
+
 /** The highest point since the tabs came back, or the lowest one since they went away. */
 let edge = 0;
 
@@ -27,7 +29,14 @@ export const bars = {
   },
   /** The tabs of a narrow page are away, and the title has the top for itself. */
   get isAlone() {
-    return isSmall && isDown;
+    return isSmall && isDown && !hasFocus;
+  },
+  /** A person who uses the keyboard has to see the tab that they are on. A tap also gives focus, and there the tabs go. */
+  holdFocus: ({ target }: FocusEvent) => {
+    hasFocus = target instanceof Element && target.matches(":focus-visible");
+  },
+  releaseFocus: () => {
+    hasFocus = false;
   },
   follow: () => {
     // Safari scrolls past the end and back, and the way back is not a person who scrolls up.

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { type Channel, countToday, findUpload, hasSigned, type Release } from "./channel.ts";
+  import { type Channel, countToday, findUpload, isLive, type Release } from "./channel.ts";
   import Fact from "./Fact.svelte";
   import { formatNumber, formatTime } from "./format.ts";
   import MakeLive from "./MakeLive.svelte";
@@ -20,7 +20,6 @@
   let step = $state<"details" | "live">(isSure ? "live" : "details");
 
   const upload = $derived(findUpload(channel, release));
-  const isLive = $derived(release.revision === channel.live?.revision);
 </script>
 
 <Tray {onclose}>
@@ -32,18 +31,18 @@
     {:else}
       <Step
         title={release.version}
-        main={!isLive && channel.role.abilities.includes("make-live")
+        main={!isLive(channel, release) && channel.role.abilities.includes("make-live")
           ? { label: "Make live", onclick: () => (step = "live") }
           : undefined}
       >
         <dl>
           <Fact name="Status"
-            >{#if isLive}<span class="badge good">Live</span>{:else}Not live{/if}</Fact
+            >{#if isLive(channel, release)}<span class="badge good">Live</span>{:else}Not live{/if}</Fact
           >
           {#if upload}
             <Fact name="Uploaded">{formatTime(upload.at)}{upload.person ? ` by ${upload.person}` : ""}</Fact>
           {/if}
-          {#if hasSigned(channel)}
+          {#if channel.hasSigned}
             <Fact name="Signature">{release.isSigned ? "Signed" : "Not signed"}</Fact>
           {/if}
           <Fact name="Opened today">{formatNumber(countToday(channel, release.version, "opened"))}</Fact>

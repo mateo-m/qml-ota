@@ -1,7 +1,7 @@
 <script lang="ts">
   import { flip } from "svelte/animate";
 
-  import { type Channel, findUpload, type Release } from "./channel.ts";
+  import { type Channel, findUpload, isLive, type Release } from "./channel.ts";
   import { formatAgo } from "./format.ts";
   import { arrive, getReflow } from "./motion.ts";
   import HiddenHeader from "./HiddenHeader.svelte";
@@ -40,17 +40,16 @@
       <HiddenHeader columns={canMakeLive ? ["Version", "Action"] : ["Version"]} />
       <tbody>
         {#each shown as release (release.revision)}
-          {const isLive = $derived(release.revision === channel.live?.revision)}
           {const upload = $derived(describeUpload(release))}
           <tr animate:flip={getReflow()} in:arrive>
             <td>
               <button class="open" aria-haspopup="dialog" onclick={() => onopen(release)}>{release.version}</button>
-              {#if isLive}<span class="badge good">Live</span>{/if}
+              {#if isLive(channel, release)}<span class="badge good">Live</span>{/if}
               {#if upload}<div class="quiet small">{upload}</div>{/if}
             </td>
             {#if canMakeLive}
               <td class="number action">
-                {#if !isLive}
+                {#if !isLive(channel, release)}
                   <button class="button small" onclick={() => onmakelive(release)}>
                     Make live<span class="hidden-label">: {release.version}</span>
                   </button>

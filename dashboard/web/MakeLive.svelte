@@ -1,7 +1,7 @@
 <script lang="ts">
   import { createMutation } from "@tanstack/svelte-query";
 
-  import { type Channel, hasSigned, makeLiveMutation, type Release } from "./channel.ts";
+  import { type Channel, makeLiveMutation, type Release } from "./channel.ts";
   import Form from "./Form.svelte";
   import Icon from "./Icon.svelte";
 
@@ -30,7 +30,7 @@
   <p>
     Devices get {release.version} at their next start. A device with a higher installed version keeps its own.
   </p>
-  {#if !release.isSigned && hasSigned(channel)}
+  {#if !release.isSigned && channel.hasSigned}
     <p class="warning">
       {release.version} is not signed. Devices that open only signed updates go back to their installed version.
     </p>
