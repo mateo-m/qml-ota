@@ -433,7 +433,7 @@ export const manageChannel = (
           if (hasSignature && !isSigned) {
             throw new Problem(
               409,
-              "These files are already here with a signature for their old version number. Publish them again from the computer that has the key.",
+              "These files are already here with a signature for their old version number. Publish them again from the computer that has the private key.",
             );
           }
 

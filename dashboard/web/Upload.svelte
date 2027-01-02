@@ -71,7 +71,8 @@
           />
           {#if channel.hasSigned}
             <p class="quiet small">
-              A version that you upload here is not signed. To sign one, publish it from the computer that has the key.
+              A version that you upload here is not signed. To sign one, publish it from the computer that has the
+              private key.
             </p>
           {/if}
         </Form>
