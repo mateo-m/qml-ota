@@ -464,6 +464,7 @@ tbody tr {
 .rows {
   --side: 1.25rem;
 
+  container-type: inline-size;
   gap: 0;
   padding: 0;
   overflow: clip;
@@ -488,8 +489,16 @@ tbody tr {
     padding-inline-end: var(--side);
   }
 
-  tbody tr {
+  /* Safari on iOS 26.2 ignores a position on a row, so the cover of a row starts in its first cell. */
+  td:first-child {
     position: relative;
+
+    .open::after {
+      inline-size: 100cqi;
+    }
+  }
+
+  tbody tr {
     block-size: 3.5rem;
 
     @media (pointer: coarse) {
@@ -521,6 +530,7 @@ tbody tr {
     &::after {
       content: "";
       position: absolute;
+      z-index: 1;
       inset: 0;
     }
 
@@ -536,7 +546,7 @@ tbody tr {
   }
 
   .button {
-    z-index: 1;
+    z-index: 2;
   }
 }
 

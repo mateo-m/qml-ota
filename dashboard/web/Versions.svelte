@@ -76,10 +76,6 @@
 </section>
 
 <style>
-  section {
-    container-type: inline-size;
-  }
-
   .badge {
     margin-inline-start: 0.5rem;
   }
