@@ -136,8 +136,9 @@
         rotate 360ms var(--spring);
     }
 
+    /* Bits UI measures the content when it starts to close, and switches the transition off for that with an inline style. */
     .room {
-      transition: grid-template-rows 360ms var(--spring);
+      transition: grid-template-rows 360ms var(--spring) !important;
     }
   }
 </style>

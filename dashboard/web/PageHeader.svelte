@@ -112,6 +112,10 @@
     overflow-clip-margin: 0.25rem;
     text-overflow: ellipsis;
     white-space: nowrap;
+
+    &:focus-visible {
+      outline-color: transparent;
+    }
   }
 
   .buttons {

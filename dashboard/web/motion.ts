@@ -31,23 +31,27 @@ export const pageIn = (side: number, isDrawn: boolean) => ({
 /** The last page goes on from where it is now, also when it was still coming in. */
 export const pageOut = (node: HTMLElement) => {
   const { left, top, width } = node.getBoundingClientRect();
-  const { opacity, paddingBlockStart } = getComputedStyle(node);
-  const scrolled = scrollY;
+  const { opacity } = getComputedStyle(node);
+  const bar = node.querySelector<HTMLElement>(".bar");
 
   for (const animation of node.getAnimations()) animation.cancel();
 
-  // It gets a scroll position of its own, so it stays in place while the next page starts at its top.
+  // The title does not stick in a page that stands still, so it keeps its place as a distance from there.
+  if (bar) {
+    const from = bar.getBoundingClientRect().top;
+
+    Object.assign(bar.style, { position: "relative", top: "0" });
+    bar.style.top = `${from - bar.getBoundingClientRect().top}px`;
+  }
+
+  // It stays in place while the next page starts at its top.
   Object.assign(node.style, {
     position: "fixed",
-    top: "0",
-    bottom: "0",
+    top: `${top}px`,
     left: `${left}px`,
     width: `${width}px`,
-    paddingBlockStart: `calc(${paddingBlockStart} + ${top + scrolled}px)`,
-    overflow: "hidden",
     pointerEvents: "none",
   });
-  node.scrollTop = scrolled;
 
   return (side: number, isDrawn: boolean) => ({
     duration: isDrawn ? 0 : 200,

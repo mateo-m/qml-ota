@@ -33,14 +33,19 @@ if ("navigation" in window) {
     if (isLeaving || !event.canIntercept || event.hashChange || event.downloadRequest !== null) return;
     if (event.navigationType === "reload" || next.pathname !== location.pathname) return;
 
+    navigation.updateCurrentEntry({ state: scrollY });
+
     event.intercept({
+      // Safari on an iPhone goes to a wrong place on its own.
+      scroll: "manual",
       // The focus stays on a tab, so the next key press goes on from there.
       focusReset: "manual",
       handler: async () => {
         isDrawn = event.hasUAVisualTransition;
         search = next.search;
         await tick();
-        event.scroll();
+        // Safari does not have this state in `event.destination`.
+        scrollTo(0, Number(navigation.currentEntry?.getState() ?? 0));
         if (document.activeElement === document.body || document.activeElement?.closest("[inert]")) focusTitle();
       },
     });
