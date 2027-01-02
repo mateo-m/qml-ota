@@ -14,6 +14,7 @@ An installed app often cannot replace its own package, and a new package can tak
 - **Any static host.** GitHub Pages is enough. There is no server to run.
 - **Always starts.** When the network, the host or the update fails, the app opens its installed copy.
 - **Goes back by itself.** An update that fails three times is not tried again.
+- **Keeps updates on the device, if you want.** The app then opens the last update without a network, downloads only the files that changed, and can open a new version without a restart.
 - **Only QML in your app.** It needs no C++. A small command publishes the updates from your computer or from CI.
 - **A dashboard, if you want one.** A small server in a container shows the live version, goes back to an earlier one, and counts devices. See [Dashboard](https://github.com/mateo-m/quilm/wiki/Dashboard).
 - **For AI agents too.** An agent such as Claude can upload a version, make it live and go back, with the rights that you give it. See [AI agents](https://github.com/mateo-m/quilm/wiki/AI-agents).

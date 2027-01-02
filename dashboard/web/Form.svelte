@@ -71,6 +71,6 @@
   }
 
   .button {
-    min-block-size: calc(var(--control) + 0.25rem);
+    --height: calc(var(--control) + 0.25rem);
   }
 </style>

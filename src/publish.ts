@@ -4,7 +4,7 @@ import { basename, dirname, join } from "node:path";
 
 import { type AppFile, type LinkedApp, linkApp } from "./link.js";
 import { hasPrivateKey } from "./secret.js";
-import { signRelease } from "./sign.js";
+import { createParts, signRelease } from "./sign.js";
 
 const API = 1;
 
@@ -42,10 +42,12 @@ export type PublishedUpdate = {
   readonly revision: string;
   /** The folder with the files of this revision. */
   readonly folder: string;
-  /** The files that a launcher with a public key cannot open, and why. */
+  /** The files that a launcher with a public key or with `keep` cannot open, and why. */
   readonly leftOut: LinkedApp["leftOut"];
-  /** The places where a launcher with a public key can show something else, with the file and the line. */
+  /** The places where such a launcher can show something else, with the file and the line. */
   readonly warnings: LinkedApp["warnings"];
+  /** Why a launcher with `keep` cannot keep this update. It downloads the update at each start then. */
+  readonly keepProblem: string | null;
 };
 
 export const listFiles = (folder: string) =>
@@ -85,6 +87,76 @@ const check = (name: string, value: string, pattern: RegExp) => {
 /** The signed copy of a revision, next to its folder. */
 export const nameSignedFile = (revision: string) => `${revision}.signed.json`;
 
+/** The list of the parts of a revision, for launchers that keep updates on the device. */
+export const namePartsFile = (revision: string) => `${revision}.parts.json`;
+
+const namePart = (hash: string) => `parts/${hash}.json`;
+
+/** The files with the parts that a list names. */
+export const listParts = (list: string) => {
+  const { files } = JSON.parse(list) as { files: readonly { readonly hash: string }[] };
+
+  if (files.length === 0 || !files.every(({ hash }) => /^[a-f0-9]{64}$/.test(hash)))
+    throw new Error("No list of parts");
+
+  return [...new Set(files.map(({ hash }) => namePart(hash)))];
+};
+
+/** All the files of a revision in a local channel, without its record. */
+export const listRevision = (channelFolder: string, revision: string) => {
+  const list = namePartsFile(revision);
+  const files = listFiles(join(channelFolder, revision)).map((path) => `${revision}/${path}`);
+
+  if (existsSync(join(channelFolder, nameSignedFile(revision)))) files.push(nameSignedFile(revision));
+  if (existsSync(join(channelFolder, list)))
+    files.push(list, ...listParts(readFileSync(join(channelFolder, list), "utf8")));
+
+  return files;
+};
+
+/** A launcher that reads at this moment gets the old file or the new one, never a half. */
+export const replaceFile = (path: string, content: string | Uint8Array) => {
+  const unfinished = join(dirname(path), `.${crypto.randomUUID()}`);
+
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(unfinished, content);
+  renameSync(unfinished, path);
+};
+
+type Release = Omit<Parameters<typeof createParts>[0], "files">;
+
+/** The parts of an app, or why it has none. It is still a good update without them. */
+const makeParts = (release: Release, link: () => LinkedApp, privateKeys: readonly string[]) => {
+  try {
+    const linked = link();
+
+    return { linked, parts: createParts({ ...release, files: linked.files }, privateKeys), keepProblem: null };
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    const keepProblem = `Apps with "keep: true" cannot keep this update on the device. ${reason}`;
+
+    return { linked: undefined, parts: undefined, keepProblem };
+  }
+};
+
+const writeParts = (channelFolder: string, revision: string, { list, parts }: ReturnType<typeof createParts>) => {
+  const path = join(channelFolder, namePartsFile(revision));
+
+  for (const [hash, text] of parts) replaceFile(join(channelFolder, namePart(hash)), text);
+
+  const isSigned = (text: string) => {
+    try {
+      return Object.keys((JSON.parse(text) as { signatures: object }).signatures).length > 0;
+    } catch {
+      return false;
+    }
+  };
+
+  // A launcher without a key opens the signed list too.
+  if (existsSync(path) && isSigned(readFileSync(path, "utf8")) && !isSigned(list)) return;
+  replaceFile(path, list);
+};
+
 /** Writes a new revision, and then names it in `current.json`. It keeps the older revisions. */
 export const publishUpdate = (update: Update): PublishedUpdate => {
   const { id, version, entry, source, channelFolder, privateKeys = [] } = update;
@@ -110,8 +182,10 @@ export const publishUpdate = (update: Update): PublishedUpdate => {
     throw new Error("The files of the update include a private key");
   }
 
-  const linked = privateKeys.length > 0 ? linkApp(files, entry) : undefined;
-  const signed = linked && signRelease({ id, api: API, version, revision, files: linked.files }, privateKeys);
+  const release = { id, api: API, version, revision };
+  const signed = privateKeys.length > 0 ? linkApp(files, entry) : undefined;
+  const signedText = signed && signRelease({ ...release, files: signed.files }, privateKeys);
+  const { linked, parts, keepProblem } = makeParts(release, () => signed ?? linkApp(files, entry), privateKeys);
   const folder = join(channelFolder, revision);
 
   if (!existsSync(folder)) {
@@ -134,13 +208,20 @@ export const publishUpdate = (update: Update): PublishedUpdate => {
     throw new Error(`Revision ${revision} is already published with other files`);
   }
 
-  if (signed) writeFileSync(join(channelFolder, nameSignedFile(revision)), signed);
+  if (signedText) replaceFile(join(channelFolder, nameSignedFile(revision)), signedText);
+  if (parts) writeParts(channelFolder, revision, parts);
 
-  const release = `${JSON.stringify({ id, api: API, version, revision })}\n`;
+  const record = `${JSON.stringify(release)}\n`;
 
   // `current.json` only knows the newest version. This copy keeps the version number of each revision, for the way back.
-  writeFileSync(join(channelFolder, `${revision}.json`), release);
-  writeFileSync(join(channelFolder, "current.json"), release);
+  writeFileSync(join(channelFolder, `${revision}.json`), record);
+  writeFileSync(join(channelFolder, "current.json"), record);
 
-  return { revision, folder, leftOut: linked?.leftOut ?? [], warnings: linked?.warnings ?? [] };
+  return {
+    revision,
+    folder,
+    leftOut: (signed ?? linked)?.leftOut ?? [],
+    warnings: (signed ?? linked)?.warnings ?? [],
+    keepProblem,
+  };
 };
