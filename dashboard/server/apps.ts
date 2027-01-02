@@ -1,9 +1,17 @@
-import { and, desc, eq, lte, notExists } from "drizzle-orm";
+import { and, desc, eq, like, lte, notExists } from "drizzle-orm";
 
 import { WRITE } from "../../src/access.js";
-import type { Database } from "./database.ts";
+import { type Database, runTogether } from "./database.ts";
 import { type Actor, logAccount } from "./log.ts";
-import { oauthAccessToken, oauthClient, oauthConsent, oauthRefreshToken, user } from "./schema.ts";
+import {
+  deviceCode,
+  oauthAccessToken,
+  oauthClient,
+  oauthConsent,
+  oauthRefreshToken,
+  user,
+  verification,
+} from "./schema.ts";
 
 /** Everyone can add an app, so the ones that nobody uses must not fill the disk. */
 const MOST_UNUSED = 1000;
@@ -21,7 +29,16 @@ export const findApp = (database: Database, clientId: string) => {
   return found && { name: getName(found.name) };
 };
 
-export const listApps = (database: Database, userId: string) =>
+/** Someone with a single sign-on manages only the apps that they connected with it. */
+type Viewer = { readonly id: string; readonly ssoOrganizationId: string | null };
+
+const isOf = ({ id, ssoOrganizationId }: Viewer) =>
+  and(
+    eq(oauthConsent.userId, id),
+    ssoOrganizationId === null ? undefined : eq(oauthConsent.ssoOrganizationId, ssoOrganizationId),
+  );
+
+export const listApps = (database: Database, viewer: Viewer) =>
   database
     .select({
       id: oauthConsent.id,
@@ -31,7 +48,7 @@ export const listApps = (database: Database, userId: string) =>
     })
     .from(oauthConsent)
     .innerJoin(oauthClient, eq(oauthClient.clientId, oauthConsent.clientId))
-    .where(eq(oauthConsent.userId, userId))
+    .where(isOf(viewer))
     .orderBy(desc(oauthConsent.updatedAt))
     .all()
     .map(({ id, name, scopes, connected }) => ({
@@ -40,6 +57,12 @@ export const listApps = (database: Database, userId: string) =>
       canChange: scopes.includes(WRITE),
       connected: connected.getTime(),
     }));
+
+/**
+ * An app keeps its access token until the token ends, and nobody can take it back. So the token says which organization
+ * it was for, and opens nothing when the person decides something else in the meantime.
+ */
+export const SSO_CLAIM = "quilm_sso";
 
 /** The person that an app works for, as long as they keep it connected and nobody blocks them. */
 export const findConnection = (database: Database, clientId: string, userId: string) => {
@@ -51,6 +74,7 @@ export const findConnection = (database: Database, clientId: string, userId: str
       email: user.email,
       role: user.role,
       isBlocked: user.banned,
+      ssoOrganizationId: oauthConsent.ssoOrganizationId,
     })
     .from(oauthConsent)
     .innerJoin(oauthClient, eq(oauthClient.clientId, oauthConsent.clientId))
@@ -60,14 +84,56 @@ export const findConnection = (database: Database, clientId: string, userId: str
 
   if (!found || found.isBlocked) return null;
 
-  const { app, scopes, person, email, role } = found;
+  const { app, scopes, person, email, role, ssoOrganizationId } = found;
+  const isAdmin = role === "admin" && ssoOrganizationId === null;
 
-  return { user: { id: userId, isAdmin: role === "admin" }, person, email, app: getName(app), scopes };
+  return { user: { id: userId, isAdmin, ssoOrganizationId }, person, email, app: getName(app), scopes };
+};
+
+const TOKENS = [oauthAccessToken, oauthRefreshToken] as const;
+
+/** An app keeps its access when the person connects it again, but not when that opens more or other organizations. */
+export const endOtherAccess = async (database: Database, clientId: string, { id, ssoOrganizationId }: Viewer) => {
+  const isConnected = and(eq(oauthConsent.clientId, clientId), eq(oauthConsent.userId, id));
+  const [known] = await database
+    .select({ ssoOrganizationId: oauthConsent.ssoOrganizationId })
+    .from(oauthConsent)
+    .where(isConnected);
+
+  await runTogether(database, [
+    // A code from before would give what the person decides now.
+    database
+      .delete(verification)
+      .where(
+        and(
+          like(verification.value, '{"type":"authorization_code"%'),
+          like(verification.value, `%"client_id":${JSON.stringify(clientId)}%`),
+          like(verification.value, `%"userId":${JSON.stringify(id)}%`),
+        ),
+      ),
+    database
+      .delete(deviceCode)
+      .where(and(eq(deviceCode.clientId, clientId), eq(deviceCode.userId, id), eq(deviceCode.status, "approved"))),
+    ...(known && known.ssoOrganizationId !== ssoOrganizationId
+      ? TOKENS.map((table) => database.delete(table).where(and(eq(table.clientId, clientId), eq(table.userId, id))))
+      : []),
+  ]);
+};
+
+export const setConsentOrganization = async (
+  database: Database,
+  clientId: string,
+  { id, ssoOrganizationId }: Viewer,
+) => {
+  await database
+    .update(oauthConsent)
+    .set({ ssoOrganizationId })
+    .where(and(eq(oauthConsent.clientId, clientId), eq(oauthConsent.userId, id)));
 };
 
 const disconnect = (database: Database, userId: string, clientId?: string) =>
   database.transaction((transaction) => {
-    for (const table of [oauthAccessToken, oauthRefreshToken, oauthConsent]) {
+    for (const table of [...TOKENS, oauthConsent]) {
       transaction
         .delete(table)
         .where(and(eq(table.userId, userId), clientId === undefined ? undefined : eq(table.clientId, clientId)))
@@ -78,12 +144,13 @@ const disconnect = (database: Database, userId: string, clientId?: string) =>
 /** Someone who knew the old password can have connected an app. */
 export const disconnectApps = (database: Database, userId: string) => disconnect(database, userId);
 
-export const disconnectApp = (database: Database, userId: string, id: string, actor: Actor) => {
+export const disconnectApp = (database: Database, viewer: Viewer, id: string, actor: Actor) => {
+  const { id: userId } = viewer;
   const found = database
     .select({ clientId: oauthConsent.clientId, name: oauthClient.name })
     .from(oauthConsent)
     .innerJoin(oauthClient, eq(oauthClient.clientId, oauthConsent.clientId))
-    .where(and(eq(oauthConsent.id, id), eq(oauthConsent.userId, userId)))
+    .where(and(eq(oauthConsent.id, id), isOf(viewer)))
     .get();
 
   if (!found) return;

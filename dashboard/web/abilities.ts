@@ -10,6 +10,7 @@ export const ABILITY_NAMES: Record<Ability, string> = {
   "manage-people": "Change roles and remove people",
   "manage-roles": "Create and change roles",
   "edit-organization": "Change the name and the picture",
+  "manage-webhooks": "Manage webhooks",
   "read-log": "Read the log",
 };
 

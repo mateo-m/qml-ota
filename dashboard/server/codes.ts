@@ -2,7 +2,7 @@ import { and, eq, gt, lte } from "drizzle-orm";
 
 import { Problem } from "../../src/problem.js";
 import { WRITE } from "../../src/access.js";
-import { findApp } from "./apps.ts";
+import { endOtherAccess, findApp } from "./apps.ts";
 import type { Database } from "./database.ts";
 import { type Actor, logAccount } from "./log.ts";
 import { deviceCode, oauthConsent } from "./schema.ts";
@@ -32,7 +32,14 @@ export const findCode = (database: Database, code: string) => {
 
 export type Access = "change" | "read" | "none";
 
-export const answerCode = (database: Database, code: string, access: Access, userId: string, actor: Actor) => {
+export const answerCode = async (
+  database: Database,
+  code: string,
+  access: Access,
+  viewer: { readonly id: string; readonly ssoOrganizationId: string | null },
+  actor: Actor,
+) => {
+  const { id: userId, ssoOrganizationId } = viewer;
   const { id, clientId, name, scopes } = findWaiting(database, code);
   const decide = (values: Partial<typeof deviceCode.$inferInsert>) =>
     database
@@ -48,13 +55,17 @@ export const answerCode = (database: Database, code: string, access: Access, use
 
   const given = scopes.filter((scope) => scope !== WRITE || access === "change");
 
+  await endOtherAccess(database, clientId, viewer);
   database.transaction((transaction) => {
     // The same computer can ask again, and the last decision counts.
     transaction
       .delete(oauthConsent)
       .where(and(eq(oauthConsent.clientId, clientId), eq(oauthConsent.userId, userId)))
       .run();
-    transaction.insert(oauthConsent).values({ id: crypto.randomUUID(), clientId, userId, scopes: given }).run();
+    transaction
+      .insert(oauthConsent)
+      .values({ id: crypto.randomUUID(), clientId, userId, scopes: given, ssoOrganizationId })
+      .run();
     decide({ status: "approved", scope: given.join(" ") }).run();
   });
   logAccount(database, {

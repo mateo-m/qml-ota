@@ -4,37 +4,44 @@
 
   import { Failure } from "./api.ts";
   import { hasPasskeys } from "./auth.ts";
-  import CodeField from "./CodeField.svelte";
+  import CodeForm from "./CodeForm.svelte";
   import CurrentPasswordField from "./CurrentPasswordField.svelte";
   import EmailField from "./EmailField.svelte";
-  import Field from "./Field.svelte";
   import ForgotPassword from "./ForgotPassword.svelte";
   import { getText } from "./form.ts";
   import Form from "./Form.svelte";
   import Icon from "./Icon.svelte";
   import { arrive } from "./motion.ts";
   import Problem from "./Problem.svelte";
-  import { passkeySignInMutation, sendCodeMutation, signInMutation } from "./session.ts";
+  import { passkeySignInMutation, signInMutation } from "./session.ts";
+  import { startSsoMutation } from "./sso.ts";
 
-  type Props = { email?: string };
+  type Props = {
+    email?: string;
+    /** Whether the person can go to the provider of their organization instead. */
+    hasSso?: boolean;
+  };
 
-  const { email }: Props = $props();
+  const { email, hasSso = true }: Props = $props();
 
   const id = $props.id();
 
-  let step = $state<"password" | "app" | "backup">("password");
+  let step = $state<"password" | "code" | "sso">("password");
+
+  /** What stands in the email field when the person goes on another way. */
+  let typed = $state(email);
 
   /** The address in the field when the person asked for a new password. */
   let forgotten = $state<string>();
 
   const signIn = createMutation(() => signInMutation);
-  const sendCode = createMutation(() => sendCodeMutation);
+  const start = createMutation(() => startSsoMutation);
   const passkey = createMutation(() => passkeySignInMutation);
   const offered = createMutation(() => passkeySignInMutation);
 
   const go = (next: typeof step) => {
     signIn.reset();
-    sendCode.reset();
+    start.reset();
     step = next;
   };
 
@@ -55,7 +62,9 @@
     if (hasPasskeys && (await PublicKeyCredential.isConditionalMediationAvailable())) offer();
   });
 
-  const focusCode = (node: HTMLElement) => node.querySelector("input")?.focus();
+  const readEmail = ({ form }: HTMLButtonElement) => (form ? getText(new FormData(form), "email") : "");
+
+  const focusEmail = (node: HTMLElement) => node.querySelector("input")?.focus();
 </script>
 
 {#if step === "password"}
@@ -70,7 +79,7 @@
           { email: getText(values, "email"), password: getText(values, "current") },
           {
             onSuccess: ({ needsCode }) => {
-              if (needsCode) go("app");
+              if (needsCode) go("code");
             },
           },
         )}
@@ -80,7 +89,7 @@
     </Form>
     {#if hasPasskeys}
       <button
-        class="button passkey"
+        class="button way"
         type="button"
         aria-disabled={passkey.status === "pending"}
         onclick={() => {
@@ -92,52 +101,43 @@
         <Icon name="key" />Sign in with a passkey
       </button>
     {/if}
+    {#if hasSso}
+      <button
+        class="button way"
+        type="button"
+        form={id}
+        onclick={({ currentTarget }) => {
+          typed = readEmail(currentTarget);
+          go("sso");
+        }}
+      >
+        <Icon name="organization" />Sign in with single sign-on
+      </button>
+    {/if}
     {#if passkey.error ?? offered.error}<Problem error={passkey.error ?? offered.error} />{/if}
     <button
       class="text-button small"
       type="button"
       form={id}
-      onclick={({ currentTarget: { form } }) => (forgotten = form ? getText(new FormData(form), "email") : "")}
+      onclick={({ currentTarget }) => (forgotten = readEmail(currentTarget))}
     >
       Forgot your password?
     </button>
   </div>
+{:else if step === "code"}
+  <CodeForm onback={() => go("password")} />
 {:else}
-  {#key step}
-    <div class="step" in:arrive {@attach focusCode}>
-      <Form
-        action="Continue"
-        sending="Checking the code"
-        mutation={sendCode}
-        send={(values) =>
-          step === "password" ||
-          sendCode.mutate({
-            kind: step,
-            code: step === "app" ? getText(values, "code").replaceAll(/\D/g, "") : getText(values, "code").trim(),
-          })}
-      >
-        {#if step === "app"}
-          <CodeField />
-        {:else}
-          <Field
-            label="Backup code"
-            name="code"
-            autocomplete="off"
-            autocapitalize="none"
-            spellcheck={false}
-            hint="One of the codes that you saved. Each one works once."
-            problem="Enter one of your backup codes."
-          />
-        {/if}
-      </Form>
-      <div class="ways">
-        <button class="text-button small" type="button" onclick={() => go(step === "app" ? "backup" : "app")}>
-          {step === "app" ? "Use a backup code" : "Use your authenticator app"}
-        </button>
-        <button class="text-button small" type="button" onclick={() => go("password")}>Back to sign in</button>
-      </div>
-    </div>
-  {/key}
+  <div class="step" in:arrive {@attach focusEmail}>
+    <Form
+      action="Continue"
+      sending="Opening your provider"
+      mutation={start}
+      send={(values) => start.mutate(getText(values, "email"))}
+    >
+      <EmailField value={typed} isFixed={email !== undefined} />
+    </Form>
+    <button class="text-button small" type="button" onclick={() => go("password")}>Back to sign in</button>
+  </div>
 {/if}
 
 {#if forgotten !== undefined}<ForgotPassword email={forgotten} onclose={() => (forgotten = undefined)} />{/if}
@@ -148,14 +148,7 @@
     gap: 0.75rem;
   }
 
-  .passkey {
+  .way {
     min-block-size: calc(var(--control) + 0.25rem);
-  }
-
-  .ways {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    gap: 0 1rem;
   }
 </style>

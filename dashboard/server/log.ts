@@ -163,7 +163,7 @@ export const listServerLog = (database: Database, before?: number) =>
 
 export const listAccountLog = (
   database: Database,
-  user: { readonly id: string; readonly email: string },
+  user: { readonly id: string; readonly email: string; readonly ssoOrganizationId: string | null },
   before?: number,
 ) =>
   toPage(
@@ -171,7 +171,14 @@ export const listAccountLog = (
       .select(shown)
       .from(activity)
       .leftJoin(organization, eq(organization.id, activity.organizationId))
-      .where(and(eq(activity.userId, user.id), isOlder(before)))
+      .where(
+        and(
+          eq(activity.userId, user.id),
+          // The rest tells where the person was, and what they do in other organizations.
+          user.ssoOrganizationId === null ? undefined : eq(activity.organizationId, user.ssoOrganizationId),
+          isOlder(before),
+        ),
+      )
       .orderBy(desc(activity.id))
       .limit(LOG_ROWS + 1)
       .all()

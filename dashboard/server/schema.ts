@@ -1,5 +1,6 @@
 import { blob, index, integer, primaryKey, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
+import type { DeliveredEvent, WebhookEvent } from "../shared/events.ts";
 import type { Ability } from "../shared/permissions.ts";
 
 const time = (name: string) => integer(name, { mode: "timestamp_ms" });
@@ -51,6 +52,8 @@ export const session = sqliteTable(
     activeOrganizationId: text("active_organization_id"),
     /** The server admin who uses the account of another person. */
     impersonatedBy: text("impersonated_by"),
+    /** The organization whose single sign-on opened it. Such a session opens nothing else. */
+    ssoOrganizationId: text("sso_organization_id"),
   },
   (table) => [index("session_user_id").on(table.userId)],
 );
@@ -330,6 +333,8 @@ export const oauthConsent = sqliteTable(
     resources: text("resources"),
     requestedUserInfoClaims: text("requested_user_info_claims"),
     scopes: text("scopes", { mode: "json" }).$type<readonly string[]>().notNull(),
+    /** Copied from the session of the person, so that the app gets no further than they did. */
+    ssoOrganizationId: text("sso_organization_id"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -368,6 +373,88 @@ export const picture = sqliteTable("picture", {
     .references(() => organization.id, { onDelete: "cascade" }),
   bytes: blob("bytes", { mode: "buffer" }).notNull(),
 });
+
+/** The single sign-on of an organization, over OpenID Connect. */
+export const sso = sqliteTable("sso", {
+  organizationId: organizationId().primaryKey(),
+  issuer: text("issuer").notNull(),
+  clientId: text("client_id").notNull(),
+  /** Encrypted, see `vault.ts`. */
+  clientSecret: text("client_secret").notNull(),
+  domain: text("domain").notNull(),
+  /** What the DNS record of the domain has to say. */
+  proof: text("proof").notNull(),
+  /** The domain once the record was seen, and empty before. Only one organization can have it. */
+  provedDomain: text("proved_domain").unique(),
+  /** The role of a person who joins this way. */
+  role: text("role").notNull(),
+  /** Members who are not an owner get in no other way. */
+  isRequired: integer("is_required", { mode: "boolean" }).notNull().default(false),
+  /** Changes with the provider, so that a sign-in from before the change does not finish. */
+  version: text("version").notNull(),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
+/** Which account a person at the provider of an organization has here. */
+export const ssoLink = sqliteTable(
+  "sso_link",
+  {
+    organizationId: organizationId(),
+    /** The name of the person at the provider, which never changes. */
+    subject: text("subject").notNull(),
+    userId: userId("user_id"),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.organizationId, table.subject] }),
+    index("sso_link_user_id").on(table.userId),
+  ],
+);
+
+export const webhook = sqliteTable(
+  "webhook",
+  {
+    id: text("id").primaryKey(),
+    organizationId: organizationId(),
+    url: text("url").notNull(),
+    events: text("events", { mode: "json" }).$type<readonly WebhookEvent[]>().notNull(),
+    isOn: integer("is_on", { mode: "boolean" }).notNull().default(true),
+    /** Encrypted, see `vault.ts`. */
+    secret: text("secret").notNull(),
+    /** The secret before this one, which signs too for a while. */
+    oldSecret: text("old_secret"),
+    oldSecretUntil: time("old_secret_until"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [index("webhook_organization_id").on(table.organizationId)],
+);
+
+/** A message for a webhook. It waits here, so a restart does not lose it. */
+export const delivery = sqliteTable(
+  "delivery",
+  {
+    id: text("id").primaryKey(),
+    webhookId: text("webhook_id")
+      .notNull()
+      .references(() => webhook.id, { onDelete: "cascade" }),
+    event: text("event").$type<DeliveredEvent>().notNull(),
+    body: text("body").notNull(),
+    status: text("status", { enum: ["waiting", "sending", "delivered", "failed"] }).notNull(),
+    attempts: integer("attempts").notNull().default(0),
+    /** When to send it. While it is sent, this is when the server gives up on that attempt. */
+    nextAt: time("next_at").notNull(),
+    /** What the receiver answered last, as an HTTP status or as a text when there was no answer. */
+    answer: integer("answer"),
+    problem: text("problem"),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    index("delivery_webhook_id").on(table.webhookId),
+    index("delivery_next_at").on(table.status, table.nextAt),
+  ],
+);
 
 /** What a server admin does. These stay when the account or the organization is gone. */
 export const SERVER_ACTIONS = [
@@ -427,6 +514,20 @@ export const activity = sqliteTable(
         "app-connected",
         "app-disconnected",
         "organization-renamed",
+        "webhook-added",
+        "webhook-changed",
+        "webhook-on",
+        "webhook-off",
+        "webhook-secret-replaced",
+        "webhook-deleted",
+        "sso-added",
+        "sso-changed",
+        "sso-domain-proved",
+        "sso-domain-lost",
+        "sso-required",
+        "sso-optional",
+        "sso-deleted",
+        "sso-linked",
         ...SERVER_ACTIONS,
       ],
     }).notNull(),

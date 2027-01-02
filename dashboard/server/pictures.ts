@@ -4,6 +4,7 @@ import { alias } from "drizzle-orm/sqlite-core";
 import { Problem } from "../../src/problem.js";
 import { PICTURE_SIZE } from "../shared/limits.ts";
 import type { Database } from "./database.ts";
+import type { Opened } from "./organizations.ts";
 import { member, picture } from "./schema.ts";
 
 /** More than such a picture takes without any compression. */
@@ -51,11 +52,7 @@ export const removePicture = (database: Database, owner: Owner) =>
   database.delete(picture).where(isOwner(owner)).returning({ id: picture.id }).all().length > 0;
 
 /** The picture, when the viewer meets its person or its organization on a page. */
-export const readPicture = (
-  database: Database,
-  id: string,
-  viewer: { readonly id: string; readonly isAdmin: boolean },
-) => {
+export const readPicture = (database: Database, id: string, viewer: Opened) => {
   const mine = alias(member, "mine");
   const isShared = exists(
     database
@@ -65,6 +62,7 @@ export const readPicture = (
       .where(
         and(
           eq(mine.userId, viewer.id),
+          viewer.ssoOrganizationId === null ? undefined : eq(mine.organizationId, viewer.ssoOrganizationId),
           or(eq(member.userId, picture.userId), eq(member.organizationId, picture.organizationId)),
         ),
       ),

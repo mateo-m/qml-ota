@@ -28,6 +28,8 @@ const makeLive = (revision: string) => dashboard.send("PUT", "/api/channels/cloc
 
 const ACTOR = { person: "octocat", email: "octocat@example.com", address: null, browser: null };
 
+const tellNobody = () => undefined;
+
 const allow = async () => undefined;
 
 const changeRole = async (name: string, role: string) => {
@@ -71,6 +73,7 @@ describe("a channel", () => {
     const channel = openChannel(
       { name: "clock", organization: "acme", id: ID, address: host.address, storage: config },
       openDatabase(":memory:"),
+      tellNobody,
       {
         ...storage,
         open: async () => {
@@ -369,6 +372,7 @@ describe("make live", () => {
     const channel = openChannel(
       { name: "clock", organization: "acme", id: ID, address: host.address, storage: config },
       openDatabase(":memory:"),
+      tellNobody,
       {
         ...storage,
         open: async () => {
@@ -391,6 +395,7 @@ describe("make live", () => {
     const channel = openChannel(
       { name: "clock", organization: "acme", id: ID, address: host.address, storage: config },
       openDatabase(":memory:"),
+      tellNobody,
       {
         ...storage,
         open: async () => {
@@ -540,6 +545,7 @@ describe("upload", () => {
     const channel = openChannel(
       { name: "clock", organization: "acme", id: ID, address: host.address, storage },
       openDatabase(":memory:"),
+      tellNobody,
     );
     const files = [{ path: "Root.qml", bytes: Buffer.from("import QtQuick 2.15\nItem {}\n") }];
     const refuse = async () => {
@@ -558,6 +564,7 @@ describe("upload", () => {
     const channel = openChannel(
       { name: "clock", organization: "acme", id: ID, address: host.address, storage: config },
       openDatabase(":memory:"),
+      tellNobody,
       {
         ...storage,
         write: async (...change) => {
@@ -705,6 +712,7 @@ describe("the icon of a channel", () => {
     const channel = openChannel(
       { name: "clock", organization: "acme", id: ID, address: host.address, storage: config },
       openDatabase(":memory:"),
+      tellNobody,
       {
         ...storage,
         open: async () => {

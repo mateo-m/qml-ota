@@ -5,6 +5,7 @@ import type { ChannelConfig } from "./config.ts";
 import { type Database, getDay, listCounts } from "./database.ts";
 import { readIcon } from "./icon.ts";
 import { type Actor, listActivity, logChannel, readLastLive } from "./log.ts";
+import type { ChannelEvent } from "./webhooks.ts";
 
 export type { Release };
 
@@ -14,13 +15,30 @@ const DAYS_SHOWN = 14;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+const EVENT_TYPES = {
+  uploaded: "version.uploaded",
+  live: "version.live",
+  off: "updates.off",
+  changed: "channel.changed",
+} as const;
+
+type Entry = Omit<Parameters<typeof logChannel>[2], "action" | "channel"> & {
+  readonly action: keyof typeof EVENT_TYPES;
+};
+
+type Tell = (organization: string, event: ChannelEvent) => void;
+
 /** A channel with what the dashboard knows about it: who changed it, and how many devices opened it. */
-export const openChannel = (config: ChannelConfig, database: Database, storage?: Storage) => {
+export const openChannel = (config: ChannelConfig, database: Database, tell: Tell, storage?: Storage) => {
   const { name, organization, id, address } = config;
   const channel = manageChannel(config, storage);
 
-  const log = (entry: Omit<Parameters<typeof logChannel>[2], "channel">) =>
-    logChannel(database, organization, { channel: name, ...entry });
+  const log = ({ action, ...entry }: Entry) => {
+    const { version = null, revision = null, person = null } = entry;
+
+    logChannel(database, organization, { channel: name, action, ...entry });
+    tell(organization, { type: EVENT_TYPES[action], channel: name, version, revision, person });
+  };
 
   const logOutsideChange = (live: Release | null) => {
     const known = readLastLive(database, name);

@@ -8,6 +8,7 @@ const WAYS: Partial<Record<string, string>> = {
   code: "with a code from the authenticator app",
   "backup-code": "with a backup code",
   passkey: "with a passkey",
+  sso: "with single sign-on",
 };
 
 const FAILURES: Partial<Record<string, string>> = {
@@ -80,6 +81,34 @@ export const describeEntry = ({ action, organization, channel, version, subject,
       return `Disconnected the app ${subject}`;
     case "organization-renamed":
       return `Renamed the organization from ${before} to ${subject}`;
+    case "webhook-added":
+      return `Added a webhook to ${subject}`;
+    case "webhook-changed":
+      return before === null ? `Changed the webhook to ${subject}` : `Moved a webhook from ${before} to ${subject}`;
+    case "webhook-on":
+      return `Turned on the webhook to ${subject}`;
+    case "webhook-off":
+      return `Turned off the webhook to ${subject}`;
+    case "webhook-secret-replaced":
+      return `Replaced the secret of the webhook to ${subject}`;
+    case "webhook-deleted":
+      return `Deleted the webhook to ${subject}`;
+    case "sso-added":
+      return `Set up single sign-on with ${subject}`;
+    case "sso-changed":
+      return `Changed single sign-on with ${subject}`;
+    case "sso-domain-proved":
+      return `Verified the domain ${subject}`;
+    case "sso-domain-lost":
+      return `Lost the domain ${subject}, because another organization verified it`;
+    case "sso-required":
+      return "Allowed only single sign-on";
+    case "sso-optional":
+      return "Allowed every way to sign in";
+    case "sso-deleted":
+      return `Removed single sign-on with ${subject}`;
+    case "sso-linked":
+      return `Connected the account to single sign-on of ${organization}`;
     case "impersonated":
       return `Signed in as ${subject}`;
     case "admin-added":

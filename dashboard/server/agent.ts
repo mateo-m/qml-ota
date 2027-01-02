@@ -5,26 +5,25 @@ import { type AgentHost, answerAgent } from "../../src/mcp.js";
 import { Problem } from "../../src/problem.js";
 import { version } from "../../package.json" with { type: "json" };
 import type { Ability, Role } from "../shared/permissions.ts";
-import { findConnection } from "./apps.ts";
+import { findConnection, SSO_CLAIM } from "./apps.ts";
 import { type Auth, DISCOVERY_PATHS } from "./auth.ts";
 import type { Channel } from "./channel.ts";
 import type { Database } from "./database.ts";
 import type { Actor } from "./log.ts";
+import type { Opened } from "./organizations.ts";
 import type { Visitor } from "./visitor.ts";
-
-type User = { readonly id: string; readonly isAdmin: boolean };
 
 type Options = {
   readonly auth: Auth;
   readonly database: Database;
   readonly url: string;
-  readonly listChannels: (user: User) => readonly {
+  readonly listChannels: (user: Opened) => readonly {
     readonly name: string;
     readonly role: Role;
     readonly channels: readonly { readonly name: string; readonly id: string }[];
   }[];
   readonly findChannel: (
-    account: { readonly user: User; readonly actor: Actor },
+    account: { readonly user: Opened; readonly actor: Actor },
     name: string,
     ability?: Ability,
   ) => { readonly channel: Channel; readonly actor: Actor; readonly role: Role };
@@ -34,18 +33,23 @@ type Options = {
 export const createAgent = ({ auth, database, url, listChannels, findChannel }: Options) => {
   const address = `${url}${AGENT_PATH}`;
 
-  const createHost = (clientId: string, userId: string, granted: readonly string[], visitor: Visitor) => {
+  const createHost = (
+    clientId: string,
+    userId: string,
+    granted: { readonly scopes: readonly string[]; readonly ssoOrganizationId: unknown },
+    visitor: Visitor,
+  ) => {
     /** The person can lose their rights or disconnect the app while a change waits, so each step asks again. */
     const open = () => {
       const connection = findConnection(database, clientId, userId);
 
-      if (!connection) return null;
+      if (!connection || connection.user.ssoOrganizationId !== granted.ssoOrganizationId) return null;
 
       const { user, person, email, app, scopes } = connection;
 
       return {
         account: { user, actor: { person, email, app, ...visitor } },
-        canChange: [granted, scopes].every((scopes) => scopes.includes(WRITE)),
+        canChange: [granted.scopes, scopes].every((scopes) => scopes.includes(WRITE)),
       };
     };
 
@@ -117,8 +121,9 @@ export const createAgent = ({ auth, database, url, listChannels, findChannel }: 
   return (request: Request, visitor: Visitor) => {
     const answer = requireMcpAuth(
       auth,
-      (request, { sub = "", azp, scope }) => {
-        const host = createHost(String(azp), sub, String(scope).split(" "), visitor);
+      (request, { sub = "", azp, scope, [SSO_CLAIM]: ssoOrganizationId = null }) => {
+        const granted = { scopes: String(scope).split(" "), ssoOrganizationId };
+        const host = createHost(String(azp), sub, granted, visitor);
 
         // The app asks the person again after this answer.
         if (!host) {

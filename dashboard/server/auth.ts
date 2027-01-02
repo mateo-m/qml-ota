@@ -11,9 +11,12 @@ import { organization } from "better-auth/plugins/organization";
 import { PASSWORD } from "../shared/limits.ts";
 import { AGENT_PATH, READ, STAY, WRITE } from "../../src/access.js";
 import { endImpersonations } from "./accounts.ts";
-import { disconnectApps } from "./apps.ts";
+import { disconnectApps, findConnection, SSO_CLAIM } from "./apps.ts";
 import type { Database } from "./database.ts";
 import { logAccount } from "./log.ts";
+import type { Outside } from "./outside.ts";
+import { createSsoSignIn } from "./sso-sign-in.ts";
+import type { Vault } from "./vault.ts";
 import { ADDRESS_HEADER, readVisitor } from "./visitor.ts";
 
 /**
@@ -29,6 +32,9 @@ const SIGNED_OUT_ROUTES = [
   "POST /two-factor/verify-backup-code",
   "GET /passkey/generate-authenticate-options",
   "POST /passkey/verify-authentication",
+  "POST /sso/start",
+  "GET /sso/link",
+  "POST /sso/cancel",
 ];
 
 /** An app such as an AI agent uses these, from its own server or from the computer of the person. */
@@ -41,8 +47,8 @@ const APP_ROUTES = [
   "POST /device/code",
 ];
 
-const SIGNED_IN_ROUTES = [
-  "POST /oauth2/consent",
+/** These change how a person signs in, or need their account as a whole. */
+const OWN_ROUTES = [
   "POST /change-password",
   "POST /two-factor/enable",
   "POST /two-factor/disable",
@@ -72,7 +78,17 @@ export const DISCOVERY_PATHS = [
 /** The page where a person connects an app. */
 export const CONNECT_PATH = "/connect";
 
-export const AUTH: ReadonlySet<string> = new Set([...SIGNED_OUT_AUTH, ...APP_AUTH, ...SIGNED_IN_ROUTES.map(addPath)]);
+export const OWN_AUTH: ReadonlySet<string> = new Set(OWN_ROUTES.map(addPath));
+
+/** The identity provider of an organization sends the person back to an address with the name of the organization. */
+export const SSO_CALLBACK = /^GET \/api\/auth\/sso\/callback\/[^/]+$/;
+
+export const AUTH: ReadonlySet<string> = new Set([
+  ...SIGNED_OUT_AUTH,
+  ...APP_AUTH,
+  ...OWN_AUTH,
+  ...["POST /oauth2/consent", "POST /sso/link"].map(addPath),
+]);
 
 const SESSION_SECONDS = 7 * 24 * 60 * 60;
 
@@ -86,9 +102,11 @@ type Options = {
   /** The address that people open in the browser, without a slash at the end. */
   readonly url: string;
   readonly secret: string;
+  readonly vault: Vault;
+  readonly outside: Outside;
 };
 
-export const createAuth = ({ database, url, secret }: Options) =>
+export const createAuth = ({ database, url, secret, vault, outside }: Options) =>
   betterAuth({
     appName: "Quilm",
     baseURL: url,
@@ -128,6 +146,8 @@ export const createAuth = ({ database, url, secret }: Options) =>
         "/reset-password": GUESSES,
         "/two-factor/*": GUESSES,
         "/device/code": { window: 60, max: 10 },
+        // The people of a company often share one address.
+        "/sso/*": { window: 60, max: 60 },
       },
     },
     advanced: {
@@ -147,6 +167,7 @@ export const createAuth = ({ database, url, secret }: Options) =>
         impersonationSessionDuration: IMPERSONATION_SECONDS,
         bannedUserMessage: "This account is blocked. Ask an admin of the server.",
       }),
+      createSsoSignIn({ database, vault, outside, url }),
       jwt({ disableSettingJwtHeader: true }),
       mcp({
         resource: `${url}${AGENT_PATH}`,
@@ -162,6 +183,15 @@ export const createAuth = ({ database, url, secret }: Options) =>
         clientRegistrationDefaultApplicationType: "infer",
         // Agents on one computer share a connection, and two of them can renew it at the same moment.
         refreshTokenReuseInterval: 60,
+        extensions: [
+          {
+            claims: {
+              accessToken: ({ client, user }) => ({
+                [SSO_CLAIM]: user && findConnection(database, client.clientId, user.id)?.user.ssoOrganizationId,
+              }),
+            },
+          },
+        ],
       }),
       // An agent on another computer shows a link, because the person could not reach a page there.
       oauthDeviceAuthorization({ verificationUri: `${url}${CONNECT_PATH}` }),

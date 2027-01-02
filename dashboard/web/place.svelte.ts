@@ -96,6 +96,10 @@ export const place = {
   get reset() {
     return values.get("reset");
   },
+  /** How the sign-in at the provider of an organization ended. */
+  get sso() {
+    return values.get("sso");
+  },
   /** An agent on another computer gave the person a link to this page. */
   get code() {
     return location.pathname === "/connect" ? values.get("user_code") : null;

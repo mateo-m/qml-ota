@@ -27,6 +27,14 @@ export const openDatabase = (path: string) => {
 
 export type Database = ReturnType<typeof openDatabase>;
 
+/** Runs all statements or none. They go out together, as D1 takes them, so none can use the answer of another. */
+export const runTogether = async (database: Database, statements: readonly { readonly run: () => unknown }[]) => {
+  database.transaction(() => {
+    for (const statement of statements) statement.run();
+  });
+};
+
+/** Answers whether it is the first one of its kind on this day. */
 export const countReport = (
   database: Database,
   report: Pick<typeof reports.$inferInsert, "channel" | "version" | "outcome">,
@@ -44,17 +52,19 @@ export const countReport = (
         .where(known)
         .run();
 
-      return;
+      return false;
     }
 
     const counts = transaction.select({ rows: count() }).from(reports).where(today).get();
 
-    if ((counts?.rows ?? 0) < MOST_COUNTS_A_DAY) {
-      transaction
-        .insert(reports)
-        .values({ ...report, day, devices: 1 })
-        .run();
-    }
+    if ((counts?.rows ?? 0) >= MOST_COUNTS_A_DAY) return false;
+
+    transaction
+      .insert(reports)
+      .values({ ...report, day, devices: 1 })
+      .run();
+
+    return true;
   });
 
 export const listCounts = (database: Database, channel: string, firstDay: string) =>

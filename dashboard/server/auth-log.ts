@@ -2,7 +2,7 @@ import { eq, type SQL } from "drizzle-orm";
 
 import { WRITE } from "../../src/access.js";
 import { endImpersonations, listPasskeys } from "./accounts.ts";
-import { findConnection } from "./apps.ts";
+import { endOtherAccess, findConnection, setConsentOrganization } from "./apps.ts";
 import { APP_AUTH, type Auth, AUTH_PATH } from "./auth.ts";
 import type { Database } from "./database.ts";
 import { logAccount } from "./log.ts";
@@ -103,9 +103,15 @@ export const createAuthLog = (auth: Auth, database: Database) => {
 
     const visitor = readVisitor(request.headers);
     const values = await readValues(request);
-    const signedIn = (await auth.api.getSession({ headers: request.headers }))?.user;
+    const current = await auth.api.getSession({ headers: request.headers });
+    const signedIn = current?.user;
+    const viewer = current && { id: current.user.id, ssoOrganizationId: current.session.ssoOrganizationId ?? null };
     const signingIn = signedIn && path.startsWith("/two-factor/") ? undefined : findSigningIn(path, request, values);
     const passkeys = signedIn ? listPasskeys(database, signedIn.id) : [];
+    const clientId = new URLSearchParams(values.oauth_query).get("client_id") ?? "";
+
+    if (viewer && path === "/oauth2/consent") await endOtherAccess(database, clientId, viewer);
+
     const answer = await auth.handler(request);
     const actor = signedIn && { userId: signedIn.id, person: signedIn.name, email: signedIn.email, ...visitor };
     const detail = SIGN_INS[path];
@@ -122,8 +128,9 @@ export const createAuthLog = (auth: Auth, database: Database) => {
     } else if (actor && answer.ok && isChange(path)) {
       if (path === "/change-password") endImpersonations(database, actor.userId);
       logAccount(database, { action: CHANGES[path], ...actor });
-    } else if (actor && answer.ok && path === "/oauth2/consent") {
-      const clientId = new URLSearchParams(values.oauth_query).get("client_id") ?? "";
+    } else if (viewer && actor && answer.ok && path === "/oauth2/consent") {
+      await setConsentOrganization(database, clientId, viewer);
+
       const connection = values.accept ? findConnection(database, clientId, actor.userId) : null;
 
       if (connection) {

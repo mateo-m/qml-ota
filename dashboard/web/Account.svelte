@@ -67,6 +67,15 @@
       <h2 id="sign-in">Sign-in</h2>
       <p class="quiet">Only {user.name} can change the password, two-step sign-in, passkeys and apps.</p>
     </section>
+  {:else if user.ssoOrganizationId !== null}
+    <section class="card" aria-labelledby="sign-in">
+      <h2 id="sign-in">Sign-in</h2>
+      <p class="quiet">
+        You came in with single sign-on. To change your password, two-step sign-in or passkeys, sign in the way you did
+        before.
+      </p>
+    </section>
+    <Apps />
   {:else}
     <SettingCard title="Sign-in">
       <div>

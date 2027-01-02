@@ -1,0 +1,141 @@
+import { exportJWK, generateKeyPair, type JWTPayload, SignJWT } from "jose";
+
+export const CLIENT = { clientId: "quilm", clientSecret: "the secret of the provider" };
+
+type Claims = { readonly [name: string]: unknown };
+
+type Token = { issuer: string; audience: string | string[]; claims: Claims; seconds: number };
+
+const keyPair = await generateKeyPair("RS256");
+
+const otherKeyPair = await generateKeyPair("RS256");
+
+const publicKey = { ...(await exportJWK(keyPair.publicKey)), kid: "1", alg: "RS256", use: "sig" };
+
+/** An identity provider like the one of a company. Every sign-in gives the person that the test names. */
+export const createProvider = () => {
+  const codes = new Map<string, { nonce: string; challenge: string; redirect: string }>();
+  const asked: { path: string; text: string; headers: Headers }[] = [];
+  let person: Claims = {};
+  let about: Record<string, unknown> = {};
+  let changeToken = (token: Token): Token => token;
+  let sign = async (payload: JWTPayload) =>
+    new SignJWT(payload).setProtectedHeader({ alg: "RS256", kid: "1" }).sign(keyPair.privateKey);
+  let userInfo: () => object = () => person;
+
+  const trade = async (form: URLSearchParams, login: string | null) => {
+    const known = codes.get(form.get("code") ?? "");
+    const verifier = new TextEncoder().encode(form.get("code_verifier") ?? "");
+    const challenge = Buffer.from(await crypto.subtle.digest("SHA-256", verifier)).toString("base64url");
+    const expected = [CLIENT.clientId, CLIENT.clientSecret].map(encodeURIComponent).join(":");
+
+    codes.delete(form.get("code") ?? "");
+    if (login !== `Basic ${btoa(expected)}`) return Response.json({ error: "invalid_client" }, { status: 401 });
+    if (!known || known.challenge !== challenge || known.redirect !== form.get("redirect_uri")) {
+      return Response.json({ error: "invalid_grant" }, { status: 400 });
+    }
+
+    const { issuer, audience, claims, seconds } = changeToken({
+      issuer: origin,
+      audience: CLIENT.clientId,
+      claims: { ...person, nonce: known.nonce },
+      seconds: 300,
+    });
+    const now = Math.floor(Date.now() / 1000);
+
+    return Response.json({
+      access_token: "access",
+      token_type: "Bearer",
+      id_token: await sign({ ...claims, iss: issuer, aud: audience, iat: now, exp: now + seconds }),
+    });
+  };
+
+  const authorize = (address: string) => {
+    const { searchParams } = new URL(address);
+    const redirect = new URL(searchParams.get("redirect_uri") ?? "");
+    const code = crypto.randomUUID();
+
+    codes.set(code, {
+      nonce: searchParams.get("nonce") ?? "",
+      challenge: searchParams.get("code_challenge") ?? "",
+      redirect: redirect.href,
+    });
+    redirect.searchParams.set("code", code);
+    redirect.searchParams.set("state", searchParams.get("state") ?? "");
+    redirect.searchParams.set("iss", origin);
+
+    return redirect;
+  };
+
+  const answer = async (request: Request): Promise<Response> => {
+    const { pathname } = new URL(request.url);
+    const text = await request.text();
+
+    asked.push({ path: pathname, text, headers: request.headers });
+    switch (pathname) {
+      case "/.well-known/openid-configuration":
+        return Response.json({
+          issuer: origin,
+          authorization_endpoint: `${origin}/authorize`,
+          token_endpoint: `${origin}/token`,
+          jwks_uri: `${origin}/keys`,
+          userinfo_endpoint: `${origin}/userinfo`,
+          ...about,
+        });
+      case "/authorize":
+        return Response.redirect(authorize(request.url).href, 302);
+      case "/token":
+        return trade(new URLSearchParams(text), request.headers.get("authorization"));
+      case "/keys":
+        return Response.json({ keys: [publicKey] });
+      case "/userinfo":
+        return Response.json(userInfo());
+      default:
+        return new Response("Not found", { status: 404 });
+    }
+  };
+  const server: Bun.Server<undefined> = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: answer,
+  });
+  const origin: string = `http://localhost:${server.port}`;
+
+  return {
+    issuer: origin,
+    asked,
+    /** Signs the person in at the provider, and gives the address that the browser goes back to. */
+    authorize,
+    setPerson: (next: Claims) => {
+      person = next;
+    },
+    /** Changes what the provider says about itself. */
+    setAbout: (next: Record<string, unknown>) => {
+      about = next;
+    },
+    setToken: (next: (token: Token) => Token) => {
+      changeToken = next;
+    },
+    setUserInfo: (next: typeof userInfo) => {
+      userInfo = next;
+    },
+    /** Signs with a key that the provider never published, with the client secret, or not at all. */
+    signWith: (kind: "other key" | "client secret" | "nothing") => {
+      sign = async (payload) => {
+        const token = new SignJWT(payload);
+
+        if (kind === "other key") {
+          return token.setProtectedHeader({ alg: "RS256", kid: "1" }).sign(otherKeyPair.privateKey);
+        }
+        if (kind === "client secret") {
+          return token.setProtectedHeader({ alg: "HS256" }).sign(new TextEncoder().encode(CLIENT.clientSecret));
+        }
+
+        return `${[{ alg: "none" }, payload].map((part) => Buffer.from(JSON.stringify(part)).toString("base64url")).join(".")}.`;
+      };
+    },
+    stop: () => server.stop(true),
+  };
+};
+
+export type Provider = ReturnType<typeof createProvider>;

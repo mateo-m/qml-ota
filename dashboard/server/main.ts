@@ -9,7 +9,13 @@ import { openChannel } from "./channel.ts";
 import { readAddress } from "../../src/access.js";
 import { readChannels, readProxies } from "./config.ts";
 import { type Database, openDatabase } from "./database.ts";
+import { createOutside } from "./outside.ts";
 import { makeAdmin } from "./users.ts";
+import { createVault } from "./vault.ts";
+import { createWebhooks } from "./webhooks.ts";
+
+/** How often to look for deliveries that wait for another attempt. */
+const DELIVERY_MS = 30_000;
 
 const {
   CHANNELS,
@@ -60,11 +66,18 @@ const startServer = () => {
   mkdirSync(DATA, { recursive: true });
 
   const database = openDatabase(join(DATA, "dashboard.sqlite"));
+  const secret = readSecret(join(DATA, "secret"));
+  const vault = createVault(secret);
+  const outside = createOutside(url);
+  const webhooks = createWebhooks({ database, vault, outside });
   const dashboard = createApp({
     database,
     url,
-    secret: readSecret(join(DATA, "secret")),
-    channels: configs.map((config) => openChannel(config, database)),
+    secret,
+    vault,
+    outside,
+    channels: configs.map((config) => openChannel(config, database, webhooks.tell)),
+    webhooks,
     pages: join(import.meta.dir, "..", "dist"),
     isProxy,
   });
@@ -78,6 +91,16 @@ const startServer = () => {
     // The form around the files takes some room too.
     maxRequestBodySize: (UPLOAD_MB + 1) * MB,
   });
+
+  const deliver = () => {
+    webhooks.deliverDue().catch((error: unknown) => {
+      console.error(error);
+    });
+  };
+
+  // The ones that waited when the server stopped.
+  deliver();
+  setInterval(deliver, DELIVERY_MS);
   // The first process of a container ignores these signals unless it listens to them.
   for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => process.exit());
   console.info(`The dashboard listens on port ${PORT}. Open it at ${url}`);
