@@ -24,7 +24,12 @@
   ondrop={async (transfer) => {
     dropped = transfer;
 
-    const found = await readDropped(transfer);
+    const reading = readDropped(transfer);
+
+    // An upload in the meantime must not send the folder that this one replaces.
+    onchoose(null);
+
+    const found = await reading;
 
     if (dropped === transfer) onchoose(found);
   }}

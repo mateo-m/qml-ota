@@ -59,7 +59,7 @@
             {problem}
             onchoose={(chosen) => {
               folder = chosen;
-              problem = findProblem(chosen);
+              problem = chosen && findProblem(chosen);
             }}
           />
           <Field

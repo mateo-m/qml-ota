@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { generateKeyPairSync } from "node:crypto";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -422,6 +422,14 @@ describe("a signed version", () => {
       { version: "1.0.2", isSigned: false },
       { version: "1.0.1", isSigned: true },
     ]);
+  });
+
+  test("is there once when a copied record names its files", async () => {
+    const revision = publishSigned("1.0.1");
+    const other = host.publish("1.0.2", { "Root.qml": "import QtQuick 2.15\nText {}\n" }, []);
+
+    copyFileSync(join(host.channelFolder, `${revision}.json`), join(host.channelFolder, `${other}.json`));
+    expect(await dashboard.read()).toMatchObject({ versions: [{ version: "1.0.1", revision }], unnamed: 1 });
   });
 
   test("keeps its number when its record is gone", async () => {

@@ -36,6 +36,7 @@
   const remove = createMutation(() => removePictureMutation(owner));
 
   let reads = 0;
+  let reading = Promise.resolve();
 
   const choose = async (file: File | undefined) => {
     if (!file) return;
@@ -81,7 +82,9 @@
           action="Save picture"
           sending="Saving picture"
           mutation={save}
-          send={() => {
+          send={async () => {
+            // The preview can still show the picture that the next one replaces.
+            await reading;
             if (chosen) save.mutate(chosen.file, { onSuccess: close });
             else problem ??= "Choose a picture first.";
           }}
@@ -94,8 +97,8 @@
             isFull={false}
             {problem}
             accept="image/*"
-            ondrop={({ files }) => choose(files[0])}
-            onchange={({ currentTarget }) => choose(currentTarget.files?.[0])}
+            ondrop={({ files }) => (reading = choose(files[0]))}
+            onchange={({ currentTarget }) => (reading = choose(currentTarget.files?.[0]))}
           />
         </Form>
       </Step>

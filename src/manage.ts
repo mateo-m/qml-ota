@@ -157,9 +157,12 @@ export const manageChannel = (
     const revisions = new Set(
       snapshot.paths.map((path) => path.split("/")[0] ?? "").filter((part) => REVISION.test(part)),
     );
-    const releases = await runEach([...revisions], async (revision) =>
-      parseRelease(await snapshot.read(`${revision}.json`), id),
-    );
+    const releases = await runEach([...revisions], async (revision) => {
+      const release = parseRelease(await snapshot.read(`${revision}.json`), id);
+
+      // A copied record can name the files of another version, which would then be here twice.
+      return release?.revision === revision ? release : null;
+    });
     const versions = releases
       .filter((release) => release !== null)
       .map((release) => ({ ...release, isSigned: snapshot.paths.includes(nameSignedFile(release.revision)) }));
