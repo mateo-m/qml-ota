@@ -44,7 +44,7 @@
   svg {
     display: block;
     flex: none;
-    inline-size: 1.15em;
+    inline-size: var(--icon);
     block-size: 1lh;
     fill: none;
     stroke: currentColor;
