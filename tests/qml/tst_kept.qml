@@ -211,6 +211,28 @@ TestCase {
         compare(tests.app.saved.otaFailures, revision + " 1");
     }
 
+    function test_version_that_cannot_open_leaves_no_files_behind() {
+        var body = "readonly property string library: page.item.text; Component.onCompleted: loaded = true; Loader { id: page; source: 'Title.qml' }";
+
+        publish("1.0.1", "&signed");
+
+        var loader = open({ loader: { publicKeys: [Server.key] } });
+
+        expectVersion(loader, "1.0.1");
+        publish("1.0.2", "&signed&root=" + encodeURIComponent("Gone {}"));
+        loader.check();
+        tryCompare(loader, "updateStatus", "available");
+        loader.apply();
+        tryCompare(loader, "updateStatus", "failed");
+
+        publish("1.0.3", "&signed&without-parts&library=third&root=" + encodeURIComponent(body));
+        loader.check();
+        tryCompare(loader, "updateStatus", "available");
+        loader.apply();
+        expectVersion(loader, "1.0.3");
+        compare(loader.item.library, "third");
+    }
+
     function test_opens_the_version_before_one_that_fails_data() { return [{ tag: "at the start", isApplied: false }, { tag: "after apply()", isApplied: true }]; }
 
     function test_opens_the_version_before_one_that_fails(row) {

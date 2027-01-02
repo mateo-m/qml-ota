@@ -83,6 +83,8 @@ Item {
 
     function link(revision, entry) {
         internal.linkJob += 1;
+        internal.linked = revision;
+        internal.addresses = null;
         internal.entry = entry;
 
         try {
@@ -101,9 +103,10 @@ Item {
         }
     }
 
-    // Before the first object of the linked update. Until then, the version on the screen still finds its own files.
-    function useLinked() {
-        if (internal.addresses) OtaFiles.setAddresses(internal.addresses);
+    // Before the first object of an update. Until then, the version on the screen still finds its own files.
+    function useLinked(revision) {
+        // A linked update that could not open leaves its addresses here.
+        if (internal.addresses && internal.linked === revision) OtaFiles.setAddresses(internal.addresses);
         internal.addresses = null;
     }
 
@@ -116,6 +119,7 @@ Item {
         property int linkJob: 0
         property var coming: null
         property string entry
+        property string linked
         property var addresses: null
         property real progress: -1
 
