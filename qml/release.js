@@ -4,6 +4,16 @@ var MOST_FAILURES = 3;
 
 var MARK = "checking ";
 
+// What current.json names while a channel has a rollout and no stable version. The first launchers need a release there.
+var NO_REVISION = "0000000000000000";
+
+// Without characters that look the same on a television, such as 0 and O, 1 and I, 2 and Z, 5 and S, 8 and B.
+var CODE_LETTERS = "ACDEFGHJKMNPQRTUVWXY34679";
+
+var CODE_LENGTH = 8;
+
+var SHOWN = " shown";
+
 // Everyone can sign for these keys. The list is that of ge25519_has_small_order() in libsodium 1.0.20, which also ignores the highest bit.
 var WEAK_KEYS = [
     "0000000000000000000000000000000000000000000000000000000000000000",
@@ -27,21 +37,85 @@ function isRevision(value) {
     return typeof value === "string" && /^[a-f0-9]{16,64}$/.test(value);
 }
 
-function parse(text, applicationId) {
-    if (text.length > 1024) return null;
-
-    var release;
+function readFile(text, most, applicationId) {
+    if (text.length > most) return null;
 
     try {
-        release = JSON.parse(text);
+        var file = JSON.parse(text);
+
+        return file && file.id === applicationId && file.api === 1 ? file : null;
     } catch (error) {
         return null;
     }
+}
 
-    if (!release || release.id !== applicationId || release.api !== 1) return null;
-    if (!isVersion(release.version) || !isRevision(release.revision)) return null;
+function readRelease(value) {
+    return value && isVersion(value.version) && isRevision(value.revision) ? { version: value.version, revision: value.revision } : null;
+}
 
-    return { version: release.version, revision: release.revision };
+// Puts `first` before the others, and names no revision twice.
+function addFirst(first, releases) {
+    return first.concat(releases.filter(function (release) {
+        return !first.some(function (other) { return other.revision === release.revision; });
+    }));
+}
+
+// The releases for this device in the text of current.json, the best one first. It is null when the text is not valid.
+function parse(text, applicationId, code) {
+    var file = readFile(text, 1024, applicationId);
+    var stable = readRelease(file);
+
+    if (!stable) return null;
+
+    var rollout = readRelease(file.rollout);
+    var isChosen = rollout !== null && code !== "" && isShare(file.rollout.share) && getGroup(code, rollout.revision) < file.rollout.share;
+
+    return addFirst(isChosen ? [rollout] : [], stable.revision === NO_REVISION ? [] : [stable]);
+}
+
+// The release or the channel of a test device in the text of devices.json.
+function parseDevice(text, applicationId, code) {
+    var file = readFile(text, 65536, applicationId);
+    var device = file && file.devices ? file.devices[code] : null;
+
+    if (device && typeof device.channel === "string" && isChannel(device.channel)) return { channel: device.channel };
+
+    return readRelease(device);
+}
+
+function isShare(value) {
+    return typeof value === "number" && value >= 1 && value <= 99 && value % 1 === 0;
+}
+
+// A number from 0 to 99. It differs for each revision, so no device is always among the first. This is FNV-1a with the last step of MurmurHash3, because the lowest bits of FNV-1a alone stay related between two revisions.
+function getGroup(code, revision) {
+    var text = code + revision;
+    var hash = 0x811c9dc5;
+
+    for (var index = 0; index < text.length; index++) hash = Math.imul(hash ^ text.charCodeAt(index), 0x01000193);
+
+    hash = Math.imul(hash ^ (hash >>> 16), 0x85ebca6b);
+    hash = Math.imul(hash ^ (hash >>> 13), 0xc2b2ae35);
+
+    return ((hash ^ (hash >>> 16)) >>> 0) % 100;
+}
+
+function createCode() {
+    var code = "";
+
+    while (code.length < CODE_LENGTH) code += CODE_LETTERS[Math.floor(Math.random() * CODE_LETTERS.length)];
+
+    return code;
+}
+
+// The settings keep a text such as "ACDE3467", or "ACDE3467 shown" once the app showed the code to a person.
+function readCode(device) {
+    return typeof device === "string" && new RegExp("^[" + CODE_LETTERS + "]{" + CODE_LENGTH + "}(" + SHOWN + ")?$").test(device) ? device.slice(0, CODE_LENGTH) : "";
+}
+
+// Only a person who saw the code can assign it, so the other devices do not ask for devices.json.
+function isTestDevice(device) {
+    return readCode(device) !== "" && device.length > CODE_LENGTH;
 }
 
 // Only an empty list turns the check off. A wrong value must not open an update that nobody checked.

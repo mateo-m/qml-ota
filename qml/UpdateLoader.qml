@@ -15,6 +15,7 @@ FocusScope {
     property var settings: null
     property bool settingsReady: false
     property string failuresProperty: "otaFailures"
+    property string deviceProperty: "otaDevice"
     property string reports
     property string reportsProperty: "otaReports"
 
@@ -54,6 +55,9 @@ FocusScope {
     // The version that the last check found. The next start opens it, and so does apply().
     readonly property string newestVersion: internal.newest ? internal.newest.version : ""
 
+    // Names this device for a person who wants to give it another version. It is empty until showDeviceCode().
+    readonly property string deviceCode: Release.isTestDevice(internal.device) ? Release.readCode(internal.device) : ""
+
     function start() {
         if (internal.phase !== "waiting") return;
 
@@ -76,6 +80,16 @@ FocusScope {
     function check() {
         if (!store.item) console.warn("quilm: check() needs \"keep: true\" and a started loader");
         else if (internal.search !== "checking" && internal.search !== "downloading" && (internal.isRecordRead || (loader.settingsReady && internal.readRecord()))) internal.check();
+    }
+
+    // From now on, each check also asks the host for the version of this device.
+    function showDeviceCode() {
+        if (!loader.settingsReady) console.warn("quilm: showDeviceCode() needs settings that are ready");
+        else if (!internal.hasDevice()) console.warn("quilm: no device code, because the settings have no text property " + loader.deviceProperty);
+        else {
+            internal.readDevice();
+            if (loader.deviceCode === "") internal.saveDevice(internal.device + Release.SHOWN);
+        }
     }
 
     // The app can call this from the version that goes away, and Qt deletes its context at once.
@@ -110,6 +124,8 @@ FocusScope {
         // The last start ended while its host could send an answer.
         property bool wasStopped: false
         property string record
+        // The code of this device. It stays empty when the settings have no property for it, and then the device gets no rollout.
+        property string device
         readonly property string kept: (internal.isSigned && (internal.isExposed || request.isOpen || (store.item !== null && store.item.isBusy)) ? Release.MARK : "") + internal.record
 
         // This start waited for the download that goes on.
@@ -123,16 +139,18 @@ FocusScope {
         property bool isOffered: false
         // What the next start opens. The installed version has an empty revision.
         property var newest: null
+        // All that the last check found for this device. After the first one comes what to open when that one fails.
+        property var wanted: null
         // The update that apply() opens, while the version before it is still on the screen.
         property var next: null
 
-        onKeptChanged: internal.save(internal.kept)
+        onKeptChanged: internal.save(loader.failuresProperty, internal.kept)
 
-        function save(record) {
-            loader.settings[loader.failuresProperty] = record;
+        function save(property, text) {
+            loader.settings[property] = text;
             // Settings of Qt writes after 500 ms, and an update or a hostile answer can stop the app before that.
             if (typeof loader.settings.sync !== "function") return;
-            loader.settings.setValue(loader.failuresProperty, record);
+            loader.settings.setValue(property, text);
             loader.settings.sync();
         }
 
@@ -152,8 +170,21 @@ FocusScope {
             internal.isRecordRead = true;
             internal.wasStopped = internal.isSigned && Release.removeMark(record) !== record;
             internal.record = Release.removeMark(record);
+            if (internal.hasDevice()) internal.readDevice();
 
             return true;
+        }
+
+        function hasDevice() { return !!loader.settings && typeof loader.settings[loader.deviceProperty] === "string"; }
+
+        function readDevice() {
+            internal.device = loader.settings[loader.deviceProperty];
+            if (Release.readCode(internal.device) === "") internal.saveDevice(Release.createCode());
+        }
+
+        function saveDevice(device) {
+            internal.device = device;
+            internal.save(loader.deviceProperty, device);
         }
 
         function readStore() {
@@ -167,17 +198,15 @@ FocusScope {
 
                 return false;
             });
-            internal.candidates = internal.candidates.filter(internal.isStored);
+            internal.candidates = internal.candidates.filter(function (release) { return release.channel || internal.isStored(release); });
         }
 
-        function isStored(release) {
-            return internal.stored.some(function (other) { return other.revision === release.revision && other.version === release.version; });
-        }
+        function isStored(release) { return internal.isIn(internal.stored, release); }
 
         function begin() {
             var opensFirst = store.item !== null && !loader.waitForCheck;
 
-            if (internal.isSigned || opensFirst) {
+            if (internal.isSigned || opensFirst || internal.hasDevice()) {
                 if (!loader.settingsReady) {
                     internal.waitAtMost(loader.settingsTimeout);
                     return;
@@ -189,14 +218,13 @@ FocusScope {
                     internal.openInstalled();
                     return;
                 }
-
             }
 
             internal.isBegun = true;
 
             if (internal.wasStopped) {
                 console.warn("quilm: the last start ended during its check, so this start does not check for an update");
-                internal.save(internal.record);
+                internal.save(loader.failuresProperty, internal.record);
             }
 
             if (opensFirst || internal.wasStopped) {
@@ -215,30 +243,32 @@ FocusScope {
             request.start();
         }
 
-        function choose(release, isOff) {
+        function choose(releases, isOff) {
             var isStarting = internal.phase === "checking";
-            var isNewer = release !== null && Release.isNewer(release, loader.version, loader.revision);
+            var wanted = (releases || []).filter(function (release) { return Release.isNewer(release, loader.version, loader.revision); });
 
-            if (release || isOff) {
-                internal.isUpToDate = release !== null && !isNewer;
-                internal.newest = isNewer ? release : { version: loader.version, revision: "" };
+            if (releases || isOff) {
+                internal.isUpToDate = releases !== null && wanted.length === 0;
+                internal.wanted = wanted;
+                internal.newest = wanted.filter(function (release) { return !internal.isBroken(release); })[0] || wanted[0] || { version: loader.version, revision: "" };
 
-                var place = isNewer ? internal.stored.map(function (other) { return other.revision; }).indexOf(release.revision) : -1;
+                var place = internal.stored.map(function (other) { return other.revision; }).indexOf(internal.newest.revision);
 
                 // The host went back, so what it offered after this release may not come back without a network.
                 internal.stored.forEach(function (other, index) {
-                    if (!isNewer || index < place || Release.compareVersions(other.version, release.version) > 0) store.item.forget(other.revision);
+                    if (internal.isIn(wanted, other)) return;
+                    if (wanted.length === 0 || index < place || Release.compareVersions(other.version, internal.newest.version) > 0) store.item.forget(other.revision);
                 });
                 internal.readStore();
             }
 
-            if (isStarting) internal.chooseFirst(release, isNewer, isOff);
-            else internal.search = !release && !isOff ? (internal.isOffered ? "done" : "failed") : isNewer ? internal.searchNewest() : "done";
+            if (isStarting) internal.chooseFirst(wanted, releases !== null, isOff);
+            else internal.search = !releases && !isOff ? (internal.isOffered ? "done" : "failed") : wanted.length > 0 ? internal.searchNewest() : "done";
         }
 
-        function chooseFirst(release, isNewer, isOff) {
-            internal.search = !store.item ? "idle" : isOff || (release && (!isNewer || internal.isStored(release))) ? "done" : "failed";
-            internal.candidates = (isNewer ? [release] : []).concat(internal.stored.filter(function (other) { return !isNewer || other.revision !== release.revision; }));
+        function chooseFirst(wanted, isKnown, isOff) {
+            internal.search = !store.item ? "idle" : isOff || (isKnown && (wanted.length === 0 || internal.isStored(internal.newest))) ? "done" : "failed";
+            internal.candidates = Release.addFirst(wanted, internal.stored);
 
             if (internal.candidates.length === 0) internal.openInstalled();
             else {
@@ -248,9 +278,15 @@ FocusScope {
             }
         }
 
+        function isIn(releases, release) {
+            return releases.some(function (other) { return other.revision === release.revision && other.version === release.version; });
+        }
+
+        function isBroken(release) { return Release.countFailures(internal.record, release.revision) >= Release.MOST_FAILURES; }
+
         // The app is on the screen during this search.
         function searchNewest() {
-            if (Release.countFailures(internal.record, internal.newest.revision) >= Release.MOST_FAILURES) return "failed";
+            if (internal.isBroken(internal.newest)) return "failed";
             if (internal.isStored(internal.newest) || (internal.isUpdate && internal.offered.revision === internal.newest.revision)) return "done";
             internal.isAwaited = false;
             store.item.download(internal.newest, loader.publicKeys, internal.nameEntry());
@@ -271,7 +307,7 @@ FocusScope {
             internal.candidates = internal.candidates.slice(1);
             internal.failures = Release.countFailures(internal.record, next.revision);
 
-            if (internal.failures >= Release.MOST_FAILURES) {
+            if (internal.isBroken(next)) {
                 internal.setFailed(next);
                 internal.openNext();
                 report.send(next.version, "failed");
@@ -303,7 +339,7 @@ FocusScope {
         function openFromHost() {
             internal.isExposed = internal.isSigned;
             internal.isFromHost = true;
-            if (!internal.isSigned) internal.run(loader.channel + internal.offered.revision + "/" + internal.nameEntry());
+            if (!internal.isSigned) internal.run(internal.offered.channel + internal.offered.revision + "/" + internal.nameEntry());
         }
 
         function nameEntry() { return String(loader.entry).split("/").pop(); }
@@ -325,13 +361,19 @@ FocusScope {
 
         function setFailures(revision, failures) {
             // Without an answer of the host, each revision in the record can still be the newest one.
-            var known = internal.newest ? internal.stored.concat(internal.newest).map(function (release) { return release.revision; }) : Release.getRevisions(internal.record);
+            var known = internal.wanted ? internal.stored.concat(internal.wanted).map(function (release) { return release.revision; }) : Release.getRevisions(internal.record);
 
             internal.record = Release.setFailures(internal.record, revision, failures, known);
         }
 
         function setFailed(release) {
-            if (store.item && internal.newest && internal.newest.revision === release.revision && internal.search === "done") internal.search = "failed";
+            if (!store.item || !internal.newest || internal.newest.revision !== release.revision || internal.search === "downloading") return;
+
+            var next = internal.wanted[internal.wanted.indexOf(internal.newest) + 1];
+
+            if (next) internal.newest = next;
+            // This start still opens a candidate, and it downloads that one itself.
+            internal.search = !next ? "failed" : internal.isIn(internal.candidates, next) ? "done" : internal.searchNewest();
         }
 
         function fail() {
@@ -345,6 +387,7 @@ FocusScope {
             if (!internal.isUpdate) return;
             if (internal.isExposed) internal.keepFailure();
             internal.isExposed = false;
+            internal.isFromHost = false;
             internal.isUpdate = false;
             internal.setFailed(internal.offered);
             // A slow download goes on, so this update did not fail yet.
@@ -504,6 +547,7 @@ FocusScope {
             // Without a count, each start would wait for the same download again.
             if (internal.isAwaited) internal.setFailures(internal.newest.revision, Release.countFailures(internal.record, internal.newest.revision) + 1);
             if (internal.phase === "downloading") internal.fail();
+            else internal.setFailed(internal.newest);
         }
         function onLinked(address) { internal.openLinked(address); }
         function onUnlinked() { internal.closeUnlinked(); }
@@ -514,8 +558,9 @@ FocusScope {
 
         channel: loader.channel
         applicationId: loader.applicationId
+        device: internal.device
         timeout: loader.checkTimeout
-        onAnswered: function (release, isOff) { internal.choose(release, isOff); }
+        onAnswered: function (releases, isOff) { internal.choose(releases, isOff); }
     }
 
     ReportRequest {
@@ -531,7 +576,12 @@ FocusScope {
     Timer {
         id: limit
 
-        onTriggered: internal.isUpdate ? internal.fail() : internal.openInstalled()
+        onTriggered: {
+            // A host that is too slow for one version is too slow for the next one.
+            if (internal.phase === "downloading") internal.candidates = internal.candidates.filter(internal.isStored);
+            if (internal.isUpdate) internal.fail();
+            else internal.openInstalled();
+        }
     }
 
     Loader {
@@ -540,7 +590,7 @@ FocusScope {
         active: internal.isSigned && internal.isFromHost && internal.phase === "downloading"
         source: "signed/SignedUpdate.qml"
         onLoaded: item.start({
-            address: loader.channel + internal.offered.revision + ".signed.json",
+            address: internal.offered.channel + internal.offered.revision + ".signed.json",
             id: loader.applicationId,
             version: internal.offered.version,
             revision: internal.offered.revision,

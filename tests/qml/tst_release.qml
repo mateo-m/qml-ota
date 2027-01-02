@@ -58,7 +58,128 @@ TestCase {
         var text = JSON.stringify(answer);
 
         while (text.length < (row.length || 0)) text += " ";
-        compare(Release.parse(text, "org.example.clock"), row.isRight ? { version: answer.version, revision: answer.revision } : null);
+        compare(Release.parse(text, "org.example.clock", ""), row.isRight ? [{ version: answer.version, revision: answer.revision }] : null);
+    }
+
+    function test_rollout_data() {
+        var stable = { version: "1.0.1", revision: "0123456789abcdef" };
+        var rollout = { version: "1.1.0", revision: "fedcba9876543210", share: 99 };
+        var code = "ACDE3467";
+        var group = Release.getGroup(code, rollout.revision);
+        var none = { version: "0.0.0", revision: "0000000000000000" };
+
+        function change(values) { return Object.assign({}, rollout, values); }
+
+        return [
+            { tag: "in the group", code: code, rollout: change({ share: group + 1 }), versions: ["1.1.0", "1.0.1"] },
+            { tag: "not in the group", code: code, rollout: change({ share: group }), versions: ["1.0.1"] },
+            { tag: "no code", code: "", rollout: rollout, versions: ["1.0.1"] },
+            { tag: "share 0", code: code, rollout: change({ share: 0 }), versions: ["1.0.1"] },
+            { tag: "share 100", code: code, rollout: change({ share: 100 }), versions: ["1.0.1"] },
+            { tag: "share as text", code: code, rollout: change({ share: "99" }), versions: ["1.0.1"] },
+            { tag: "share with a fraction", code: code, rollout: change({ share: 98.5 }), versions: ["1.0.1"] },
+            { tag: "no share", code: code, rollout: change({ share: undefined }), versions: ["1.0.1"] },
+            { tag: "wrong version", code: code, rollout: change({ version: "1.1" }), versions: ["1.0.1"] },
+            { tag: "wrong revision", code: code, rollout: change({ revision: "../0123456789abcdef" }), versions: ["1.0.1"] },
+            { tag: "text", code: code, rollout: "1.1.0", versions: ["1.0.1"] },
+            { tag: "null", code: code, rollout: null, versions: ["1.0.1"] },
+            { tag: "no stable version", code: code, stable: none, rollout: change({ share: group + 1 }), versions: ["1.1.0"] },
+            { tag: "no stable version and not in the group", code: code, stable: none, rollout: change({ share: group }), versions: [] },
+            { tag: "the stable version again", code: code, rollout: change({ revision: stable.revision }), versions: [Release.getGroup(code, stable.revision) < 99 ? "1.1.0" : "1.0.1"] }
+        ].map(function (row) { return Object.assign({ stable: stable }, row); });
+    }
+
+    function test_rollout(row) {
+        var text = JSON.stringify(Object.assign({ id: "org.example.clock", api: 1 }, row.stable, { rollout: row.rollout }));
+
+        compare(Release.parse(text, "org.example.clock", row.code).map(function (release) { return release.version; }), row.versions);
+    }
+
+    // Another group in another version of Qt, or of the launcher, would take a version away from a device that has it.
+    function test_group_stays_the_same_data() {
+        return [
+            { tag: "first", code: "ACDE3467", revision: "0123456789abcdef", group: 72 },
+            { tag: "another revision", code: "ACDE3467", revision: "0123456789abcdee", group: 55 },
+            { tag: "another device", code: "ACDE3469", revision: "0123456789abcdef", group: 35 },
+            { tag: "64 characters", code: "YYYY9999", revision: new Array(65).join("f"), group: 66 }
+        ];
+    }
+
+    function test_group_stays_the_same(row) { compare(Release.getGroup(row.code, row.revision), row.group); }
+
+    function test_groups_are_even() {
+        var tens = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        var twice = 0;
+
+        for (var index = 0; index < 20000; index++) {
+            var code = Release.createCode();
+            var group = Release.getGroup(code, "0123456789abcdef");
+
+            tens[Math.floor(group / 10)] += 1;
+            if (group < 10 && Release.getGroup(code, "fedcba9876543210") < 10) twice += 1;
+        }
+
+        // 2000 for each on average. The limits are more than 7 standard deviations away.
+        verify(tens.every(function (count) { return count > 1700 && count < 2300; }), tens);
+        // A tenth of the first tenth, so the same devices are not first again.
+        verify(twice > 100 && twice < 310, twice);
+    }
+
+    function test_codes_data() {
+        return [
+            { tag: "ACDE3467", code: "ACDE3467", isShown: false },
+            { tag: "ACDE3467 shown", code: "ACDE3467", isShown: true },
+            { tag: "", code: "", isShown: false },
+            { tag: "ACDE346", code: "", isShown: false },
+            { tag: "ACDE34679", code: "", isShown: false },
+            { tag: "acde3467", code: "", isShown: false },
+            { tag: "ACDE3460", code: "", isShown: false },
+            { tag: "ACDE3467 other", code: "", isShown: false }
+        ];
+    }
+
+    function test_codes(row) {
+        compare(Release.readCode(row.tag), row.code);
+        compare(Release.isTestDevice(row.tag), row.isShown);
+    }
+
+    function test_new_code() {
+        var code = Release.createCode();
+
+        compare(Release.readCode(code), code);
+        verify(Release.createCode() !== code);
+    }
+
+    function test_devices_data() {
+        var version = { version: "1.1.0", revision: "0123456789abcdef" };
+        var channel = { channel: "https://apps.example.org/clock/beta/" };
+
+        return [
+            { tag: "version", device: version, expected: version },
+            { tag: "channel", device: channel, expected: channel },
+            { tag: "another code", code: "ACDE3469", device: version, expected: null },
+            { tag: "another app", file: { id: "org.example.other" }, device: version, expected: null },
+            { tag: "another version of the protocol", file: { api: 2 }, device: version, expected: null },
+            { tag: "no devices", file: { devices: undefined }, device: version, expected: null },
+            { tag: "channel without encryption", device: { channel: "http://apps.example.org/clock/beta/" }, expected: null },
+            { tag: "channel with a query", device: { channel: "https://apps.example.org/clock/?a=/" }, expected: null },
+            { tag: "channel in a list", device: { channel: [channel.channel] }, expected: null },
+            { tag: "wrong revision", device: { version: "1.1.0", revision: "../0123456789abcdef" }, expected: null },
+            { tag: "null", device: null, expected: null },
+            { tag: "64 KB", length: 65536, device: version, expected: version },
+            { tag: "more than 64 KB", length: 65537, device: version, expected: null }
+        ];
+    }
+
+    function test_devices(row) {
+        var devices = {};
+
+        devices[row.code || "ACDE3467"] = row.device;
+
+        var text = JSON.stringify(Object.assign({ id: "org.example.clock", api: 1, devices: devices }, row.file));
+
+        text += new Array(Math.max(0, (row.length || 0) - text.length) + 1).join(" ");
+        compare(Release.parseDevice(text, "org.example.clock", "ACDE3467"), row.expected);
     }
 
     // The signature of a key of small order says nothing, because everyone can make one.

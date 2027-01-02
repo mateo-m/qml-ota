@@ -66,7 +66,7 @@ Item {
 
             downloader.item.sendMessage({
                 job: internal.job,
-                channel: kept.channel,
+                channel: release.channel,
                 id: kept.applicationId,
                 version: release.version,
                 revision: release.revision,

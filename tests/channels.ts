@@ -5,6 +5,9 @@ import { gzipSync } from "node:zlib";
 import { type Update, nameSignedFile, publishUpdate } from "../src/publish.js";
 import { createKeyPair } from "../src/sign.js";
 
+/** What current.json names while a channel has no stable version. */
+const NO_REVISION = "0".repeat(16);
+
 export const REVISION = "0123456789abcdef";
 
 const SILENT = Symbol("the server never answers");
@@ -174,6 +177,17 @@ const channels: Readonly<Record<string, Channel>> = {
       ),
     },
   },
+  "rollout-silent": signed({
+    answers: {
+      "current.json": JSON.stringify({
+        ...release,
+        rollout: { version: "1.1.0", revision: "fedcba9876543210", share: 30 },
+      }),
+      [nameSignedFile("fedcba9876543210")]: SILENT,
+      [SIGNED]: SILENT,
+    },
+  }),
+  "devices-silent": signed({ hasFiles: true, answers: { "current.json": LATE, "devices.json": SILENT } }),
   silent: answer(SILENT),
   endless: answer(ENDLESS),
   "late-endless": answer(LATE_ENDLESS),
@@ -245,7 +259,7 @@ const createLiveChannels = (folder: string) => {
 
     const channelFolder = join(folder, "site", name);
     const { revision } = publishUpdate({
-      ...{ id: release.id, version, entry: "Root.qml", source, channelFolder },
+      ...{ id: options.get("id") ?? release.id, version, entry: "Root.qml", source, channelFolder },
       privateKeys: options.has("signed") ? [keys.privateKey] : [],
     });
 
@@ -264,6 +278,11 @@ const createLiveChannels = (folder: string) => {
 
   const actions: Readonly<Record<string, (name: string, options: URLSearchParams) => string>> = {
     publish: publishLive,
+    write: (name, options) => {
+      writeFileSync(join(folder, "site", name, options.get("path") ?? ""), options.get("text") ?? "");
+
+      return "written";
+    },
     off: (name) => {
       rmSync(join(folder, "site", name, "current.json"));
 
@@ -283,13 +302,13 @@ const createLiveChannels = (folder: string) => {
     },
   };
 
-  return async ({ pathname, searchParams }: URL) => {
+  return async ({ pathname, search, searchParams }: URL) => {
     const [, name = "", ...rest] = pathname.split("/");
     const path = rest.join("/");
     const action = name.startsWith("live-") ? actions[path] : undefined;
 
     if (action) return new Response(action(name, searchParams));
-    requests.set(name, [...(requests.get(name) ?? []), path]);
+    requests.set(name, [...(requests.get(name) ?? []), path + search.replace(/^\?check=\d+$/, "")]);
     if (late.has(name) && path.startsWith("parts/")) await Bun.sleep(LATE_MS);
 
     const open = streams.get(name);
@@ -368,6 +387,17 @@ const publishForOldLaunchers = (folder: string, address: string) => {
       source,
       channelFolder: join(site, `old-property-${name}`),
     });
+  }
+
+  const rollout = { version: "1.1.0", revision: "f".repeat(24), share: 99 };
+
+  // The name starts with "live-", so that a test can read the requests.
+  for (const [name, stable] of Object.entries({
+    "live-old-first": { version: "0.0.0", revision: NO_REVISION },
+    "live-old-second": JSON.parse(readFileSync(join(site, "old-property-works", "current.json"), "utf8")) as object,
+  })) {
+    cpSync(join(site, "old-property-works"), join(site, name), { recursive: true });
+    writeFileSync(join(site, name, "current.json"), JSON.stringify({ id: release.id, api: 1, ...stable, rollout }));
   }
 
   for (const [name, files] of Object.entries({ works: {}, broken: { "App.qml": BROKEN } })) {

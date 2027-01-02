@@ -11,6 +11,8 @@ const TESTS = [
   "tst_loader",
   "tst_signed",
   "tst_kept",
+  "tst_rollout",
+  "tst_devices",
   "tst_reports",
   "tst_plain",
   "tst_old_launchers",
