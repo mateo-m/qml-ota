@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 // eslint-disable-next-line local/no-raw-sql -- The test builds the database of an older version from its SQL files.
 import { Database as Sqlite } from "bun:sqlite";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 
 import { drizzle } from "drizzle-orm/bun-sqlite";
 
@@ -291,15 +291,18 @@ describe("the log of an account", () => {
 
 test("the activity of an older dashboard stays", () => {
   const sqlite = new Sqlite(":memory:");
-  const migrate = (name: string) => sqlite.run(readFileSync(`${import.meta.dir}/../migrations/${name}.sql`, "utf8"));
+  const migrations = `${import.meta.dir}/../migrations`;
+  const [first = "", ...later] = readdirSync(migrations)
+    .filter((name) => name.endsWith(".sql"))
+    .toSorted();
+  const migrate = (name: string) => sqlite.run(readFileSync(`${migrations}/${name}`, "utf8"));
 
-  migrate("0000_start");
+  migrate(first);
   sqlite.run(
     // eslint-disable-next-line local/no-raw-sql -- Drizzle only knows the tables of this version.
     "INSERT INTO activity (channel, at, action, version, person) VALUES ('clock', 5, 'live', '1.0.1', 'octocat')",
   );
-  migrate("0002_logs-and-roles");
-  migrate("0003_pictures-and-server-admins");
+  for (const name of later) migrate(name);
   expect(drizzle({ client: sqlite }).select().from(activity).all()).toMatchObject([
     {
       channel: "clock",
@@ -307,6 +310,7 @@ test("the activity of an older dashboard stays", () => {
       action: "live",
       version: "1.0.1",
       person: "octocat",
+      app: null,
       organizationId: null,
       userId: null,
     },
