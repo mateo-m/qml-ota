@@ -4,14 +4,10 @@ import { Failure } from "./api.ts";
 
 type Item = { readonly path: string; readonly file: File };
 
-/** The files of one version, with their paths inside the folder. */
-export type Folder = { readonly name: string; readonly items: readonly Item[]; readonly left: number };
+/** The files of one version, with their paths inside the folder. What is hidden in the folder is not in `items`. */
+export type Folder = { readonly name: string; readonly items: readonly Item[]; readonly hasHidden: boolean };
 
-const create = (name: string, items: readonly Item[]): Folder => {
-  const kept = items.filter(({ path }) => !path.split("/").some((part) => part.startsWith(".")));
-
-  return { name, items: kept, left: items.length - kept.length };
-};
+const isHidden = (name: string) => name.startsWith(".");
 
 /** What keeps a folder from an upload. The server only closes the connection when a folder is too large. */
 export const findProblem = (folder: Folder | null) => {
@@ -43,9 +39,12 @@ export const refuseSecrets = async ({ items }: Folder) => {
 /** From a field that chooses a folder. Each path starts with the name of that folder. */
 export const readChosen = (files: Iterable<File>) => {
   const items = [...files].map((file) => ({ path: file.webkitRelativePath.split("/").slice(1).join("/"), file }));
+  const shown = items.filter(({ path }) => !path.split("/").some(isHidden));
   const [first] = files;
 
-  return first ? create(first.webkitRelativePath.split("/")[0] ?? "", items) : null;
+  return first
+    ? { name: first.webkitRelativePath.split("/")[0] ?? "", items: shown, hasHidden: shown.length < items.length }
+    : null;
 };
 
 const isFolder = (entry: FileSystemEntry): entry is FileSystemDirectoryEntry => entry.isDirectory;
@@ -64,17 +63,6 @@ const listEntries = async (folder: FileSystemDirectoryEntry) => {
   }
 };
 
-const readEntry = async (entry: FileSystemEntry, parent: string): Promise<Item[]> => {
-  const path = `${parent}${entry.name}`;
-
-  if (isFile(entry)) return [{ path, file: await new Promise<File>((resolve, reject) => entry.file(resolve, reject)) }];
-  if (!isFolder(entry)) return [];
-
-  const entries = await listEntries(entry);
-
-  return (await Promise.all(entries.map((entry) => readEntry(entry, `${path}/`)))).flat();
-};
-
 /** From a drop. One folder gives its content, and single files are the content themselves. */
 export const readDropped = async ({ items }: DataTransfer) => {
   // The browser empties the list after the event, so this has to come before the first wait.
@@ -83,8 +71,28 @@ export const readDropped = async ({ items }: DataTransfer) => {
 
   if (!first) return null;
 
-  const inside = entries.length === 1 && isFolder(first) ? await listEntries(first) : entries;
-  const files = (await Promise.all(inside.map((entry) => readEntry(entry, "")))).flat();
+  let hasHidden = false;
 
-  return create(inside === entries ? "" : first.name, files);
+  const read = async (entry: FileSystemEntry, parent: string): Promise<Item[]> => {
+    const path = `${parent}${entry.name}`;
+
+    // The folder of a project has a large `.git`, and opening all its files only to leave them out takes long.
+    if (isHidden(entry.name)) {
+      hasHidden = true;
+      return [];
+    }
+
+    if (isFile(entry)) {
+      return [{ path, file: await new Promise<File>((resolve, reject) => entry.file(resolve, reject)) }];
+    }
+
+    if (!isFolder(entry)) return [];
+
+    return (await Promise.all((await listEntries(entry)).map((entry) => read(entry, `${path}/`)))).flat();
+  };
+
+  const inside = entries.length === 1 && isFolder(first) ? await listEntries(first) : entries;
+  const files = (await Promise.all(inside.map((entry) => read(entry, "")))).flat();
+
+  return { name: inside === entries ? "" : first.name, items: files, hasHidden };
 };

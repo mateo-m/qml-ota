@@ -18,7 +18,7 @@
   icon="folder"
   isFull={folder !== null}
   {problem}
-  note={folder && folder.left > 0 ? `${formatFiles(folder.left)} left out, because the name starts with a dot.` : null}
+  note={folder?.hasHidden ? "Files and folders whose name starts with a dot stay out." : null}
   webkitdirectory
   multiple
   ondrop={async (transfer) => {

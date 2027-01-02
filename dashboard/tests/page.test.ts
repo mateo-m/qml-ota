@@ -9,7 +9,7 @@ Object.assign(globalThis, { location: { origin: "http://localhost" } });
 
 // The client of the API reads the address of the page when it loads.
 const { countDay, findPrevious, getNextVersion, isLive, listDays, uploadMutation } = await import("../web/channel.ts");
-const { findProblem, readChosen } = await import("../web/folder.ts");
+const { findProblem, readChosen, readDropped } = await import("../web/folder.ts");
 const { readAnswer } = await import("../web/api.ts");
 
 const FIRST = { version: "1.0.0", revision: "aaaaaaaaaaaa", isSigned: false };
@@ -94,9 +94,39 @@ test("takes the files of a folder without its name and without hidden files", ()
     ["clock/Root.qml", "clock/parts/Hand.qml", "clock/.git/HEAD", "clock/.DS_Store"].map(createFile),
   );
 
-  expect(folder).toMatchObject({ name: "clock", left: 2 });
+  expect(folder).toMatchObject({ name: "clock", hasHidden: true });
   expect(folder?.items.map(({ path }) => path)).toEqual(["Root.qml", "parts/Hand.qml"]);
   expect(readChosen([])).toBeNull();
+});
+
+/** What the browser gives for a folder in a drop. */
+const createEntry = (name: string, content: readonly unknown[] | (() => never)) => ({
+  name,
+  isDirectory: true,
+  createReader: () => {
+    const parts = typeof content === "function" ? content() : [content, []];
+
+    return { readEntries: (resolve: (part: unknown) => void) => resolve(parts.shift()) };
+  },
+});
+
+const drop = (entry: unknown) => readDropped({ items: [{ webkitGetAsEntry: () => entry }] } as unknown as DataTransfer);
+
+test("does not open what is hidden in a dropped folder", async () => {
+  const file = (name: string) => ({
+    name,
+    isFile: true,
+    file: (resolve: (file: File) => void) => resolve(new File(["x"], name)),
+  });
+  const refuse = (): never => {
+    throw new Error("The page opened a hidden folder");
+  };
+  const parts = createEntry("parts", [file("Hand.qml")]);
+  const folder = await drop(createEntry("clock", [file("Root.qml"), parts, createEntry(".git", refuse)]));
+
+  expect(folder).toMatchObject({ name: "clock", hasHidden: true });
+  expect(folder?.items.map(({ path }) => path)).toEqual(["Root.qml", "parts/Hand.qml"]);
+  expect(await drop(createEntry("clock", [file("Root.qml")]))).toMatchObject({ hasHidden: false });
 });
 
 test("writes times and counts for a person", () => {
@@ -152,7 +182,7 @@ describe("a day", () => {
 test("says why a folder cannot be uploaded", () => {
   const folder = (size: number) => ({
     name: "clock",
-    left: 0,
+    hasHidden: false,
     items: [{ path: "Root.qml", file: Object.defineProperty(new File([], "Root.qml"), "size", { value: size }) }],
   });
 
@@ -170,7 +200,9 @@ test("sends nothing of a folder with a private key", async () => {
     const items = Object.entries(files).map(([path, text]) => ({ path, file: new File([text], path) }));
     const { mutationFn } = uploadMutation("clock");
 
-    return mutationFn?.({ version: "1.0.0", folder: { name: "clock", left: 0, items } }, {} as never).catch(String);
+    return mutationFn?.({ version: "1.0.0", folder: { name: "clock", items, hasHidden: false } }, {} as never).catch(
+      String,
+    );
   };
 
   try {
