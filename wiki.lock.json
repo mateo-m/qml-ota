@@ -1,5 +1,5 @@
 {
- "wiki": "274777e6cf719eaff80be88c9203ab8f54d527e5",
+ "wiki": "9b01ff91ab1ac7fe13440f667377a0b8a4e7245c",
  "files": {
   ".github/workflows/ci.yml": "c2dbf8ae6583",
   ".github/workflows/release.yml": "5aa1453cf748",
@@ -326,7 +326,7 @@
     "src/manage.ts#isSame": "7df69009aff8",
     "src/manage.ts#isSameCurrent": "6583178f89c0",
     "src/manage.ts#isServable": "647494311251",
-    "src/manage.ts#manageChannel": "a3ca84122c98",
+    "src/manage.ts#manageChannel": "653c97afd42b",
     "src/manage.ts#readFiles": "d207dc0a62af",
     "src/manage.ts#readParts": "5a7be3c19be5",
     "src/manage.ts#withFolder": "eb3dda81da4a",
@@ -1075,7 +1075,7 @@
    }
   },
   "Dashboard#versions": {
-   "text": "d9b754478380",
+   "text": "d5aa7e060c32",
    "code": {
     "dashboard/server/channel.ts#Channel": "5e9e6f6ea5cb",
     "dashboard/server/channel.ts#ChannelDetails": "acbd335e6e01",
@@ -1090,7 +1090,7 @@
     "dashboard/web/DropArea.svelte": "14c67c2378e8",
     "dashboard/web/FolderField.svelte": "6f752828cee4",
     "dashboard/web/Live.svelte": "98e34e696f33",
-    "dashboard/web/MakeLive.svelte": "1eb6f255303a",
+    "dashboard/web/MakeLive.svelte": "2202ad7a5cd9",
     "dashboard/web/Rollout.svelte": "0e147fedd372",
     "dashboard/web/StopRollout.svelte": "105698532d54",
     "dashboard/web/TurnOff.svelte": "642febc8eda2",
@@ -1117,7 +1117,7 @@
     "src/manage.ts#isSame": "7df69009aff8",
     "src/manage.ts#isSameCurrent": "6583178f89c0",
     "src/manage.ts#isServable": "647494311251",
-    "src/manage.ts#manageChannel": "a3ca84122c98",
+    "src/manage.ts#manageChannel": "653c97afd42b",
     "src/manage.ts#readFiles": "d207dc0a62af",
     "src/manage.ts#readParts": "5a7be3c19be5",
     "src/manage.ts#withFolder": "eb3dda81da4a",
