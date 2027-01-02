@@ -1,5 +1,5 @@
 {
- "wiki": "ec374dbab7b10f4304e1b484e5e5794e9cf81c03",
+ "wiki": "6137d321b88f808630df92f22925cd6a804ae93d",
  "files": {
   ".github/workflows/ci.yml": "c2dbf8ae6583",
   ".github/workflows/release.yml": "5aa1453cf748",
@@ -19,7 +19,7 @@
   "dashboard/server/apps.ts": "bea41ed49fbb",
   "dashboard/server/auth-log.ts": "28600192fcf1",
   "dashboard/server/auth.ts": "0c557185b866",
-  "dashboard/server/channel.ts": "5781f6d25c13",
+  "dashboard/server/channel.ts": "3513fb3aaa2d",
   "dashboard/server/codes.ts": "0188359a950d",
   "dashboard/server/config.ts": "569e9ab2c465",
   "dashboard/server/database.ts": "9c07ee6fe44e",
@@ -32,6 +32,7 @@
   "dashboard/server/members.ts": "6b76efc76f91",
   "dashboard/server/organizations.ts": "20fdd0541a0f",
   "dashboard/server/pictures.ts": "a19e9f078c5c",
+  "dashboard/server/plan.ts": "94e73f2bbad8",
   "dashboard/server/roles.ts": "74a37538ed93",
   "dashboard/server/schema.ts": "bf21fb85586d",
   "dashboard/server/users.ts": "ff417f8c0f0f",
@@ -156,7 +157,7 @@
   "src/current.ts": "7a3cd47cfa91",
   "src/deadline.ts": "5b158d844efe",
   "src/devices.ts": "9026b8601281",
-  "src/github.ts": "88e1607d3090",
+  "src/github.ts": "880ed2cbbaef",
   "src/index.ts": "53d53fe02170",
   "src/link.ts": "abe496dc9739",
   "src/local.ts": "d572432688ef",
@@ -307,14 +308,14 @@
     "src/deadline.ts#LARGE_BYTES": "b58869249b0f",
     "src/deadline.ts#Request": "59cd5456f120",
     "src/deadline.ts#withDeadline": "4cb5f140ca39",
-    "src/github.ts#ANSWER_BYTES": "c73707833e47",
+    "src/github.ts#ANSWER_BYTES": "907d97d52509",
     "src/github.ts#CONFLICT": "208fa86254cc",
     "src/github.ts#GitHubConfig": "5da2f211cd5e",
     "src/github.ts#NewEntry": "010df1236e58",
     "src/github.ts#REFUSAL_BYTES": "107e05237104",
     "src/github.ts#RELEASE_BYTES": "2a9468540622",
     "src/github.ts#Tree": "d95dad6d23ff",
-    "src/github.ts#createGitHubStorage": "8c6b28077148",
+    "src/github.ts#createGitHubStorage": "259cdbe5ab21",
     "src/github.ts#readMessage": "9396ce45aa98",
     "src/github.ts#readText": "86c720d07e20",
     "src/manage.ts#ANSWER_MS": "7af2fd2cd91d",
@@ -326,7 +327,7 @@
     "src/manage.ts#isSame": "7df69009aff8",
     "src/manage.ts#isSameCurrent": "6583178f89c0",
     "src/manage.ts#isServable": "647494311251",
-    "src/manage.ts#manageChannel": "5e17f9154403",
+    "src/manage.ts#manageChannel": "640c22f80e3b",
     "src/manage.ts#readFiles": "d207dc0a62af",
     "src/manage.ts#readParts": "5a7be3c19be5",
     "src/manage.ts#withFolder": "eb3dda81da4a",
@@ -1007,14 +1008,14 @@
     "src/deadline.ts#LARGE_BYTES": "b58869249b0f",
     "src/deadline.ts#Request": "59cd5456f120",
     "src/deadline.ts#withDeadline": "4cb5f140ca39",
-    "src/github.ts#ANSWER_BYTES": "c73707833e47",
+    "src/github.ts#ANSWER_BYTES": "907d97d52509",
     "src/github.ts#CONFLICT": "208fa86254cc",
     "src/github.ts#GitHubConfig": "5da2f211cd5e",
     "src/github.ts#NewEntry": "010df1236e58",
     "src/github.ts#REFUSAL_BYTES": "107e05237104",
     "src/github.ts#RELEASE_BYTES": "2a9468540622",
     "src/github.ts#Tree": "d95dad6d23ff",
-    "src/github.ts#createGitHubStorage": "8c6b28077148",
+    "src/github.ts#createGitHubStorage": "259cdbe5ab21",
     "src/github.ts#readMessage": "9396ce45aa98",
     "src/github.ts#readText": "86c720d07e20",
     "src/publish.ts#listFiles": "5f0a242755d8",
@@ -1057,7 +1058,7 @@
     "dashboard/server/channel.ts#DAY_MS": "2e5b03dfd90d",
     "dashboard/server/channel.ts#DeviceTarget": "ef0a49eb9dfe",
     "dashboard/server/channel.ts#Release": "4daf73a96bcd",
-    "dashboard/server/channel.ts#openChannel": "14ba6b411f3d",
+    "dashboard/server/channel.ts#openChannel": "4c7f22a396f1",
     "dashboard/server/devices.ts#openDeviceNames": "41152b8a9354",
     "dashboard/web/EditTestDevice.svelte": "c80d1c3c5bc3",
     "dashboard/web/TestDevices.svelte": "d47fb8bfd608",
@@ -1077,7 +1078,7 @@
    }
   },
   "Dashboard#versions": {
-   "text": "f6047a52932e",
+   "text": "99b60e1af407",
    "code": {
     "dashboard/server/channel.ts#Channel": "5e9e6f6ea5cb",
     "dashboard/server/channel.ts#ChannelDetails": "acbd335e6e01",
@@ -1086,7 +1087,7 @@
     "dashboard/server/channel.ts#DAY_MS": "2e5b03dfd90d",
     "dashboard/server/channel.ts#DeviceTarget": "ef0a49eb9dfe",
     "dashboard/server/channel.ts#Release": "4daf73a96bcd",
-    "dashboard/server/channel.ts#openChannel": "14ba6b411f3d",
+    "dashboard/server/channel.ts#openChannel": "4c7f22a396f1",
     "dashboard/web/Activity.svelte": "148492e2e15d",
     "dashboard/web/Channel.svelte": "998eeeac4914",
     "dashboard/web/DropArea.svelte": "14c67c2378e8",
@@ -1119,7 +1120,7 @@
     "src/manage.ts#isSame": "7df69009aff8",
     "src/manage.ts#isSameCurrent": "6583178f89c0",
     "src/manage.ts#isServable": "647494311251",
-    "src/manage.ts#manageChannel": "5e17f9154403",
+    "src/manage.ts#manageChannel": "640c22f80e3b",
     "src/manage.ts#readFiles": "d207dc0a62af",
     "src/manage.ts#readParts": "5a7be3c19be5",
     "src/manage.ts#withFolder": "eb3dda81da4a",
@@ -1901,6 +1902,14 @@
     "src/sign.ts#writeJson": "22629d618366"
    }
   },
+  "Limits#what-a-limit-never-stops": {
+   "text": "25bef97bd43a",
+   "code": {
+    "dashboard/server/plan.ts#CORRECTIONS": "4e69accbfcf7",
+    "dashboard/server/plan.ts#Plan": "eb1ba1f75d76",
+    "dashboard/server/plan.ts#checkUploads": "0f8bf16565bf"
+   }
+  },
   "Limits#what-is-different-in-the-app": {
    "text": "f2cd84e98a02",
    "code": {
@@ -1950,7 +1959,7 @@
    "text": "f2dc8d86e4f1",
    "code": {
     "dashboard/server/channel.ts#Channel": "5e9e6f6ea5cb",
-    "dashboard/server/channel.ts#openChannel": "14ba6b411f3d",
+    "dashboard/server/channel.ts#openChannel": "4c7f22a396f1",
     "qml/ReleaseRequest.qml#channel": "c02eb160c46c",
     "qml/UpdateCheck.qml#channel": "c02eb160c46c",
     "qml/UpdateLoader.qml#channel": "c02eb160c46c",
@@ -2762,7 +2771,7 @@
    }
   },
   "Publishing#go-back-to-an-older-version": {
-   "text": "c26780096f1b",
+   "text": "8e32fdd57e0b",
    "code": {
     "qml/release.js#compareVersions": "8cfee6999800",
     "qml/release.js#isNewer": "bd266d62e941",
