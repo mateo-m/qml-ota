@@ -133,7 +133,8 @@ const createAgentServer = (host: AgentHost) => {
       title: "Look at a channel",
       description: `Shows one channel: the live version, whether its host already sends it, and all versions with their revisions.
 "rollout" is a version for a part of the devices, and all others get the live one. "devices" are the test devices.
-"served" compares the host with both. "behind" means that devices still get something else.`,
+"served" compares the host with both. "behind" means that devices still get something else.
+"advice" is for the person who sets up the channel. Tell them before they send out the app.`,
       inputSchema: z.object({ channel }),
       annotations: { readOnlyHint: true, openWorldHint: true },
     },

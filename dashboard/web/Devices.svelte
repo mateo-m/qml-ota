@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { explainSharedDomain } from "../../src/channel.js";
   import { type Channel, countDay, listDays } from "./channel.ts";
   import DayChart from "./DayChart.svelte";
   import Details from "./Details.svelte";
@@ -7,6 +8,8 @@
   type Props = { channel: Channel };
 
   const { channel }: Props = $props();
+
+  const advice = explainSharedDomain(location.origin);
 
   const rows = $derived(
     channel.counts
@@ -67,6 +70,9 @@
       <code>reports</code> in its <code>UpdateLoader</code> to this address:
     </p>
     <p class="address"><code translate="no">{location.origin}/reports/{channel.name}/</code></p>
+    {#if advice}
+      <p class="quiet">{advice}</p>
+    {/if}
   {/if}
 </Details>
 

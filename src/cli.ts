@@ -1,11 +1,12 @@
 #!/usr/bin/env bun
-import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 
 import { readAddress } from "./access.js";
-import { checkChannel } from "./check.js";
-import { CURRENT, describe } from "./current.js";
+import { explainSharedDomain } from "./channel.js";
+import { checkChannel, checkWholeChannel } from "./check.js";
+import { CURRENT, REVISION, describe } from "./current.js";
 import { openLocalChannel } from "./local.js";
 import { openSignedUpdate } from "./open.js";
 import { publishUpdate } from "./publish.js";
@@ -15,6 +16,7 @@ const USAGE = `Usage: quilm publish --id <id> --version <x.y.z> --entry <file.qm
          --source <folder> --channel <folder> [--revision <hex>]
          [--key <file>] [--details] [--share <percent>] [file ...]
        quilm check --channel <folder> --address <url> [--revision <hex>]
+       quilm check --channel <folder> --address <url> --all
        quilm rollout --channel <folder> [--share <percent>]
        quilm device --channel <folder>
        quilm device --channel <folder> <code> --revision <hex>
@@ -36,6 +38,10 @@ check    Downloads the newest update from <url>, and compares each file with
          the <channel> folder. Run it before you upload current.json.
          With Qt, it also opens a signed app once. QT_BIN is the folder of Qt.
          With --revision, it checks that version instead.
+         With --all, it compares every file of the channel. Use it when you move
+         the channel to another host, before and after you change the domain.
+         Installed apps keep the <url>. Use a domain of your own, and you can
+         change the host later without a new app package.
 rollout  Changes the percentage of the devices that get the newest version.
          --share 100 gives it to all devices. --share 0 stops it, and the
          devices that have it go back. Without --share, it only shows the
@@ -127,6 +133,7 @@ const readCommand = (args: readonly string[]): (() => void | Promise<void>) | nu
       details: { type: "boolean" },
       share: text,
       remove: { type: "boolean" },
+      all: { type: "boolean" },
     },
   });
   const [command, ...files] = positionals;
@@ -134,6 +141,16 @@ const readCommand = (args: readonly string[]): (() => void | Promise<void>) | nu
   const [keyFile] = key;
 
   if (command === "key" && keyFile) return () => console.info(makeKey(keyFile));
+
+  if (command === "check" && channel && address && values.all) {
+    if (revision) throw new Error("--all checks every version. Leave out --revision");
+
+    return async () => {
+      const files = await checkWholeChannel({ channelFolder: channel, channel: address });
+
+      console.info(`The host serves the same channel. All ${files} files are equal.`);
+    };
+  }
 
   if (command === "check" && channel && address) {
     return async () => {
@@ -143,6 +160,11 @@ const readCommand = (args: readonly string[]): (() => void | Promise<void>) | nu
         `${checked.revision} ${checked.isCurrent ? "is complete and current" : "is complete, and current.json does not name it yet"}`,
       );
       for (const line of await openSignedUpdate(channel, checked.revision)) console.error(line);
+
+      const advice = explainSharedDomain(address);
+
+      // With a second version, apps with this address are already installed.
+      if (advice && readdirSync(channel).filter((name) => REVISION.test(name)).length === 1) console.error(advice);
     };
   }
 

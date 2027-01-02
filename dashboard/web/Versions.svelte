@@ -28,6 +28,10 @@
     </p>
   {/if}
 
+  {#if channel.advice}
+    <p class="quiet">{channel.advice}</p>
+  {/if}
+
   {#if channel.versions.length > 0}
     <table>
       <HiddenHeader columns={canMakeLive ? ["Version", "Action"] : ["Version"]} />

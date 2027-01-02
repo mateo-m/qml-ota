@@ -78,6 +78,7 @@
       "S3_REGION"
     ],
     "GitHub": [
+      "CNAME",
       "gh-pages"
     ],
     "Qt": [
