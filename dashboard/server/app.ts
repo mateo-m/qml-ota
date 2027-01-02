@@ -5,17 +5,28 @@ import { Elysia, NotFound, ParseError, t, ValidationError } from "elysia";
 import { AGENT_PATH } from "../../src/access.js";
 import { Problem } from "../../src/problem.js";
 import { VERSION } from "../../src/publish.js";
-import { NAME, PASSWORD, ROLE_NAME } from "../shared/limits.ts";
+import { WEBHOOK_EVENTS } from "../shared/events.ts";
+import { ADDRESS_LENGTH, NAME, PASSWORD, ROLE_NAME } from "../shared/limits.ts";
 import { ABILITIES, type Ability } from "../shared/permissions.ts";
 import { THEMES } from "../shared/themes.ts";
 import { listPasskeys } from "./accounts.ts";
 import { createAgent } from "./agent.ts";
 import { disconnectApp, findApp, listApps, removeUnusedApps } from "./apps.ts";
-import { APP_AUTH, AUTH, AUTH_PATH, CONNECT_PATH, createAuth, DISCOVERY_PATHS, SIGNED_OUT_AUTH } from "./auth.ts";
+import {
+  APP_AUTH,
+  AUTH,
+  AUTH_PATH,
+  CONNECT_PATH,
+  createAuth,
+  DISCOVERY_PATHS,
+  OWN_AUTH,
+  SIGNED_OUT_AUTH,
+  SSO_CALLBACK,
+} from "./auth.ts";
 import { createAuthLog } from "./auth-log.ts";
 import type { Channel } from "./channel.ts";
 import { answerCode, findCode, removeOldCodes } from "./codes.ts";
-import { countReport, type Database } from "./database.ts";
+import type { Database } from "./database.ts";
 import { createJoin } from "./join.ts";
 import { type Actor, listAccountLog, listOrganizationLog, listServerLog, logAccount, logOrganization } from "./log.ts";
 import { cancelInvitation, changeRole, invite, removeMember } from "./members.ts";
@@ -23,17 +34,24 @@ import {
   addOrganizations,
   createOrganization,
   deleteOrganization,
+  isOnlyIn,
   listAccess,
+  listLocked,
   listOrganizations,
   listPeople,
+  type Opened,
   removeUsersWithoutOrganization,
   renameOrganization,
 } from "./organizations.ts";
+import type { Outside } from "./outside.ts";
 import { findPicture, readPicture, removePicture, savePicture } from "./pictures.ts";
 import { createRole, deleteRole, updateRole } from "./roles.ts";
 import { type Admin, createUsers, findAdmin, hasAdmins, listUsers } from "./users.ts";
 import { session } from "./schema.ts";
+import { createSso } from "./sso.ts";
+import type { Vault } from "./vault.ts";
 import { ADDRESS_HEADER, type AddressReader, getAddress, readVisitor } from "./visitor.ts";
+import type { Webhooks } from "./webhooks.ts";
 
 /** The largest body of a request that needs no session. */
 const PUBLIC_BYTES = 4096;
@@ -41,6 +59,7 @@ const PUBLIC_BYTES = 4096;
 const SIGNED_OUT = [
   /^GET \/api\/(session|(setup|invitations|apps)\/[^/]+)$/,
   /^POST \/api\/(setup|invitations)\/[^/]+\/account$/,
+  SSO_CALLBACK,
 ];
 
 const name = t.String({ ...NAME, pattern: String.raw`\S` });
@@ -54,6 +73,19 @@ const role = t.String(ROLE_NAME);
 const roleValues = t.Object({
   name: role,
   abilities: t.Array(t.UnionEnum(ABILITIES), { uniqueItems: true }),
+});
+
+const webhookValues = t.Object({
+  url: t.String({ maxLength: ADDRESS_LENGTH }),
+  events: t.Array(t.UnionEnum(WEBHOOK_EVENTS), { minItems: 1, uniqueItems: true }),
+});
+
+const ssoValues = t.Object({
+  issuer: t.String({ maxLength: ADDRESS_LENGTH }),
+  clientId: t.String({ maxLength: ADDRESS_LENGTH, pattern: String.raw`\S` }),
+  clientSecret: t.Optional(t.String({ minLength: 1, maxLength: ADDRESS_LENGTH })),
+  domain: t.String({ maxLength: 300 }),
+  role,
 });
 
 const page = t.Object({ before: t.Optional(t.Integer()) });
@@ -83,19 +115,23 @@ type Options = {
   readonly database: Database;
   readonly url: string;
   readonly secret: string;
+  readonly vault: Vault;
+  readonly outside: Outside;
   readonly channels: readonly Channel[];
+  readonly webhooks: Webhooks;
   /** The folder with the built pages. */
   readonly pages: string;
   /** Whether a proxy at this address says who the visitor is. */
   readonly isProxy: (address: string) => boolean;
 };
 
-export const createApp = ({ database, url, secret, channels, pages, isProxy }: Options) => {
+export const createApp = ({ database, url, secret, vault, outside, channels, webhooks, pages, isProxy }: Options) => {
   addOrganizations(database, [...new Set(channels.map(({ organization }) => organization))]);
   // A server that stops in the middle of a sign-up leaves an account that can do nothing.
   removeUsersWithoutOrganization(database);
 
-  const auth = createAuth({ database, url, secret });
+  const auth = createAuth({ database, url, secret, vault, outside });
+  const sso = createSso({ database, vault, outside, authUrl: `${url}${AUTH_PATH}` });
   const join = createJoin(auth, database);
   const users = createUsers(auth, database, url);
   const handleAuth = createAuthLog(auth, database);
@@ -117,6 +153,7 @@ export const createApp = ({ database, url, secret, channels, pages, isProxy }: O
 
     const { user } = found;
     const { id, impersonatedBy } = found.session;
+    const ssoOrganizationId = found.session.ssoOrganizationId ?? null;
     const impersonator = impersonatedBy ? findAdmin(database, impersonatedBy) : null;
 
     // The session of the admin ends at once when they are blocked, and this one has to end with it.
@@ -128,11 +165,13 @@ export const createApp = ({ database, url, secret, channels, pages, isProxy }: O
 
     return {
       id: user.id,
+      sessionId: id,
       name: user.name,
       email: user.email,
       hasTwoSteps: user.twoFactorEnabled === true,
-      isAdmin: user.role === "admin" && !impersonator,
+      isAdmin: user.role === "admin" && !impersonator && ssoOrganizationId === null,
       impersonator,
+      ssoOrganizationId,
     };
   };
 
@@ -168,6 +207,21 @@ export const createApp = ({ database, url, secret, channels, pages, isProxy }: O
     }
   };
 
+  /** The owners of an organization decide who its identity provider lets in, so this is not enough for the rest. */
+  const checkWhole = ({ ssoOrganizationId }: { readonly ssoOrganizationId: string | null }) => {
+    if (ssoOrganizationId !== null) {
+      throw new Problem(
+        403,
+        "Single sign-on opens only your organization. Sign in with a password or a passkey to do this.",
+      );
+    }
+  };
+
+  /** Every organization of a person sees their picture. */
+  const checkPicture = (user: Opened) => {
+    if (user.ssoOrganizationId === null || !isOnlyIn(database, user.id, user.ssoOrganizationId)) checkWhole(user);
+  };
+
   const openServer = async (call: Call): Promise<Admin> => {
     const { user, actor, headers } = await openAccount(call);
 
@@ -178,13 +232,16 @@ export const createApp = ({ database, url, secret, channels, pages, isProxy }: O
 
   /** The organization, the person who asks, and what they can do in it. */
   const findMembership = (
-    { user, actor }: { readonly user: { readonly id: string; readonly isAdmin: boolean }; readonly actor: Actor },
+    { user, actor }: { readonly user: Opened; readonly actor: Actor },
     slug: string | undefined,
     missing: string,
     ability?: Ability,
   ) => {
     const membership = listAccess(database, user).find((membership) => membership.slug === slug);
 
+    if (!membership && listLocked(database, user).some((locked) => locked.slug === slug)) {
+      throw new Problem(403, "This organization opens only with single sign-on.");
+    }
     if (!membership) throw new Problem(404, missing);
     if (ability && !membership.role.abilities.includes(ability)) {
       throw new Problem(403, "Your role does not allow this. Ask an admin of your organization.");
@@ -195,6 +252,14 @@ export const createApp = ({ database, url, secret, channels, pages, isProxy }: O
 
   const openOrganization = async (call: Call, slug: string, ability?: Ability) =>
     findMembership(await openAccount(call), slug, "This organization does not exist, or you are not in it.", ability);
+
+  const openSso = async (call: Call, slug: string) => {
+    const { sessionId } = await readUser(call.request);
+
+    return { ...(await openOrganization(call, slug)), sessionId };
+  };
+
+  const openWebhooks = (call: Call, slug: string) => openOrganization(call, slug, "manage-webhooks");
 
   const countChannels = (slug: string) => channels.filter(({ organization }) => organization === slug).length;
 
@@ -219,7 +284,7 @@ export const createApp = ({ database, url, secret, channels, pages, isProxy }: O
     return opened;
   };
 
-  const listChannels = (user: { readonly id: string; readonly isAdmin: boolean }) =>
+  const listChannels = (user: Opened) =>
     listAccess(database, user).map((membership) => ({
       ...membership,
       channels: channels
@@ -244,12 +309,13 @@ export const createApp = ({ database, url, secret, channels, pages, isProxy }: O
   const answerAuth = async ({ request, server }: Call) => {
     const route = `${request.method} ${new URL(request.url).pathname}`;
 
-    if (!AUTH.has(route)) throw new NotFound();
+    if (!AUTH.has(route) && !SSO_CALLBACK.test(route)) throw new NotFound();
     if (APP_AUTH.has(route)) return answerApp(request, readCaller({ request, server }).headers);
 
     const user = await findUser(request);
 
     if (user) checkSelf(user);
+    if (user && OWN_AUTH.has(route)) checkWhole(user);
 
     return handleAuth(addAddress({ request, server }));
   };
@@ -315,18 +381,27 @@ export const createApp = ({ database, url, secret, channels, pages, isProxy }: O
     .get("/api/auth/*", ({ request, server }) => answerAuth({ request, server }))
     .post("/api/auth/*", { parse: "none" }, ({ request, server }) => answerAuth({ request, server }))
     .get("/api/session", async ({ request }) => {
-      const user = await findUser(request);
+      const found = await findUser(request);
 
-      if (!user) return { status: "signed-out", isNew: !hasAdmins(database) } as const;
+      if (!found) return { status: "signed-out", isNew: !hasAdmins(database) } as const;
+
+      const { sessionId: _, ...user } = found;
 
       return {
         status: "signed-in",
         user: { ...user, picture: findPicture(database, { userId: user.id }) },
         organizations: listChannels(user),
+        locked: listLocked(database, user),
       } as const;
     })
-    .get("/api/passkeys", async ({ request }) => listPasskeys(database, (await readUser(request)).id))
-    .get("/api/apps", async ({ request }) => listApps(database, (await readUser(request)).id))
+    .get("/api/passkeys", async ({ request }) => {
+      const user = await readUser(request);
+
+      checkWhole(user);
+
+      return listPasskeys(database, user.id);
+    })
+    .get("/api/apps", async ({ request }) => listApps(database, await readUser(request)))
     .get("/api/apps/:id", ({ params }) => {
       const found = findApp(database, params.id);
 
@@ -338,7 +413,7 @@ export const createApp = ({ database, url, secret, channels, pages, isProxy }: O
       const { user, actor } = await openAccount({ request, server });
 
       checkSelf(user);
-      disconnectApp(database, user.id, params.id, actor);
+      disconnectApp(database, user, params.id, actor);
 
       return status(204);
     })
@@ -354,7 +429,7 @@ export const createApp = ({ database, url, secret, channels, pages, isProxy }: O
         const { user, actor } = await openAccount({ request, server });
 
         checkSelf(user);
-        answerCode(database, params.code, body.access, user.id, actor);
+        await answerCode(database, params.code, body.access, user, actor);
 
         return status(204);
       },
@@ -377,6 +452,7 @@ export const createApp = ({ database, url, secret, channels, pages, isProxy }: O
     .post("/api/invitations/:id/accept", async ({ params, request, server, status }) => {
       const { user, headers, actor } = await openAccount({ request, server });
 
+      checkWhole(user);
       await join.accept(params.id, user.id, headers, actor);
 
       return status(204);
@@ -386,6 +462,9 @@ export const createApp = ({ database, url, secret, channels, pages, isProxy }: O
     )
     .put("/api/account/picture", { body: pictureValues }, async ({ body, request, server }) => {
       const { user, actor } = await openAccount({ request, server });
+
+      checkPicture(user);
+
       const saved = await savePicture(database, { userId: user.id }, body.picture);
 
       logAccount(database, { userId: user.id, action: "picture-changed", ...actor });
@@ -395,6 +474,7 @@ export const createApp = ({ database, url, secret, channels, pages, isProxy }: O
     .delete("/api/account/picture", async ({ request, server, status }) => {
       const { user, actor } = await openAccount({ request, server });
 
+      checkPicture(user);
       if (removePicture(database, { userId: user.id })) {
         logAccount(database, { userId: user.id, action: "picture-removed", ...actor });
       }
@@ -573,6 +653,74 @@ export const createApp = ({ database, url, secret, channels, pages, isProxy }: O
 
       return listOrganizationLog(database, organizationId, query.before);
     })
+    .get("/api/organizations/:slug/sso", async ({ params, request, server }) =>
+      sso.read(await openSso({ request, server }, params.slug), params.slug),
+    )
+    .put("/api/organizations/:slug/sso", { body: ssoValues }, async ({ params, body, request, server, status }) => {
+      await sso.save(await openSso({ request, server }, params.slug), body);
+
+      return status(204);
+    })
+    .delete("/api/organizations/:slug/sso", async ({ params, request, server, status }) => {
+      await sso.remove(await openSso({ request, server }, params.slug));
+
+      return status(204);
+    })
+    .post("/api/organizations/:slug/sso/proof", async ({ params, request, server, status }) => {
+      await sso.prove(await openSso({ request, server }, params.slug));
+
+      return status(204);
+    })
+    .put(
+      "/api/organizations/:slug/sso/required",
+      { body: t.Object({ isRequired: t.Boolean() }) },
+      async ({ params, body, request, server, status }) => {
+        await sso.setRequired(await openSso({ request, server }, params.slug), body.isRequired);
+
+        return status(204);
+      },
+    )
+    .get("/api/organizations/:slug/webhooks", async ({ params, request, server }) =>
+      webhooks.list(await openWebhooks({ request, server }, params.slug)),
+    )
+    .post("/api/organizations/:slug/webhooks", { body: webhookValues }, async ({ params, body, request, server }) =>
+      webhooks.create(await openWebhooks({ request, server }, params.slug), body),
+    )
+    .put(
+      "/api/organizations/:slug/webhooks/:id",
+      { body: webhookValues },
+      async ({ params, body, request, server, status }) => {
+        await webhooks.update(await openWebhooks({ request, server }, params.slug), params.id, body);
+
+        return status(204);
+      },
+    )
+    .delete("/api/organizations/:slug/webhooks/:id", async ({ params, request, server, status }) => {
+      await webhooks.remove(await openWebhooks({ request, server }, params.slug), params.id);
+
+      return status(204);
+    })
+    .put(
+      "/api/organizations/:slug/webhooks/:id/on",
+      { body: t.Object({ isOn: t.Boolean() }) },
+      async ({ params, body, request, server, status }) => {
+        await webhooks.turn(await openWebhooks({ request, server }, params.slug), params.id, body.isOn);
+
+        return status(204);
+      },
+    )
+    .post("/api/organizations/:slug/webhooks/:id/secret", async ({ params, request, server }) =>
+      webhooks.replaceSecret(await openWebhooks({ request, server }, params.slug), params.id),
+    )
+    .get("/api/organizations/:slug/webhooks/:id/deliveries", async ({ params, request, server }) =>
+      webhooks.listDeliveries(await openWebhooks({ request, server }, params.slug), params.id),
+    )
+    .post("/api/organizations/:slug/webhooks/:id/deliveries", async ({ params, request, server }) =>
+      webhooks.test(await openWebhooks({ request, server }, params.slug), params.slug, params.id),
+    )
+    .post("/api/organizations/:slug/webhooks/:id/deliveries/:delivery", async ({ params, request, server }) =>
+      webhooks.sendAgain(await openWebhooks({ request, server }, params.slug), params.id, params.delivery),
+    )
     .get("/api/channels/:name", async ({ params, request, server }) => {
       const { channel, role } = await openChannel({ request, server }, params.name);
 
@@ -647,7 +795,10 @@ export const createApp = ({ database, url, secret, channels, pages, isProxy }: O
 
         if (!channel) throw new Problem(404, "This app has no channel with this name.");
 
-        countReport(database, { channel: channel.name, version, outcome });
+        // It can look for the version in the storage, and the device does not wait for that.
+        channel.report(version, outcome).catch((error: unknown) => {
+          console.error(error);
+        });
 
         return status(204);
       },

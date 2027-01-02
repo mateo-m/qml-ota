@@ -1,5 +1,6 @@
 <script lang="ts">
   import { useQueryClient } from "@tanstack/svelte-query";
+  import type { ComponentProps } from "svelte";
 
   import Apps from "./Apps.svelte";
   import Avatar from "./Avatar.svelte";
@@ -18,10 +19,11 @@
   type Props = {
     /** The organization that the links stay in. */
     organization: string;
+    parents?: NonNullable<ComponentProps<typeof PageHeader>["parents"]>;
     user: User;
   };
 
-  const { user, organization }: Props = $props();
+  const { user, organization, parents = [] }: Props = $props();
 
   let open = $state<"picture" | "password" | "turn-on" | "turn-off" | "codes" | null>(null);
 
@@ -35,7 +37,7 @@
 
 <svelte:head><title>Account · Updates</title></svelte:head>
 
-<PageHeader title="Account">
+<PageHeader title="Account" {parents}>
   <a class="button" href={getPlace(organization, { page: "security" })} onpointerenter={prepare} onfocus={prepare}>
     Security log
   </a>
@@ -67,6 +69,15 @@
       <h2 id="sign-in">Sign-in</h2>
       <p class="quiet">Only {user.name} can change the password, two-step sign-in, passkeys and apps.</p>
     </section>
+  {:else if user.ssoOrganizationId !== null}
+    <section class="card" aria-labelledby="sign-in">
+      <h2 id="sign-in">Sign-in</h2>
+      <p class="quiet">
+        You came in with single sign-on. To change your password, two-step sign-in or passkeys, sign in the way you did
+        before. If you have no password or passkey, ask a server admin for a password link.
+      </p>
+    </section>
+    <Apps />
   {:else}
     <SettingCard title="Sign-in">
       <div>

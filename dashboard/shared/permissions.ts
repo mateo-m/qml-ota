@@ -7,6 +7,7 @@ export const ABILITIES = [
   "manage-people",
   "manage-roles",
   "edit-organization",
+  "manage-webhooks",
   "read-log",
 ] as const;
 

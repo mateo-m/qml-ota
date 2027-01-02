@@ -20,13 +20,15 @@
 
   type Props = {
     organizations: readonly Membership[];
+    /** The ones that open only after another sign-in. */
+    locked: readonly Pick<Membership, "slug" | "name" | "picture">[];
     /** The organization and the channel on the page. */
     organization: Membership;
     channel: string | undefined;
     user: User;
   };
 
-  const { organizations, organization, channel, user }: Props = $props();
+  const { organizations, locked, organization, channel, user }: Props = $props();
 
   const client = useQueryClient();
   const signOut = createMutation(() => signOutMutation);
@@ -73,7 +75,7 @@
 
 <div class="side">
   <header>
-    {#if organizations.length > 1}
+    {#if organizations.length + locked.length > 1}
       <Menu label="Organization" align="start">
         {#snippet trigger()}
           {@render mark()}
@@ -84,6 +86,15 @@
             <Avatar {name} {picture} kind="organization" />
             <span class="grow" translate="no">{name}</span>
             {#if slug === organization.slug}<Icon name="check" />{/if}
+          </MenuItem>
+        {/each}
+        {#each locked as { slug, name, picture } (slug)}
+          <MenuItem href={getPlace(slug)} isCurrent={false}>
+            <Avatar {name} {picture} kind="organization" />
+            <span class="grow">
+              <span translate="no">{name}</span>
+              <span class="quiet small">Needs single sign-on</span>
+            </span>
           </MenuItem>
         {/each}
       </Menu>
@@ -133,7 +144,7 @@
           )}
         </li>
       {/if}
-      {#if organization.role.abilities.includes("edit-organization")}
+      {#if (["edit-organization", "manage-webhooks"] as const).some( (ability) => organization.role.abilities.includes(ability) )}
         <li>
           {@render link(
             "Settings",
@@ -248,7 +259,12 @@
   }
 
   .grow {
+    display: grid;
     flex: 1;
+
+    .small {
+      font-weight: 400;
+    }
   }
 
   .person {

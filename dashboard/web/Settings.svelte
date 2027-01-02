@@ -6,6 +6,8 @@
   import RenameOrganization from "./RenameOrganization.svelte";
   import type { Membership } from "./session.ts";
   import SettingCard from "./SettingCard.svelte";
+  import Sso from "./Sso.svelte";
+  import Webhooks from "./Webhooks.svelte";
 
   type Props = {
     organization: Membership;
@@ -48,6 +50,9 @@
       {/if}
     </div>
   </SettingCard>
+
+  {#if organization.role.abilities.includes("manage-webhooks")}<Webhooks organization={organization.slug} />{/if}
+  {#if organization.role.name === "owner"}<Sso {organization} />{/if}
 
   {#if isAdmin}
     <SettingCard title="Server">

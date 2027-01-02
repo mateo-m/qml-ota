@@ -1,8 +1,9 @@
-import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setSystemTime, spyOn, test } from "bun:test";
 import { generateKeyPairSync } from "node:crypto";
 import { copyFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setImmediate } from "node:timers/promises";
 
 import { createStorage } from "../../src/storage.js";
 import { openChannel } from "../server/channel.ts";
@@ -27,6 +28,8 @@ const readCurrent = () => JSON.parse(readFileSync(join(host.channelFolder, "curr
 const makeLive = (revision: string) => dashboard.send("PUT", "/api/channels/clock/live", { revision });
 
 const ACTOR = { person: "octocat", email: "octocat@example.com", address: null, browser: null };
+
+const tellNobody = () => undefined;
 
 const FILES = { "Root.qml": "import QtQuick 2.15\nItem {}\n" };
 
@@ -73,6 +76,7 @@ describe("a channel", () => {
     const channel = openChannel(
       { name: "clock", organization: "acme", id: ID, address: host.address, storage: config },
       openDatabase(":memory:"),
+      tellNobody,
       {
         ...storage,
         open: async () => {
@@ -414,6 +418,7 @@ describe("make live", () => {
     const channel = openChannel(
       { name: "clock", organization: "acme", id: ID, address: host.address, storage: config },
       openDatabase(":memory:"),
+      tellNobody,
       {
         ...storage,
         open: async () => {
@@ -436,6 +441,7 @@ describe("make live", () => {
     const channel = openChannel(
       { name: "clock", organization: "acme", id: ID, address: host.address, storage: config },
       openDatabase(":memory:"),
+      tellNobody,
       {
         ...storage,
         open: async () => {
@@ -613,6 +619,7 @@ describe("upload", () => {
     const channel = openChannel(
       { name: "clock", organization: "acme", id: ID, address: host.address, storage },
       openDatabase(":memory:"),
+      tellNobody,
     );
     const files = [{ path: "Root.qml", bytes: Buffer.from("import QtQuick 2.15\nItem {}\n") }];
     const refuse = async () => {
@@ -631,6 +638,7 @@ describe("upload", () => {
     const channel = openChannel(
       { name: "clock", organization: "acme", id: ID, address: host.address, storage: config },
       openDatabase(":memory:"),
+      tellNobody,
       {
         ...storage,
         write: async (...change) => {
@@ -693,8 +701,8 @@ describe("a report", () => {
     const common = { channel: "clock", day: getDay(new Date()), version: "1.0.1" };
 
     expect(list()).toEqual([
-      { ...common, outcome: "failed", devices: 1 },
-      { ...common, outcome: "opened", devices: 2 },
+      { ...common, outcome: "failed", devices: 1, isTold: false },
+      { ...common, outcome: "opened", devices: 2, isTold: false },
     ]);
   });
 
@@ -719,6 +727,145 @@ describe("a report", () => {
     expect(list()).toHaveLength(200);
     await send({ ...report, version: "9.9.0" });
     expect(list().find(({ version }) => version === "9.9.0")?.devices).toBe(2);
+  });
+
+  test("of a version that the channel has counts also after many invented ones", async () => {
+    const sleep = spyOn(Bun, "sleep").mockResolvedValue();
+
+    try {
+      for (let patch = 0; patch < 250; patch++) await send({ ...report, version: `9.9.${patch}` });
+      host.publish("1.0.1");
+      await send(report);
+      await send(report);
+      while (!list().some(({ version, devices }) => version === "1.0.1" && devices === 2)) await setImmediate();
+    } finally {
+      sleep.mockRestore();
+    }
+  });
+
+  describe("that comes before the next look", () => {
+    const told: (string | null)[] = [];
+    let inTransaction: boolean[] = [];
+    let sleep: ReturnType<typeof spyOn<typeof Bun, "sleep">>;
+
+    const open = () => {
+      const database = openDatabase(":memory:");
+
+      return openChannel(
+        {
+          name: "clock",
+          organization: "acme",
+          id: ID,
+          address: host.address,
+          storage: { type: "folder", path: host.channelFolder },
+        },
+        database,
+        (_, { version }) => {
+          told.push(version);
+          // eslint-disable-next-line local/no-raw-sql -- It reads a state and runs no SQL.
+          inTransaction.push(database.$client.inTransaction);
+        },
+      );
+    };
+
+    beforeEach(() => {
+      told.length = 0;
+      inTransaction = [];
+      sleep = spyOn(Bun, "sleep").mockResolvedValue();
+    });
+
+    afterEach(() => sleep.mockRestore());
+
+    test("is news after it", async () => {
+      const channel = open();
+
+      await channel.report("9.9.9", "failed");
+      host.publish("1.0.1");
+      await channel.report("1.0.1", "failed");
+      expect(told).toEqual(["1.0.1"]);
+      // The note that it is told goes into the database together with the message.
+      expect(inTransaction).toEqual([true]);
+
+      const wait = sleep.mock.calls[1]?.[0];
+
+      expect(wait).toBeGreaterThan(50_000);
+      expect(wait).toBeLessThanOrEqual(60_000);
+    });
+
+    test("does not wait behind too many others", async () => {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      const channel = open();
+
+      sleep.mockReturnValue(promise);
+
+      const waiting = Array.from({ length: 1000 }, (_, patch) => channel.report(`9.9.${patch}`, "failed"));
+
+      await channel.report("9.8.9", "failed");
+      resolve();
+      await Promise.all(waiting);
+      expect(told).toEqual([]);
+    });
+
+    test("does not wait behind many reports of the same version", async () => {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      const channel = open();
+
+      sleep.mockReturnValue(promise);
+
+      const waiting = Array.from({ length: 1000 }, () => channel.report("9.9.9", "failed"));
+
+      host.publish("1.0.1");
+      waiting.push(channel.report("1.0.1", "failed"), channel.report("1.0.1", "failed"));
+      resolve();
+      await Promise.all(waiting);
+      expect(told).toEqual(["1.0.1"]);
+    });
+
+    test("counts for the day on which its report came", async () => {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      const channel = open();
+
+      sleep.mockReturnValue(promise);
+      host.publish("1.0.1");
+      setSystemTime(new Date("2026-03-01T23:59:50Z"));
+      try {
+        const waiting = channel.report("1.0.1", "failed");
+
+        setSystemTime(new Date("2026-03-02T00:00:10Z"));
+        resolve();
+        await waiting;
+        expect(told).toEqual(["1.0.1"]);
+        await channel.report("1.0.1", "failed");
+        expect(told).toEqual(["1.0.1", "1.0.1"]);
+      } finally {
+        setSystemTime();
+      }
+    });
+  });
+
+  test("with an invented version makes the dashboard read the storage once a minute at most", async () => {
+    host.publish("1.0.1");
+
+    const config = { type: "folder", path: host.channelFolder } as const;
+    const storage = createStorage(config);
+    let opened = 0;
+    const channel = openChannel(
+      { name: "clock", organization: "acme", id: ID, address: host.address, storage: config },
+      openDatabase(":memory:"),
+      tellNobody,
+      {
+        ...storage,
+        open: () => {
+          opened++;
+
+          return storage.open();
+        },
+      },
+    );
+
+    await Promise.all(Array.from({ length: 20 }, (_, patch) => channel.report(`9.9.${patch}`, "failed")));
+    await channel.report("1.0.1", "failed");
+    expect(opened).toBe(1);
   });
 });
 
@@ -778,6 +925,7 @@ describe("the icon of a channel", () => {
     const channel = openChannel(
       { name: "clock", organization: "acme", id: ID, address: host.address, storage: config },
       openDatabase(":memory:"),
+      tellNobody,
       {
         ...storage,
         open: async () => {

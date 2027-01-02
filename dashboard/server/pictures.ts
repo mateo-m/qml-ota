@@ -1,9 +1,9 @@
-import { and, eq, exists, or } from "drizzle-orm";
-import { alias } from "drizzle-orm/sqlite-core";
+import { and, eq, exists, inArray, or } from "drizzle-orm";
 
 import { Problem } from "../../src/problem.js";
 import { PICTURE_SIZE } from "../shared/limits.ts";
 import type { Database } from "./database.ts";
+import { listAccess, listLocked, type Opened } from "./organizations.ts";
 import { member, picture } from "./schema.ts";
 
 /** More than such a picture takes without any compression. */
@@ -50,29 +50,27 @@ export const savePicture = async (database: Database, owner: Owner, file: File) 
 export const removePicture = (database: Database, owner: Owner) =>
   database.delete(picture).where(isOwner(owner)).returning({ id: picture.id }).all().length > 0;
 
-/** The picture, when the viewer meets its person or its organization on a page. */
-export const readPicture = (
-  database: Database,
-  id: string,
-  viewer: { readonly id: string; readonly isAdmin: boolean },
-) => {
-  const mine = alias(member, "mine");
-  const isShared = exists(
-    database
-      .select({ id: mine.id })
-      .from(mine)
-      .innerJoin(member, eq(member.organizationId, mine.organizationId))
-      .where(
-        and(
-          eq(mine.userId, viewer.id),
-          or(eq(member.userId, picture.userId), eq(member.organizationId, picture.organizationId)),
-        ),
+/** The picture, when the viewer meets its person or its organization on a page. The menu shows a locked organization. */
+export const readPicture = (database: Database, id: string, viewer: Opened) => {
+  const isShown = () => {
+    const opened = listAccess(database, viewer).map(({ id }) => id);
+    const locked = listLocked(database, viewer).map(({ id }) => id);
+
+    return or(
+      eq(picture.userId, viewer.id),
+      inArray(picture.organizationId, [...opened, ...locked]),
+      exists(
+        database
+          .select({ id: member.id })
+          .from(member)
+          .where(and(eq(member.userId, picture.userId), inArray(member.organizationId, opened))),
       ),
-  );
+    );
+  };
   const found = database
     .select({ bytes: picture.bytes })
     .from(picture)
-    .where(and(eq(picture.id, id), viewer.isAdmin ? undefined : or(eq(picture.userId, viewer.id), isShared)))
+    .where(and(eq(picture.id, id), viewer.isAdmin ? undefined : isShown()))
     .get();
 
   if (!found) throw new Problem(404, "This picture does not exist.");

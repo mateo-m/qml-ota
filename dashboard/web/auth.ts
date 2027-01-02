@@ -54,7 +54,8 @@ const readData = <Data>({ data, error }: Answer<Data>) => {
 
   const message = MESSAGES[error.code ?? error.error ?? ""];
 
-  if (error.status === 429 && !message) throw new Failure("Too many attempts. Try again in 10 minutes.", error.status);
+  if (error.status === 429 && !message)
+    throw new Failure("Too many attempts. Wait a few minutes and try again.", error.status);
 
   throw new Failure(message ?? error.message ?? NO_ANSWER, error.status);
 };

@@ -1,12 +1,13 @@
-import { and, asc, count, eq, inArray, isNull, ne, notExists, or } from "drizzle-orm";
+import { and, asc, count, eq, inArray, isNotNull, isNull, ne, notExists, or } from "drizzle-orm";
 
 import { Problem } from "../../src/problem.js";
 import { BUILT_IN, canGive, type Role } from "../shared/permissions.ts";
+import { endSso } from "./apps.ts";
 import type { Database } from "./database.ts";
 import { listInvitations } from "./invitations.ts";
 import { type Actor, logOrganization, logServer } from "./log.ts";
 import { findRole, listRoles, type Viewer } from "./roles.ts";
-import { member, organization, picture, user } from "./schema.ts";
+import { member, organization, picture, sso, user } from "./schema.ts";
 
 export const addOrganizations = (database: Database, names: readonly string[]) => {
   for (const name of names) {
@@ -33,23 +34,60 @@ const shown = { id: organization.id, slug: organization.slug, name: organization
 
 const listMemberships = (database: Database, userId: string) =>
   database
-    .select({ ...shown, role: member.role })
+    .select({ ...shown, role: member.role, isRequired: sso.isRequired })
     .from(member)
     .innerJoin(organization, eq(organization.id, member.organizationId))
     .leftJoin(picture, eq(picture.organizationId, organization.id))
+    .leftJoin(sso, and(eq(sso.organizationId, organization.id), isNotNull(sso.provedDomain)))
     .where(eq(member.userId, userId))
     .all()
     .sort(compareNames)
-    .map(({ role, ...known }) => ({ ...known, role: findRole(database, known.id, role) }));
+    .map(({ role, isRequired, ...known }) => ({
+      ...known,
+      role: findRole(database, known.id, role),
+      // The owners can always get in, so that a broken provider locks nobody out for good.
+      isLocked: isRequired === true && role !== "owner",
+    }));
+
+/** How a person got in decides what they can open. */
+export type Opened = {
+  readonly id: string;
+  readonly isAdmin: boolean;
+  /** The organization whose single sign-on they used. */
+  readonly ssoOrganizationId: string | null;
+  /** Whether a server admin uses the account. */
+  readonly impersonator?: object | null;
+};
 
 /** The organizations that a person can open. A server admin is like an owner of each one. */
-export const listAccess = (
-  database: Database,
-  { id, isAdmin }: { readonly id: string; readonly isAdmin: boolean },
-): ReturnType<typeof listMemberships> =>
-  isAdmin
-    ? listOrganizations(database).map(({ people: _, ...known }) => ({ ...known, role: BUILT_IN[0] }))
-    : listMemberships(database, id);
+export const listAccess = (database: Database, { id, isAdmin, ssoOrganizationId, impersonator }: Opened) => {
+  if (isAdmin) return listOrganizations(database).map(({ people: _, ...known }) => ({ ...known, role: BUILT_IN[0] }));
+
+  const isOpen = ({ id, isLocked }: { readonly id: string; readonly isLocked: boolean }) =>
+    // The owners of an organization decide who its provider says a person is, so that opens nothing else.
+    ssoOrganizationId === null ? !isLocked || Boolean(impersonator) : id === ssoOrganizationId;
+
+  return listMemberships(database, id)
+    .filter(isOpen)
+    .map(({ isLocked: _, ...known }) => known);
+};
+
+/** The organizations of a person that only open with single sign-on. */
+export const listLocked = (database: Database, user: Opened) =>
+  user.isAdmin || user.ssoOrganizationId !== null || user.impersonator
+    ? []
+    : listMemberships(database, user.id)
+        .filter(({ isLocked }) => isLocked)
+        .map(({ id, slug, name, picture }) => ({ id, slug, name, picture }));
+
+/** Whether nobody else has a say in this account. */
+export const isOnlyIn = (database: Database, userId: string, organizationId: string) =>
+  database
+    .select({ id: member.organizationId })
+    .from(member)
+    .where(eq(member.userId, userId))
+    .all()
+    .every(({ id }) => id === organizationId);
 
 export const listOrganizations = (database: Database) =>
   database
@@ -184,7 +222,11 @@ export const deleteOrganization = (database: Database, actor: Actor, slug: strin
     .all()
     .map(({ id }) => id);
 
-  database.delete(organization).where(eq(organization.id, found.id)).run();
-  removeUsersWithoutOrganization(database, people);
+  database.transaction(() => {
+    // Someone who is in another organization too keeps their account, but not what the provider of this one opened.
+    for (const statement of endSso(database, found.id)) statement.run();
+    database.delete(organization).where(eq(organization.id, found.id)).run();
+    removeUsersWithoutOrganization(database, people);
+  });
   logServer(database, { action: "organization-deleted", subject: found.name, ...actor });
 };

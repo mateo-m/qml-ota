@@ -18,7 +18,7 @@
   const { title, parents = [], isChannel = false, children }: Props = $props();
 </script>
 
-<div class={["bar", { small: bars.isSmall, alone: bars.isAlone }]}>
+<div class={["bar", { small: bars.isSmall, alone: bars.isAlone, tabs: bars.hasTabs }]}>
   <div class="glass"></div>
   {#if parents.length > 0}<Breadcrumbs {parents} />{/if}
   <div class="title">
@@ -127,7 +127,7 @@
 
   /* On a narrow page the tabs stand on the same glass, so there is only one card at the top. */
   @media (width < 56rem) {
-    .glass {
+    .tabs > .glass {
       inset-block-start: -2.875rem;
     }
   }
@@ -171,7 +171,7 @@
           opacity 200ms ease,
           inset-block-start 360ms var(--spring);
 
-        .alone > & {
+        .alone.tabs > & {
           inset-block-start: -0.25rem;
         }
       }

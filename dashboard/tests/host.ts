@@ -9,6 +9,9 @@ import { createApp } from "../server/app.ts";
 import { type ChannelDetails, openChannel } from "../server/channel.ts";
 import type { ChannelConfig } from "../server/config.ts";
 import { type Database, openDatabase } from "../server/database.ts";
+import { createOutside, type Names } from "../server/outside.ts";
+import { createVault } from "../server/vault.ts";
+import { createWebhooks } from "../server/webhooks.ts";
 import { PICTURE_SIZE } from "../shared/limits.ts";
 
 export const ID = "org.example.clock";
@@ -139,6 +142,8 @@ export const getCode = (address: string, at = Date.now()) => {
 
 type Channel = Pick<ChannelConfig, "name" | "organization">;
 
+const SECRET = "a secret that is only for the tests";
+
 const CLOCK = { name: "clock", organization: "acme" };
 
 let dashboards = 0;
@@ -150,16 +155,32 @@ export const createDashboard = (
     address = host.address,
     channels = [CLOCK],
     database = openDatabase(":memory:"),
+    names,
     store,
     url = URL_OF_DASHBOARD,
-  }: { address?: string; channels?: readonly Channel[]; database?: Database; store?: Storage; url?: string } = {},
+  }: {
+    address?: string;
+    channels?: readonly Channel[];
+    database?: Database;
+    names?: Names;
+    store?: Storage;
+    url?: string;
+  } = {},
 ) => {
+  const vault = createVault(SECRET);
+  const outside = createOutside(url, names);
+  const webhooks = createWebhooks({ database, vault, outside });
   const storage = { type: "folder" as const, path: host.channelFolder };
   const { app, join } = createApp({
     database,
     url,
-    secret: "a secret that is only for the tests",
-    channels: channels.map((channel) => openChannel({ ...channel, id: ID, address, storage }, database, store)),
+    secret: SECRET,
+    vault,
+    outside,
+    channels: channels.map((channel) =>
+      openChannel({ ...channel, id: ID, address, storage }, database, webhooks.tell, store),
+    ),
+    webhooks,
     pages: `${host.folder}/pages`,
     isProxy: () => false,
   });
@@ -177,6 +198,9 @@ export const createDashboard = (
     app,
     owner,
     database,
+    vault,
+    outside,
+    webhooks,
     getSetupCode,
     openBrowser,
     invite,

@@ -5,7 +5,7 @@ import { type Ability, BUILT_IN, canGive, type Role } from "../shared/permission
 import type { Database } from "./database.ts";
 import { isOpen } from "./invitations.ts";
 import { type Actor, logOrganization } from "./log.ts";
-import { invitation, member, organizationRole, user } from "./schema.ts";
+import { invitation, member, organizationRole, sso, user } from "./schema.ts";
 
 const MOST_ROLES = 50;
 
@@ -152,6 +152,11 @@ export const updateRole = (database: Database, viewer: Viewer, id: string, value
       .set({ role: name })
       .where(and(eq(invitation.organizationId, organizationId), eq(invitation.role, old.name)))
       .run();
+    transaction
+      .update(sso)
+      .set({ role: name })
+      .where(and(eq(sso.organizationId, organizationId), eq(sso.role, old.name)))
+      .run();
   });
   logOrganization(database, {
     organizationId,
@@ -180,8 +185,16 @@ export const deleteRole = (database: Database, viewer: Viewer, id: string) => {
     .limit(1)
     .get();
 
+  const isDefault = database
+    .select({ id: sso.organizationId })
+    .from(sso)
+    .where(and(eq(sso.organizationId, organizationId), eq(sso.role, name)))
+    .get();
+
   if (isGiven) throw new Problem(409, `Someone still has the role ${name}. Give them another role first.`);
   if (isOffered) throw new Problem(409, `An open invitation is for the role ${name}. Cancel it first.`);
+  if (isDefault)
+    throw new Problem(409, `New people get the role ${name} with single sign-on. Choose another one first.`);
 
   database.delete(organizationRole).where(eq(organizationRole.id, id)).run();
   logOrganization(database, { organizationId, action: "role-deleted", subject: name, ...actor });

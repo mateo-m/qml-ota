@@ -52,7 +52,8 @@ const send = async (method: string, name: string, action: string, browser: Brows
   browser.send(method, `/api/users/${(await findUser(name)).id}${action}`);
 
 const openUsers = () => {
-  const options = { database: dashboard.database, url: "https://dashboard.example.org", secret: "s".repeat(32) };
+  const { database, vault, outside } = dashboard;
+  const options = { database, url: "https://dashboard.example.org", secret: "s".repeat(32), vault, outside };
 
   return createUsers(createAuth(options), dashboard.database, options.url);
 };

@@ -5,6 +5,7 @@
     "": {
       "name": "quilm-dashboard",
       "dependencies": {
+        "@better-auth/core": "1.7.32",
         "@better-auth/drizzle-adapter": "1.7.32",
         "@better-auth/mcp": "1.7.32",
         "@better-auth/oauth-provider": "1.7.32",
@@ -13,6 +14,7 @@
         "drizzle-orm": "0.45.4",
         "elysia": "2.0.0-rc.14",
         "exact-mirror": "1.2.8",
+        "jose": "6.3.1",
         "openapi-types": "13.1.1",
         "torph": "0.2.0",
         "typebox": "1.4.13",

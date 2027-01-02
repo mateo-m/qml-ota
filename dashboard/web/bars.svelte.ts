@@ -7,9 +7,11 @@ const BACK_PX = 8;
 
 const wide = new MediaQuery("width >= 56rem");
 
+let hasTabs = $state(true);
+
 /** Where the page gets to the title. On a narrow page the row with the organization scrolls away first. */
 const smallFrom = $derived(
-  (wide.current ? 0.75 : 4.625) * Number.parseFloat(getComputedStyle(document.documentElement).fontSize),
+  (wide.current || !hasTabs ? 0.75 : 4.625) * Number.parseFloat(getComputedStyle(document.documentElement).fontSize),
 );
 
 const isSmall = $derived((scrollY.current ?? 0) > smallFrom);
@@ -29,7 +31,18 @@ export const bars = {
   },
   /** The tabs of a narrow page are away, and the title has the top for itself. */
   get isAlone() {
-    return isSmall && isDown && !hasFocus;
+    return hasTabs && isSmall && isDown && !hasFocus;
+  },
+  get hasTabs() {
+    return hasTabs;
+  },
+  /** For a page that stands on its own, while it is there. */
+  leaveOutTabs: () => {
+    hasTabs = false;
+
+    return () => {
+      hasTabs = true;
+    };
   },
   /** A person who uses the keyboard has to see the tab that they are on. A tap also gives focus, and there the tabs go. */
   holdFocus: ({ target }: FocusEvent) => {

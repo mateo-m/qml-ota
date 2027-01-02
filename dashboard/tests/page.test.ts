@@ -1,16 +1,19 @@
 import { afterAll, beforeAll, describe, expect, setSystemTime, spyOn, test } from "bun:test";
 
+import { QueryClient } from "@tanstack/svelte-query";
+
 import { createKeyPair } from "../../src/sign.js";
 import type { Channel } from "../web/channel.ts";
 import { describeRole } from "../web/abilities.ts";
 import { formatAgo, formatDevices, formatLogDay, formatShare, getRoleName } from "../web/format.ts";
 
-Object.assign(globalThis, { location: { origin: "http://localhost" } });
+Object.assign(globalThis, { location: { origin: "http://localhost" }, window: {} });
 
-// The client of the API reads the address of the page when it loads.
+// The clients of the API and of the sign-in read these when they load.
 const { countDay, findPrevious, getNextVersion, isLive, listDays, uploadMutation } = await import("../web/channel.ts");
 const { findProblem, readChosen, readDropped } = await import("../web/folder.ts");
 const { readAnswer } = await import("../web/api.ts");
+const { createForget, sessionQuery } = await import("../web/session.ts");
 
 const FIRST = { version: "1.0.0", revision: "aaaaaaaaaaaa", isSigned: false };
 const SECOND = { version: "1.0.1", revision: "bbbbbbbbbbbb", isSigned: false };
@@ -25,6 +28,25 @@ const createChannel = (live: typeof FIRST | null, activity: readonly { action: s
 
 const createFile = (path: string) =>
   Object.defineProperty(new File(["x"], path.split("/").at(-1) ?? ""), "webkitRelativePath", { value: path });
+
+test.each([
+  ["another person signs in", "grace", null],
+  ["the same person comes back with single sign-on", "ada", "acme"],
+])("forgets what the page loaded when %s", (_, id, ssoOrganizationId) => {
+  const client = new QueryClient();
+  const forget = createForget(() => client);
+  const open = (user: { id: string; ssoOrganizationId: string | null }) => {
+    client.setQueryData<unknown>(sessionQuery.queryKey, { status: "signed-in", user });
+    forget({ queryKey: sessionQuery.queryKey });
+  };
+
+  client.setQueryData(["apps"], ["Robot"]);
+  open({ id: "ada", ssoOrganizationId: null });
+  open({ id: "ada", ssoOrganizationId: null });
+  expect(client.getQueryData<unknown>(["apps"])).toEqual(["Robot"]);
+  open({ id, ssoOrganizationId });
+  expect(client.getQueryData(["apps"])).toBeUndefined();
+});
 
 test("goes back to the version that was live before", () => {
   const first = { action: "live", revision: FIRST.revision };

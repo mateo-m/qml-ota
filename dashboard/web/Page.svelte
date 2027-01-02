@@ -2,6 +2,7 @@
   import { createQuery } from "@tanstack/svelte-query";
 
   import Account from "./Account.svelte";
+  import { bars } from "./bars.svelte.ts";
   import Centered from "./Centered.svelte";
   import Channel from "./Channel.svelte";
   import Connect from "./Connect.svelte";
@@ -11,6 +12,7 @@
   import Impersonation from "./Impersonation.svelte";
   import Invitation from "./Invitation.svelte";
   import Loading from "./Loading.svelte";
+  import Locked from "./Locked.svelte";
   import Log from "./Log.svelte";
   import { pageIn, pageOut } from "./motion.ts";
   import Navigation from "./Navigation.svelte";
@@ -23,10 +25,12 @@
   import Roles from "./Roles.svelte";
   import SecurityLog from "./SecurityLog.svelte";
   import ServerLog from "./ServerLog.svelte";
-  import { sessionQuery } from "./session.ts";
+  import { getReach, sessionQuery } from "./session.ts";
   import Settings from "./Settings.svelte";
   import Setup from "./Setup.svelte";
   import SignIn from "./SignIn.svelte";
+  import SignOut from "./SignOut.svelte";
+  import SsoReturn from "./SsoReturn.svelte";
   import Users from "./Users.svelte";
 
   const session = createQuery(() => sessionQuery);
@@ -70,6 +74,8 @@
   <Setup code={place.setup} />
 {:else if place.invitation}
   <Invitation id={place.invitation} />
+{:else if place.sso}
+  <SsoReturn answer={place.sso} />
 {:else if place.code}
   {@const { code } = place}
   <ConnectGate name="an app">
@@ -91,27 +97,55 @@
 {:else if session.data.status === "signed-out"}
   <SignIn isNew={session.data.isNew} />
 {:else}
-  {const { organizations, user } = $derived(session.data)}
+  {const { organizations, locked, user } = $derived(session.data)}
   {const organization = $derived(
     organizations.find(({ slug }) => slug === place.organization) ??
       organizations.find(({ channels }) => channels.some(({ name }) => name === place.channel)) ??
       organizations[0],
   )}
-  {#if organization && place.organization !== null && place.organization !== organization.slug}
+  {const closed = $derived(
+    locked.find(({ slug }) => slug === place.organization) ?? (organization ? undefined : locked[0]),
+  )}
+  {#if closed && !organization && (place.page === "account" || place.page === "security")}
+    <!-- The account belongs to the person, also while nothing else is open. -->
+    {#key getReach(user)}
+      <main class="own" {@attach bars.leaveOutTabs}>
+        <div class="page">
+          {#if place.page === "account"}
+            <Account {user} organization={closed.slug} parents={[{ name: closed.name, href: getPlace(closed.slug) }]} />
+          {:else}
+            <SecurityLog organization={closed.slug} email={user.email} />
+          {/if}
+        </div>
+      </main>
+    {/key}
+  {:else if closed}
+    <Locked
+      slug={closed.slug}
+      name={closed.name}
+      others={organization ? [organization] : locked.filter(({ slug }) => slug !== closed.slug)}
+      isOpenElsewhere={organization !== undefined}
+    />
+  {:else if !organization}
+    <Centered title="You are not in an organization">
+      <p>Ask an admin of your organization for an invitation.</p>
+      <SignOut />
+    </Centered>
+  {:else if place.organization !== null && place.organization !== organization.slug}
     <Centered title="You cannot open this organization">
       <p>It does not exist any more, or you are not in it.</p>
       <a class="button" href={getPlace(organization.slug)}>Open {organization.name}</a>
     </Centered>
-  {:else if organization}
+  {:else}
     {const { channels } = $derived(organization)}
     {const number = $derived(
       place.page ? 0 : channels.length === 1 ? 1 : channels.findIndex(({ name }) => name === place.channel) + 1,
     )}
     {const channel = $derived(channels[number - 1]?.name)}
     <!-- Another person can sign in from another tab, and must not see what the one before had open. -->
-    {#key user.id}
+    {#key getReach(user)}
       <div class="app">
-        <Navigation {organizations} {organization} {channel} {user} />
+        <Navigation {organizations} {locked} {organization} {channel} {user} />
         {const link = $derived(place.page ? channels.length + AFTER_CHANNELS[place.page] : number)}
         <div class="content">
           <main id="main" tabindex="-1">
@@ -189,6 +223,14 @@
 
     &:focus-visible {
       outline-color: transparent;
+    }
+  }
+
+  .own {
+    --bar-top: calc(0.75rem + env(safe-area-inset-top));
+
+    .page {
+      padding-block-start: var(--bar-top);
     }
   }
 
