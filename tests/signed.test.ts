@@ -15,7 +15,7 @@ import { join } from "node:path";
 
 import { type Update, checkChannel, createKeyPair, publishUpdate } from "../src/index.js";
 import { linkApp } from "../src/link.js";
-import { readPublicKey, signRelease } from "../src/sign.js";
+import { createParts, readPublicKey, signRelease } from "../src/sign.js";
 
 const ITEM = "import QtQuick 2.15\nItem {}\n";
 
@@ -298,6 +298,17 @@ describe("an update that cannot be signed", () => {
       ]),
     ).toThrow(message);
   });
+
+  test("counts the longer names that the parts have", () => {
+    const files = Array.from({ length: 1000 }, (_, index) => ({
+      name: `qmldir: ${index}`,
+      text: `,${String(index).padEnd(300, "a")}\n#`,
+    }));
+
+    expect(() =>
+      createParts({ id: "org.example.clock", api: 1, version: "1.0.1", revision: "0123456789abcdef", files }, []),
+    ).toThrow("too many files: 1000");
+  });
 });
 
 describe("a warning", () => {
@@ -490,6 +501,16 @@ describe("a published signed update", () => {
     expect(publish().revision).toBe(revision);
     expect(readFileSync(join(channelFolder, "current.json"), "utf8")).toBe(current);
     expect(list()).toEqual([...before, `${revision}.signed.json`].sort());
+  });
+
+  test("signs the list of the parts too, and keeps it when the same files come without a key", () => {
+    const { revision } = publish();
+    const path = join(channelFolder, `${revision}.parts.json`);
+    const signed = readFileSync(path, "utf8");
+
+    expect(Object.keys((JSON.parse(signed) as { signatures: object }).signatures)).toEqual([readPublicKey(privateKey)]);
+    publish({ privateKeys: undefined });
+    expect(readFileSync(path, "utf8")).toBe(signed);
   });
 
   test("writes nothing when the link fails or the key is wrong", () => {

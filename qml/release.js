@@ -65,25 +65,45 @@ function areKeys(keys) {
     return true;
 }
 
+// Above 0 when the first version is the newer one.
+function compareVersions(first, second) {
+    var one = first.split(".").map(Number);
+    var other = second.split(".").map(Number);
+
+    return one[0] - other[0] || one[1] - other[1] || one[2] - other[2];
+}
+
 function isNewer(release, version, revision) {
-    var published = release.version.split(".").map(Number);
-    var installed = version.split(".").map(Number);
+    var difference = compareVersions(release.version, version);
 
-    for (var index = 0; index < 3; index++) {
-        if (published[index] !== installed[index]) return published[index] > installed[index];
-    }
-
-    return revision !== "" && release.revision !== revision;
+    return difference > 0 || (difference === 0 && revision !== "" && release.revision !== revision);
 }
 
 function removeMark(record) {
     return record.indexOf(MARK) === 0 ? record.slice(MARK.length) : record;
 }
 
-function countFailures(record, revision) {
-    var parts = /^([a-f0-9]+) (\d+)$/.exec(record);
+// The record is a text such as "0123456789abcdef 1 fedcba9876543210 3", with the failures of each revision.
+function readRecord(record) {
+    return /^[a-f0-9]+ \d+( [a-f0-9]+ \d+)*$/.test(record) ? record.split(" ") : [];
+}
 
-    return parts && parts[1] === revision ? Number(parts[2]) : 0;
+function getRevisions(record) {
+    return readRecord(record).filter(function (part, index) { return index % 2 === 0; });
+}
+
+function countFailures(record, revision) {
+    var index = getRevisions(record).indexOf(revision);
+
+    return index === -1 ? 0 : Number(readRecord(record)[index * 2 + 1]);
+}
+
+// A record with this number of failures, without the revisions that are not `known` any more.
+function setFailures(record, revision, failures, known) {
+    return known.filter(function (other, index) { return other !== revision && known.indexOf(other) === index && countFailures(record, other) > 0; })
+        .map(function (other) { return other + " " + countFailures(record, other); })
+        .concat(failures > 0 ? [revision + " " + failures] : [])
+        .join(" ");
 }
 
 // An answer without an end would fill the memory. Qt reads on after abort(), but it keeps nothing. In Qt 5.15, abort() in the event of the headers stops the app, so call this after the event. Before the headers, abort() while the HTTP/2 connection opens blocks every later request to that host.

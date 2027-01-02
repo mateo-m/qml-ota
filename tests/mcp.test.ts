@@ -87,7 +87,7 @@ const build = (title: string) => {
   return source;
 };
 
-type Uploaded = { revision: string; isSigned: boolean };
+type Uploaded = { revision: string; isSigned: boolean; warnings: string[] };
 
 const upload = (client: Client, version: string, source = build(version)) =>
   read<Uploaded>(client, "upload_version", { channel: "clock", version, folder: source });
@@ -203,6 +203,15 @@ describe("an agent on a computer with the private key", () => {
     expect(isSigned).toBe(true);
     expect(readFileSync(join(folder, `site/clock/${revision}.signed.json`), "utf8")).toContain("signatures");
     expect(await read(client, "read_channel", { channel: "clock" })).toMatchObject({ versions: [{ isSigned: true }] });
+  });
+
+  test("says why a launcher cannot keep a version on the device", async () => {
+    const source = build("the app");
+
+    writeFileSync(join(source, "Root.qml"), 'import QtQuick 2.15\nItem { WorkerScript { source: "a.js" } }\n');
+    const { warnings } = await upload(await connectWithFile(), "1.0.1", source);
+
+    expect(warnings.join("\n")).toContain("cannot keep this update on the device");
   });
 
   test("adds a signature to a version without one, and only for the same number", async () => {

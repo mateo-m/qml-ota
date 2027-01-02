@@ -10,7 +10,7 @@ import { createKeyPair, readPublicKey } from "./sign.js";
 
 const USAGE = `Usage: quilm publish --id <id> --version <x.y.z> --entry <file.qml>
          --source <folder> --channel <folder> [--revision <hex>]
-         [--key <file>] [file ...]
+         [--key <file>] [--details] [file ...]
        quilm check --channel <folder> --address <url>
        quilm key --key <file>
        quilm mcp [--channels <file>] [--key <file>] [--read-only]
@@ -20,6 +20,7 @@ publish  Writes the files of <source> as a new revision in the <channel> folder,
          and then names it in current.json. Without a list, it takes all the files.
          It signs the update with the private key in the <key> file, or in the
          variable QUILM_PRIVATE_KEY. Repeat --key to sign with more keys.
+         With --details, it also prints the notes for apps with "keep: true".
 check    Downloads the newest update from <url>, and compares each file with
          the <channel> folder. Run it before you upload current.json.
          With Qt, it also opens a signed app once. QT_BIN is the folder of Qt.
@@ -96,6 +97,7 @@ const readCommand = (args: readonly string[]): (() => void | Promise<void>) | nu
       channels: text,
       dashboard: text,
       "read-only": { type: "boolean" },
+      details: { type: "boolean" },
     },
   });
   const [command, ...files] = positionals;
@@ -147,11 +149,22 @@ const readCommand = (args: readonly string[]): (() => void | Promise<void>) | nu
   if (command !== "publish" || !id || !version || !entry || !source || !channel) return null;
 
   return () => {
-    const update = { id, version, entry, source, revision, channelFolder: channel, privateKeys: readKeys(key) };
+    const privateKeys = readKeys(key);
+    const update = { id, version, entry, source, revision, channelFolder: channel, privateKeys };
     const published = publishUpdate({ ...update, files: files.length > 0 ? files : undefined });
+    const isSigned = privateKeys.length > 0;
+    const place = isSigned ? "Not in the signed update" : "Not in the update on the device";
+    const notes = [
+      ...published.leftOut.map(({ path, reason }) => `${place}: ${path} (${reason})`),
+      ...published.warnings.map((warning) => `Warning: ${warning}`),
+    ];
 
-    for (const { path, reason } of published.leftOut) console.error(`Not in the signed update: ${path} (${reason})`);
-    for (const warning of published.warnings) console.error(`Warning: ${warning}`);
+    if (published.keepProblem !== null) console.error(published.keepProblem);
+
+    if (isSigned || values.details) for (const note of notes) console.error(note);
+    else if (notes.length > 0)
+      console.error(`${notes.length} notes for apps with "keep: true". Add --details to read them.`);
+
     console.info(published.revision);
   };
 };

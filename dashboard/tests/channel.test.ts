@@ -30,6 +30,8 @@ const ACTOR = { person: "octocat", email: "octocat@example.com", address: null, 
 
 const tellNobody = () => undefined;
 
+const FILES = { "Root.qml": "import QtQuick 2.15\nItem {}\n" };
+
 const allow = async () => undefined;
 
 const changeRole = async (name: string, role: string) => {
@@ -210,6 +212,49 @@ describe("make live", () => {
       expect(answer.status).toBe(409);
       expect(((await answer.json()) as { details: string[] }).details.join()).toContain("parts/Hand.qml");
       expect(readCurrent()).toMatchObject({ version: "1.0.2" });
+    } finally {
+      await other.close();
+    }
+  });
+
+  test("keeps the live version when the host or the storage misses a part", async () => {
+    const other = createHost();
+
+    try {
+      const first = host.publish("1.0.1", FILES);
+
+      host.publish("1.0.2");
+      other.publish("1.0.1", FILES);
+
+      const list = join(host.channelFolder, `${first}.parts.json`);
+      const { files } = JSON.parse(readFileSync(list, "utf8")) as { files: { hash: string }[] };
+      const part = `parts/${files[0]?.hash}.json`;
+      const behind = await createSignedIn(other.address);
+
+      for (const folder of [other.channelFolder, host.channelFolder]) {
+        rmSync(join(folder, part));
+
+        const answer = await behind.send("PUT", "/api/channels/clock/live", { revision: first });
+
+        expect(answer.status).toBe(409);
+        expect(await answer.text()).toContain(part);
+      }
+
+      for (const damaged of ["{", '{"files":[]}', '{"files":[{"hash":"../current"}]}']) {
+        writeFileSync(list, damaged);
+        expect(await readJson(makeLive(first))).toMatchObject({
+          message: `The storage holds a damaged file: ${first}.parts.json. Nothing changed. Publish this version again.`,
+        });
+      }
+
+      expect(readCurrent()).toMatchObject({ version: "1.0.2" });
+      // Both ways to publish repair it.
+      expect((await dashboard.upload("1.0.1", FILES)).status).toBe(200);
+      expect((await makeLive(first)).status).toBe(200);
+      writeFileSync(list, "{");
+      host.publish("1.0.1", FILES);
+      host.publish("1.0.2");
+      expect((await makeLive(first)).status).toBe(200);
     } finally {
       await other.close();
     }
@@ -426,8 +471,6 @@ describe("make live", () => {
 describe("a signed version", () => {
   const createKey = () => generateKeyPairSync("ed25519").privateKey.export({ format: "pem", type: "pkcs8" }).toString();
 
-  const FILES = { "Root.qml": "import QtQuick 2.15\nItem {}\n" };
-
   const publishSigned = (version: string) => host.publish(version, FILES, [createKey()]);
 
   test("is known by its signed file, and an upload never has one", async () => {
@@ -465,25 +508,28 @@ describe("a signed version", () => {
     expect(host.list()).not.toContain(`${revision}.json`);
   });
 
-  test("becomes live only when the host serves its signed file", async () => {
+  test("becomes live only when the host serves its signed files", async () => {
     const other = createHost();
 
     try {
       const first = publishSigned("1.0.1");
-      const name = `${first}.signed.json`;
+      const names = [`${first}.signed.json`, `${first}.parts.json`];
 
       host.publish("1.0.2");
       other.publish("1.0.1", FILES);
 
       const behind = await createSignedIn(other.address);
       const send = () => behind.send("PUT", "/api/channels/clock/live", { revision: first });
-      const answer = await send();
 
-      expect(answer.status).toBe(409);
-      expect(((await answer.json()) as { details: string[] }).details.join()).toContain(name);
-      expect(readCurrent()).toMatchObject({ version: "1.0.2" });
+      for (const name of names) {
+        const answer = await send();
 
-      writeFileSync(join(other.channelFolder, name), readFileSync(join(host.channelFolder, name)));
+        expect(answer.status).toBe(409);
+        expect(((await answer.json()) as { details: string[] }).details.join()).toContain(name);
+        expect(readCurrent()).toMatchObject({ version: "1.0.2" });
+        copyFileSync(join(host.channelFolder, name), join(other.channelFolder, name));
+      }
+
       expect((await send()).status).toBe(200);
       expect(readCurrent()).toMatchObject({ version: "1.0.1" });
     } finally {
@@ -519,6 +565,33 @@ describe("upload", () => {
       activity: [{ action: "uploaded" }],
     });
     expect(host.publish("1.0.1")).toBe(answer.revision);
+  });
+
+  test("sends the parts that the storage does not have", async () => {
+    const storage = createStorage({ type: "folder", path: host.channelFolder });
+    const written: string[] = [];
+    const counting = createDashboard(host, {
+      store: {
+        ...storage,
+        write: async (files, ...change) => {
+          written.push(...files.map(({ path }) => path).filter((path) => path.startsWith("parts/")));
+          await storage.write(files, ...change);
+        },
+      },
+    });
+    const files = { "Root.qml": "import QtQuick 2.15\nHand {}\n", "Hand.qml": "import QtQuick 2.15\nItem {}\n" };
+
+    await counting.createAccount();
+    expect((await counting.upload("1.0.1", files)).status).toBe(200);
+
+    const first = written.splice(0);
+
+    expect(first.length).toBeGreaterThan(1);
+    expect((await counting.upload("1.0.2", { ...files, "Hand.qml": "import QtQuick 2.15\nText {}\n" })).status).toBe(
+      200,
+    );
+    expect(written).toHaveLength(1);
+    expect(first).not.toContain(written[0]);
   });
 
   test("accepts one file", async () => {
