@@ -8,11 +8,6 @@ import { Problem } from "./problem.js";
 
 const DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code";
 
-const ANSWER_MS = 30_000;
-
-/** Some agents stop a tool after one minute. */
-const MOST_WAIT = 45_000;
-
 type Link = {
   readonly secret: string;
   readonly code: string;
@@ -86,11 +81,10 @@ const openFile = (address: string, isReadOnly: boolean) => {
     },
     write: (saved: Saved) => writeFileSync(path, JSON.stringify(saved), { mode: 0o600 }),
     /** Each agent is a process of its own. The system opens a lock of SQLite again when its process stops. */
-    hold: async <Result>(work: () => Result | Promise<Result>) => {
+    hold: async <Result>(end: number, work: () => Result | Promise<Result>) => {
       mkdirSync(folder, { recursive: true, mode: 0o700 });
 
       using lock = new Database(`${path}.lock`);
-      const end = Date.now() + MOST_WAIT;
 
       for (;;) {
         try {
@@ -118,7 +112,10 @@ const describeLink = ({ address, code }: Link) =>
     "After they connected it, use this tool again.",
   ]);
 
-/** The access of this computer to a dashboard. A person gives it on any device, because this one may have no screen. */
+/**
+ * The access of this computer to a dashboard. A person gives it on any device, because this one may have no screen.
+ * Each `end` is the time when the agent needs an answer, also when another agent or the dashboard is slow.
+ */
 export const createConnection = (address: string, isReadOnly: boolean) => {
   const file = openFile(address, isReadOnly);
   const resource = `${address}${AGENT_PATH}`;
@@ -126,8 +123,12 @@ export const createConnection = (address: string, isReadOnly: boolean) => {
   /** The code that this agent gave to the person. */
   let shown = "";
 
-  const ask = async <Answer extends object>(url: string, init?: RequestInit): Promise<Answer | Refusal> => {
-    const response = await fetch(url, { ...init, signal: AbortSignal.timeout(ANSWER_MS) });
+  const ask = async <Answer extends object>(
+    end: number,
+    url: string,
+    init?: RequestInit,
+  ): Promise<Answer | Refusal> => {
+    const response = await fetch(url, { ...init, signal: AbortSignal.timeout(Math.max(0, end - Date.now())) });
     const answer = (await response.json().catch(() => null)) as Answer | Refusal | null;
 
     if (answer && (response.ok || (response.status < 500 && isRefusal(answer)))) return answer;
@@ -136,11 +137,11 @@ export const createConnection = (address: string, isReadOnly: boolean) => {
     throw new Problem(502, `There is no dashboard for agents at ${address} (${response.status})`);
   };
 
-  const sendForm = <Answer extends object>(url: string, values: Record<string, string>) =>
-    ask<Answer>(url, { method: "POST", body: new URLSearchParams({ ...values, resource }) });
+  const sendForm = <Answer extends object>(end: number, url: string, values: Record<string, string>) =>
+    ask<Answer>(end, url, { method: "POST", body: new URLSearchParams({ ...values, resource }) });
 
-  const register = async ({ registration_endpoint }: Endpoints) => {
-    const answer = await ask<{ client_id: string }>(registration_endpoint, {
+  const register = async (end: number, { registration_endpoint }: Endpoints) => {
+    const answer = await ask<{ client_id: string }>(end, registration_endpoint, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -154,15 +155,15 @@ export const createConnection = (address: string, isReadOnly: boolean) => {
     return checkAnswer(answer).client_id;
   };
 
-  const createLink = async (endpoints: Endpoints, known?: string): Promise<never> => {
-    const clientId = known ?? (await register(endpoints));
-    const answer = await sendForm<LinkAnswer>(endpoints.device_authorization_endpoint, {
+  const createLink = async (end: number, endpoints: Endpoints, known?: string): Promise<never> => {
+    const clientId = known ?? (await register(end, endpoints));
+    const answer = await sendForm<LinkAnswer>(end, endpoints.device_authorization_endpoint, {
       client_id: clientId,
       scope: (isReadOnly ? [READ, STAY] : [READ, WRITE, STAY]).join(" "),
     });
 
     // The dashboard removes the apps that nobody connected.
-    if (known && isRefusal(answer) && answer.error === "invalid_client") return createLink(endpoints);
+    if (known && isRefusal(answer) && answer.error === "invalid_client") return createLink(end, endpoints);
 
     const { device_code, user_code, verification_uri_complete, expires_in, interval } = checkAnswer(answer);
     const link: Link = {
@@ -194,19 +195,21 @@ export const createConnection = (address: string, isReadOnly: boolean) => {
   };
 
   /** Gives the link when the person did not answer it yet. */
-  const connect = async (): Promise<Tokens | Link> => {
+  const connect = async (end: number): Promise<Tokens | Link> => {
     const saved = file.read();
 
     if (saved?.tokens && saved.tokens.expires > Date.now()) return saved.tokens;
 
-    const endpoints = checkAnswer(await ask<Endpoints>(`${address}/.well-known/oauth-authorization-server/api/auth`));
+    const endpoints = checkAnswer(
+      await ask<Endpoints>(end, `${address}/.well-known/oauth-authorization-server/api/auth`),
+    );
 
-    if (!saved) return createLink(endpoints);
+    if (!saved) return createLink(end, endpoints);
 
     const { clientId, link, tokens } = saved;
 
     if (tokens?.refresh) {
-      const answer = await sendForm<TokenAnswer>(endpoints.token_endpoint, {
+      const answer = await sendForm<TokenAnswer>(end, endpoints.token_endpoint, {
         grant_type: "refresh_token",
         refresh_token: tokens.refresh,
         client_id: clientId,
@@ -216,7 +219,7 @@ export const createConnection = (address: string, isReadOnly: boolean) => {
     }
 
     if (link && link.expires > Date.now()) {
-      const answer = await sendForm<TokenAnswer>(endpoints.token_endpoint, {
+      const answer = await sendForm<TokenAnswer>(end, endpoints.token_endpoint, {
         grant_type: DEVICE_GRANT,
         device_code: link.secret,
         client_id: clientId,
@@ -241,15 +244,13 @@ export const createConnection = (address: string, isReadOnly: boolean) => {
       }
     }
 
-    return createLink(endpoints, clientId);
+    return createLink(end, endpoints, clientId);
   };
 
   /** The dashboard cannot send the answer of the person, so the standard for such links (RFC 8628) is to ask for it. */
-  const waitForPerson = async () => {
-    const end = Date.now() + MOST_WAIT;
-
+  const waitForPerson = async (end: number) => {
     for (;;) {
-      const result = await file.hold(connect);
+      const result = await file.hold(end, () => connect(end));
 
       if ("access" in result) return result;
 
@@ -267,13 +268,13 @@ export const createConnection = (address: string, isReadOnly: boolean) => {
 
   return {
     /** Throws a `Problem` with a link for the person when nobody connected this computer yet. */
-    open: () =>
-      (connecting ??= waitForPerson().finally(() => {
+    open: (end: number) =>
+      (connecting ??= waitForPerson(end).finally(() => {
         connecting = undefined;
       })),
     /** The dashboard did not take this access any more, because the person disconnected this computer. */
-    forget: (access: string) =>
-      file.hold(() => {
+    forget: (end: number, access: string) =>
+      file.hold(end, () => {
         const saved = file.read();
 
         if (saved?.tokens?.access === access) file.write({ clientId: saved.clientId });

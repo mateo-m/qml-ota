@@ -14,6 +14,9 @@ import type { StoredFile } from "./storage.js";
 /** A change waits for the changes before it, and for the check of a whole version. */
 const CALL_MS = 10 * 60_000;
 
+/** Some agents stop a tool after one minute. */
+const CONNECT_MS = 45_000;
+
 type Options = {
   readonly version: string;
   /** The origin of the dashboard. */
@@ -32,8 +35,9 @@ export const serveRemoteAgent = ({ version, address, isReadOnly }: Options) => {
     name: string,
     values: Record<string, unknown> = {},
     isChange = false,
+    end = Date.now() + CONNECT_MS,
   ): Promise<Answer> => {
-    const { access, canChange } = await connection.open();
+    const { access, canChange } = await connection.open(end);
 
     if (isChange && !canChange) throw new Problem(403, ONLY_LOOK);
 
@@ -54,13 +58,13 @@ export const serveRemoteAgent = ({ version, address, isReadOnly }: Options) => {
       return JSON.parse(text) as Answer;
     } catch (error) {
       if (!(error instanceof UnauthorizedError)) throw error;
-      await connection.forget(access);
+      await connection.forget(end, access);
     } finally {
       await client.close();
     }
 
     // Without the old access, this asks the person again.
-    return call(name, values, isChange);
+    return call(name, values, isChange, end);
   };
 
   const host: AgentHost = {

@@ -11,14 +11,27 @@ import { ACCOUNT, createDashboard, createFiles, createHost, type Host, readJson 
 
 const CLI = join(import.meta.dir, "../../src/cli.ts");
 
+const IMPORT = `import { createConnection } from ${JSON.stringify(join(import.meta.dir, "../../src/connection.ts"))};`;
+
 /** Opens the connection to the address in its argument, and prints the request that this needs. */
 const OPEN = `
-  import { createConnection } from ${JSON.stringify(join(import.meta.dir, "../../src/connection.ts"))};
+  ${IMPORT}
 
   globalThis.fetch = async (url) => {
     throw new Error("asked " + url);
   };
-  console.log(await createConnection(process.argv.at(-1), false).open().then(() => "nothing", String));
+  console.log(await createConnection(process.argv.at(-1), false).open(Date.now() + 5000).then(() => "nothing", String));
+`;
+
+/** Two agents that open the connection to a dashboard at the same moment. They have one second, and print how long they waited. */
+const OPEN_SLOWLY = `
+  ${IMPORT}
+
+  const start = Date.now();
+  const open = () => createConnection(process.argv.at(-1), false).open(start + 1000).then(() => "nothing", String);
+
+  await Promise.all([open(), open()]);
+  console.log(Date.now() - start);
 `;
 
 /** An agent asks for the answer of the person every 5 seconds, which is as long as a test can take by default. */
@@ -237,6 +250,21 @@ describe("an agent on another computer", () => {
 
     expect(await open(server.url.origin)).toBe("nothing\n");
     expect(await open(other)).toContain(`asked ${other}/`);
+  });
+
+  test("gives up in time when the dashboard is slow and another agent is first", async () => {
+    using slow = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: async () => {
+        await Bun.sleep(3000);
+
+        return new Response(null, { status: 503 });
+      },
+    });
+    const waited = await Bun.$`${process.execPath} -e ${OPEN_SLOWLY} ${slow.url.origin}`.env(getEnvironment()).text();
+
+    expect(Number(waited)).toBeWithin(900, 2500);
   });
 
   test("can only look when the person chose that", async () => {
