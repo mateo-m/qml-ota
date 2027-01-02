@@ -138,6 +138,8 @@ export const manageChannel = (
   // Everyone who can look at the channel can ask for an explanation, and each one can download a whole version.
   const compareAlone = createQueue();
 
+  const comparisons = new Map<string, Promise<readonly string[]>>();
+
   const readCurrent = async (snapshot: Snapshot) => parseCurrent(await snapshot.read(CURRENT, MOST_BYTES), id);
 
   const readDevices = async (snapshot: Snapshot) => parseDevices(await snapshot.read(DEVICES, DEVICES_BYTES), id);
@@ -270,6 +272,30 @@ export const manageChannel = (
     });
   };
 
+  /** One line for each file that the host does not send as it is. Two people who ask at the same time share one download. */
+  const compareHost = (snapshot: Snapshot, revision: string) => {
+    const running = comparisons.get(revision);
+
+    if (running) return running;
+
+    const comparison = compareAlone(async () => {
+      try {
+        await checkHost(snapshot, revision);
+
+        return [];
+      } catch (error) {
+        if (!(error instanceof Problem)) throw error;
+
+        // The rest of the message is for a person who tried to change something.
+        return error.details.length > 0 ? error.details : [error.message.replace(/ Nothing changed\..*/, "")];
+      }
+    }).finally(() => comparisons.delete(revision));
+
+    comparisons.set(revision, comparison);
+
+    return comparison;
+  };
+
   return {
     /** `onRead` gets the state before another change can come, and its result is in `seen`. */
     read: async <Seen>(onRead: (current: Current) => Seen) => {
@@ -298,20 +324,10 @@ export const manageChannel = (
     /** Says what a device opens, and why. It compares the host with the storage too. */
     explain: async (device: Device) => {
       const snapshot = await storage.open();
+      const [current, devices] = await Promise.all([readCurrent(snapshot), readDevices(snapshot)]);
+      const compare = (revision: string) => compareHost(snapshot, revision);
 
-      const compare = async (revision: string) => {
-        try {
-          await compareAlone(() => checkHost(snapshot, revision));
-
-          return [];
-        } catch (error) {
-          if (!(error instanceof Problem)) throw error;
-
-          return error.details.length > 0 ? error.details : [error.message];
-        }
-      };
-
-      return explainDevice({ id, address, entry }, device, { current: await readCurrent(snapshot), compare });
+      return explainDevice({ id, address, entry }, device, { current, devices, compare });
     },
 
     /** The live version, or the newest one while updates are off. */

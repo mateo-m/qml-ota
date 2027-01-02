@@ -174,6 +174,9 @@ const readCommand = (args: readonly string[]): (() => void | Promise<void>) | nu
 
   if (command === "explain" && address && id && version && files.length < 2) {
     return async () => {
+      // A wrong folder would look like a channel with updates off.
+      if (channel) openLocalChannel(channel);
+
       const [{ explainDevice, hasProblem }, { manageChannel }] = await Promise.all([
         import("./explain.js"),
         import("./manage.js"),

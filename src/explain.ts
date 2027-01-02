@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+
 import { MOST_TEXT } from "../qml/signed/format.mjs";
 import { readUpdate } from "../qml/signed/check.mjs";
 import { explainSilence, readAtMost } from "./answer.js";
@@ -11,15 +13,14 @@ import {
   isSame,
   isSameCurrent,
   parseCurrent,
+  writeCurrent,
 } from "./current.js";
-import { DEVICES, DEVICES_BYTES, readCode } from "./devices.js";
+import { DEVICES, DEVICES_BYTES, type Devices, type Target, readCode } from "./devices.js";
 import { nameSignedFile } from "./publish.js";
 import { rules } from "./rules.js";
 
-const ANSWER_MS = 10_000;
-
-/** As long as the launcher waits for a download without another `downloadTimeout`. */
-const FILE_MS = 30_000;
+/** As long as the launcher waits for all answers about the newest version, and then for that version. An app can set other limits, and a test compares these with the ones of `UpdateLoader.qml`. */
+export const LIMITS = { checkTimeout: 3200, downloadTimeout: 30_000 };
 
 const MOST_LINES = 5;
 
@@ -96,6 +97,12 @@ export const CAUSES = {
     reason: "the host does not answer",
     nextStep: "Check the address, and whether the host runs.",
   },
+  "host-slow": {
+    kind: "problem",
+    reason: "the host does not answer in the time that the launcher waits",
+    nextStep:
+      "Check the address and the speed of the host, and ask again. With a higher checkTimeout or downloadTimeout, the app waits longer.",
+  },
   "host-error": {
     kind: "problem",
     reason: "the host answers with an error",
@@ -103,8 +110,8 @@ export const CAUSES = {
   },
   "host-behind": {
     kind: "problem",
-    reason: "the host still sends an old current.json",
-    nextStep: "Wait a minute and ask again. Then upload current.json again, or clear the cache of the host.",
+    reason: "the host still sends an old file of the channel",
+    nextStep: "Wait a minute and ask again. Then upload the file again, or clear the cache of the host.",
   },
   "no-current": {
     kind: "problem",
@@ -204,6 +211,7 @@ type App = { readonly id: string; readonly address: string; readonly entry?: str
 /** What the host must send, for someone who has the files of the channel. */
 type Stored = {
   readonly current: Current;
+  readonly devices: Devices;
   /** One line for each file of the version that the host does not send as it is. */
   readonly compare: (revision: string) => Promise<readonly string[]>;
 };
@@ -221,17 +229,26 @@ export const createCause = (code: CauseCode, evidence: string | null = null): Ca
 
 export const hasProblem = ({ causes }: Explanation) => causes.some(({ kind }) => kind === "problem");
 
-const get = async (address: string, most: number, milliseconds: number) => {
+const get = async (address: string, most: number, signal: AbortSignal, limit: number) => {
   try {
-    const response = await fetch(address, { signal: AbortSignal.timeout(milliseconds) });
+    const response = await fetch(address, { signal });
 
-    return { status: response.status, bytes: await readAtMost(response, most), silence: null };
+    return { status: response.status, bytes: await readAtMost(response, most), silence: null, isLate: false };
   } catch (error) {
-    return { status: 0, bytes: null, silence: explainSilence(error, milliseconds) };
+    const isLate = error instanceof Error && error.name === "TimeoutError";
+    const silence = isLate ? `There was no full answer after ${limit / 1000} seconds.` : explainSilence(error, limit);
+
+    return { status: 0, bytes: null, silence, isLate };
   }
 };
 
-const getFresh = (address: string, most: number) => get(`${address}?check=${Date.now()}`, most, ANSWER_MS);
+const getFresh = (address: string, most: number, signal: AbortSignal) =>
+  get(`${address}?check=${Date.now()}`, most, signal, LIMITS.checkTimeout);
+
+const startCheck = () => AbortSignal.timeout(LIMITS.checkTimeout);
+
+const explainStatus = (status: number) =>
+  `status ${status}${status === 403 ? ". Some hosts answer so for a file that they do not have." : ""}`;
 
 /** Why no launcher accepts this `current.json`. The text is from a host, so the evidence repeats only a short part of it. */
 const explainRefusal = (address: string, text: string, id: string) => {
@@ -256,15 +273,16 @@ const explainRefusal = (address: string, text: string, id: string) => {
   }
 };
 
-const readChannel = async (address: string, id: string, code: string) => {
-  const { status, bytes, silence } = await getFresh(`${address}${CURRENT}`, MOST_BYTES);
+const readChannel = async (address: string, id: string, code: string, signal: AbortSignal) => {
+  const { status, bytes, silence, isLate } = await getFresh(`${address}${CURRENT}`, MOST_BYTES, signal);
   const place = `${address}${CURRENT}`;
   const nothing = { releases: [], current: null };
 
-  if (silence !== null) return { ...nothing, problem: createCause("host-silent", `${place}: ${silence}`) };
+  if (silence !== null)
+    return { ...nothing, problem: createCause(isLate ? "host-slow" : "host-silent", `${place}: ${silence}`) };
   if (status === 404 || status === 410)
     return { releases: [], current: { live: null, rollout: null }, problem: createCause("no-current", place) };
-  if (status !== 200) return { ...nothing, problem: createCause("host-error", `${place}: status ${status}`) };
+  if (status !== 200) return { ...nothing, problem: createCause("host-error", `${place}: ${explainStatus(status)}`) };
   if (!bytes) return { ...nothing, problem: createCause("current-damaged", `${place} is too long.`) };
 
   const text = new TextDecoder().decode(bytes);
@@ -275,49 +293,60 @@ const readChannel = async (address: string, id: string, code: string) => {
     : { ...nothing, problem: explainRefusal(address, text, id) };
 };
 
-/** What the list of test devices says about this device. Another channel has no say about test devices. */
-const readTarget = async (address: string, id: string, code: string) => {
-  const { status, bytes, silence } = await getFresh(`${address}${DEVICES}`, DEVICES_BYTES);
+/** What the list of test devices says about this device. */
+const readList = async ({ address, id }: App, code: string, signal: AbortSignal) => {
+  const { status, bytes, silence } = await getFresh(`${address}${DEVICES}`, DEVICES_BYTES, signal);
   const place = `${address}${DEVICES}`;
-  const nothing: readonly Found[] = [];
 
-  if (rules.isMissing(status)) {
-    return { releases: nothing, problem: createCause("devices-missing", `${place}: ${silence ?? `status ${status}`}`) };
-  }
+  if (rules.isMissing(status))
+    return { target: null, problem: createCause("devices-missing", `${place}: ${silence ?? explainStatus(status)}`) };
 
   const text = status === 200 && bytes ? new TextDecoder().decode(bytes) : "";
   const target = rules.parseDevice(text, id, code);
 
-  if (!target)
-    return { releases: nothing, problem: text.includes(`"${code}"`) ? createCause("devices-damaged", place) : null };
+  return { target, problem: !target && text.includes(`"${code}"`) ? createCause("devices-damaged", place) : null };
+};
 
-  if ("revision" in target) {
-    const { version, revision } = target;
-
-    return {
-      releases: [{ version, revision, channel: address, source: "test-device-version" } as const],
-      problem: null,
-    };
-  }
+/** The versions for a test device. Another channel has no say about test devices. */
+const findAssigned = async (
+  { address, id }: App,
+  code: string,
+  target: Target | null,
+  signal: AbortSignal,
+): Promise<{ readonly releases: readonly Found[]; readonly problem: Cause | null }> => {
+  if (!target) return { releases: [], problem: null };
+  if ("revision" in target)
+    return { releases: [{ ...target, channel: address, source: "test-device-version" }], problem: null };
 
   const { channel } = target;
-  const { releases, problem } = await readChannel(channel, id, code);
+  const { releases, problem } = await readChannel(channel, id, code, signal);
+  const hasNothing = releases.length === 0 && (!problem || problem.code === "no-current");
 
   return {
-    releases: releases.map((release) => ({ ...release, channel, source: "test-device-channel" }) as const),
-    problem,
+    releases: releases.map((release) => ({ ...release, channel, source: "test-device-channel" })),
+    problem: hasNothing
+      ? createCause("nothing-live", `${channel}${CURRENT} has no version for this test device.`)
+      : problem,
   };
 };
 
+/** Only what looks like a key, because the text is from a host and can end up in a terminal. */
 const readSigners = (text: string) => {
   try {
-    return Object.keys((JSON.parse(text) as { signatures: object }).signatures);
+    const { signatures } = JSON.parse(text) as { signatures: object };
+
+    return Object.keys(signatures).filter((key) => /^[a-f0-9]{64}$/.test(key));
   } catch {
     return [];
   }
 };
 
-const shorten = (keys: readonly string[]) => keys.map((key) => `${key.slice(0, 8)}…`).join(", ");
+const listFirst = (lines: readonly string[]) => [
+  ...lines.slice(0, MOST_LINES),
+  ...(lines.length > MOST_LINES ? [`and ${lines.length - MOST_LINES} more`] : []),
+];
+
+const shorten = (keys: readonly string[]) => listFirst(keys.map((key) => `${key.slice(0, 8)}…`)).join(", ");
 
 /** Opens the first file of the version as the launcher does. */
 const findRefusal = async (
@@ -327,10 +356,17 @@ const findRefusal = async (
 ) => {
   const isSigned = keys.length > 0;
   const address = channel + (isSigned ? nameSignedFile(revision) : `${revision}/${entry}`);
-  const { status, bytes, silence } = await get(address, MOST_TEXT, FILE_MS);
+  const limit = LIMITS.downloadTimeout;
+  const { status, bytes, silence, isLate } = await get(address, MOST_TEXT, AbortSignal.timeout(limit), limit);
 
+  if (isLate)
+    return createCause("host-slow", `${address}: ${silence} The launcher then tries no other version of this channel.`);
   if (isSigned && status === 404) return createCause("not-signed", address);
-  if (status !== 200) return createCause("file-wrong", `${address}: ${silence ?? `status ${status}`}`);
+  if (status !== 200) {
+    const note = isSigned && status === 403 ? " Without this file, the version has no signature." : "";
+
+    return createCause("file-wrong", `${address}: ${silence ?? explainStatus(status)}${note}`);
+  }
   if (!isSigned) return null;
   if (!bytes) return createCause("file-wrong", `${address} is too long.`);
 
@@ -344,7 +380,7 @@ const findRefusal = async (
     const signers = readSigners(text);
 
     if (signers.length > 0 && !signers.some((key) => keys.includes(key)))
-      return createCause("other-key", `The version has ${shorten(signers)} and the app has ${shorten(keys)}`);
+      return createCause("other-key", `The version has ${shorten(signers)} and the app has ${shorten(keys)}.`);
 
     return createCause("file-wrong", `${address}: ${error instanceof Error ? error.message : String(error)}`);
   }
@@ -388,14 +424,6 @@ const explainSource = ({ source, version, channel }: Found, current: Current | n
   );
 };
 
-const explainOld = (address: string, served: Current | null, stored: Current | undefined) =>
-  !served || !stored || isSameCurrent(served, stored)
-    ? null
-    : createCause(
-        "host-behind",
-        `${address}${CURRENT} says: ${describe(served)} The channel says: ${describe(stored)}`,
-      );
-
 const listUnchecked = ({ code, publicKeys, failures }: Device, stored: Stored | undefined) => [
   ...(code ? [] : ["Whether this is a test device or in a rollout. Give the code of the device."]),
   ...(publicKeys
@@ -409,41 +437,58 @@ const listUnchecked = ({ code, publicKeys, failures }: Device, stored: Stored | 
   ...(stored
     ? []
     : [
-        "Whether the host has the newest current.json and all files of the version. That needs the files of the channel.",
+        "The other files of the version, and whether current.json is the newest one. A version can fail when one of its files is missing. That check needs the files of the channel.",
       ]),
   'The device itself: its network, whether the app works with this version, and an update that an app with "keep: true" saved before.',
 ];
+
+const describeResult = ({ address }: App, { version }: Device, release: Found | null, first: Cause | undefined) => {
+  if (!release) return `This device opens the installed version ${version}`;
+
+  const name = release.channel === address ? release.version : `${release.version} of ${release.channel}`;
+
+  if (first?.kind === "problem") return `This device tries version ${name}, but the version can fail`;
+
+  return `This device gets version ${name}`;
+};
 
 /** Says what a device with this app opens at its next start, and why. It asks the host with the rules of the launcher. */
 export const explainDevice = async (app: App, device: Device, stored?: Stored): Promise<Explanation> => {
   const { address, id } = app;
   const { version, revision = "", publicKeys = [], failures = "" } = device;
   const code = device.code ? readCode(device.code) : "";
-  const notChecked = listUnchecked(device, stored);
 
-  const conclude = (release: Found | null, causes: readonly Cause[]): Explanation => {
-    const from = release && release.channel !== address ? ` of ${release.channel}` : "";
-    const gets = release && { version: release.version, revision: release.revision, channel: release.channel };
-    const what = release ? `gets version ${release.version}${from}` : `opens the installed version ${version}`;
+  const conclude = (release: Found | null, causes: readonly Cause[], unchecked: readonly string[] = []) => {
+    const [first] = causes;
 
-    return { answer: `This device ${what}, because ${causes[0]?.reason}.`, gets, causes, notChecked };
+    return {
+      answer: `${describeResult(app, device, release, first)}, because ${first?.reason}.`,
+      gets: release && { version: release.version, revision: release.revision, channel: release.channel },
+      causes,
+      notChecked: [...unchecked, ...listUnchecked(device, stored)],
+    };
   };
 
   const mistake = findMistake({ ...app, ...device });
 
   if (mistake) return conclude(null, [mistake]);
 
-  const [own, target] = await Promise.all([
-    readChannel(address, id, code),
-    code ? readTarget(address, id, code) : { releases: [], problem: null },
-  ]);
-  const record = rules.removeMark(failures);
+  // Like the launcher, it asks for one file after the other, and all of them have one time limit.
+  const signal = startCheck();
+  const own = await readChannel(address, id, code, signal);
+  const list = code && own.problem?.code !== "host-slow" ? await readList(app, code, signal) : null;
+  const assigned = await findAssigned(app, code, list?.target ?? null, signal);
   const offered = own.releases.map((release): Found => {
     const source = own.current && isSame(release, own.current.rollout) ? "in-rollout" : "live";
 
     return { ...release, channel: address, source };
   });
+  const releases = rules.addFirst(assigned.releases, offered);
+
+  const record = rules.removeMark(failures);
+  const isBroken = (release: Release) => rules.countFailures(record, release.revision) >= rules.MOST_FAILURES;
   const hints: Cause[] = [];
+  const risks: Cause[] = [];
 
   /** Why the launcher does not open this release, or null. */
   const findObstacle = async (release: Found) => {
@@ -452,27 +497,35 @@ export const explainDevice = async (app: App, device: Device, stored?: Stored): 
 
     if (!rules.isNewer(release, version, revision))
       return createCause("not-newer", `The channel gives version ${release.version}, and ${version} is installed.`);
-    if (count >= rules.MOST_FAILURES) return createCause("failed-on-device", evidence);
+    if (isBroken(release)) return createCause("failed-on-device", evidence);
 
     const [refusal, differences] = await Promise.all([
       findRefusal(release, app, publicKeys),
       stored && release.channel === address ? stored.compare(release.revision) : [],
     ]);
-    const more = differences.length > MOST_LINES ? [`and ${differences.length - MOST_LINES} more`] : [];
-    const wrong = [...differences.slice(0, MOST_LINES), ...more].join("\n");
+    const lines = differences.filter((line) => !refusal?.evidence?.includes(line));
+    const wrong = listFirst(lines).join("\n");
 
-    if (refusal) return wrong ? createCause("file-wrong", wrong) : refusal;
-    if (wrong) hints.push(createCause("file-wrong", wrong));
-    if (count > 0) hints.push(createCause("failed-before", evidence));
+    if (wrong && refusal?.code === "file-wrong") return { ...refusal, evidence: `${refusal.evidence}\n${wrong}` };
+    // An app with a public key opens only the signed file, so another file cannot stop it.
+    if (wrong) (refusal || publicKeys.length > 0 ? hints : risks).push(createCause("file-wrong", wrong));
+    if (!refusal && count > 0) hints.push(createCause("failed-before", evidence));
 
-    return null;
+    return refusal;
   };
 
   const missed = own.current && explainMissed(own.current, device, code);
   const obstacles: Cause[] = [];
+  const refused: Release[] = [];
+  const slow = new Set<string>();
   let opened: Found | null = null;
 
-  for (const release of rules.addFirst(target.releases, offered)) {
+  for (const release of releases) {
+    if (slow.has(release.channel)) {
+      refused.push(release);
+      continue;
+    }
+
     if (release.source === "live" && missed) obstacles.push(missed);
 
     const obstacle = await findObstacle(release);
@@ -483,9 +536,45 @@ export const explainDevice = async (app: App, device: Device, stored?: Stored): 
     }
 
     obstacles.push(obstacle);
+    refused.push(release);
+    if (obstacle.code === "host-slow") slow.add(release.channel);
   }
 
-  const old = explainOld(address, own.current, stored?.current);
+  const expected = stored?.devices[code] ?? null;
+  const isOldList = stored !== undefined && list !== null && !isDeepStrictEqual(list.target, expected);
+  const old = [
+    ...(stored && own.current && !isSameCurrent(own.current, stored.current)
+      ? [
+          createCause(
+            "host-behind",
+            `${address}${CURRENT} says: ${describe(own.current)} The channel says: ${describe(stored.current)}`,
+          ),
+        ]
+      : []),
+    ...(isOldList
+      ? [
+          list.problem ??
+            createCause("host-behind", `The channel says something else about this device than ${address}${DEVICES}.`),
+        ]
+      : []),
+  ];
+
+  /** What the device would open with the files that the host must send. */
+  const findExpected = async ({ current }: Stored) => {
+    const first = isOldList ? await findAssigned(app, code, expected, startCheck()) : assigned;
+    const others = rules.parse(writeCurrent(id, current), id, code) ?? [];
+
+    return rules
+      .addFirst<Release>(first.releases, others)
+      .find(
+        (release) =>
+          rules.isNewer(release, version, revision) &&
+          !isBroken(release) &&
+          !refused.some((other) => isSame(other, release)),
+      );
+  };
+
+  const isBehind = stored !== undefined && old.length > 0 && !isSame((await findExpected(stored)) ?? null, opened);
   const isAbsent = own.problem?.code === "no-current";
   // Only an app with a public key reads and writes this mark.
   const isStopped = record !== failures && device.publicKeys?.length !== 0;
@@ -493,26 +582,50 @@ export const explainDevice = async (app: App, device: Device, stored?: Stored): 
     ...(isStopped
       ? [createCause("stopped-during-check", opened && `The start after that gets version ${opened.version}.`)]
       : []),
-    ...(old ? [old] : []),
+    ...(isBehind ? old : []),
     ...(own.problem && !isAbsent ? [own.problem] : []),
   ];
-  const last = [...hints, ...(target.problem ? [target.problem] : [])];
+  const last = [
+    ...hints,
+    ...(list?.problem && !old.includes(list.problem) ? [list.problem] : []),
+    ...(isBehind ? [] : old),
+  ];
+  const other = assigned.problem ? [assigned.problem] : [];
+  const unchecked = [
+    ...(device.revision === undefined && releases.some((release) => release.version === version)
+      ? [
+          `The revision. An app that sets it also gets other files with the same version ${version}. Give the revision property of the launcher.`,
+        ]
+      : []),
+    ...(stored && list?.target && "channel" in list.target
+      ? [`The files of ${list.target.channel}. Ask about that channel to compare them.`]
+      : []),
+  ];
 
   if (opened && !isStopped)
-    return conclude(opened, [explainSource(opened, own.current, code), ...general, ...obstacles, ...last]);
+    return conclude(
+      opened,
+      [...risks, explainSource(opened, own.current, code), ...general, ...obstacles, ...other, ...last],
+      unchecked,
+    );
 
   const off = stored && isOff(stored.current) ? createCause("updates-off") : own.problem;
   const isOnlyRollout = own.current !== null && !own.current.live && !isAbsent;
   // A device outside the rollout still gets the live version, so a problem with that one decides.
-  const refused = [...(missed && !obstacles.includes(missed) ? [missed] : []), ...obstacles].sort(
+  const reasons = [...(missed && !obstacles.includes(missed) ? [missed] : []), ...obstacles, ...other].sort(
     (one, other) => Number(other.kind === "problem") - Number(one.kind === "problem"),
   );
 
-  return conclude(null, [
-    ...general,
-    ...refused,
-    ...(off && isAbsent && !old ? [off] : []),
-    ...(isOnlyRollout ? [createCause("nothing-live")] : []),
-    ...last,
-  ]);
+  return conclude(
+    null,
+    [
+      ...general,
+      ...reasons,
+      ...(off && isAbsent && !isBehind ? [off] : []),
+      ...(isOnlyRollout ? [createCause("nothing-live")] : []),
+      ...risks,
+      ...last,
+    ],
+    unchecked,
+  );
 };

@@ -52,10 +52,11 @@ test("explains what a device gets, for a person and for a program", async () => 
   };
 
   try {
-    const [update, signed, old] = await Promise.all([
+    const [update, signed, old, lost] = await Promise.all([
       explain("--version", "1.0.0", "--channel", channel, "ACDE3467"),
       explain("--version", "1.0.0", "--public-key", "a1".repeat(32)),
       explain("--version", "1.0.1", "--json"),
+      explain("--version", "1.0.0", "--channel", source),
     ]);
 
     expect(update).toEqual({
@@ -66,6 +67,7 @@ test("explains what a device gets, for a person and for a program", async () => 
     expect(signed.text).toContain("  Next step: Publish the version again with the private key of the app.");
     expect(old.code).toBe(0);
     expect(JSON.parse(old.text)).toMatchObject({ gets: null, causes: [{ code: "not-newer" }] });
+    expect(lost).toEqual({ text: "", code: 1 });
   } finally {
     await server.stop(true);
     rmSync(folder, { recursive: true, force: true });

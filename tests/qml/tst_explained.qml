@@ -40,6 +40,7 @@ TestCase {
 
         loader.settings = createTemporaryObject(settings, tests, { otaFailures: row.failures || "" });
         loader.publicKeys = (row.keys || []).map(function (name) { return Server[name]; });
+        if (row.limit) loader.checkTimeout = loader.downloadTimeout = row.limit;
         loader.channel = Server.address + "/" + row.channel + "/";
         loader.start();
         tryCompare(loader, "ready", true, 10000);

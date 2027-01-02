@@ -4,7 +4,6 @@ import source from "../qml/release.js" with { type: "text" };
 import type { Release } from "./current.js";
 
 type Rules = {
-  readonly MARK: string;
   readonly MOST_FAILURES: number;
   readonly addFirst: <Item extends Release>(first: readonly Item[], releases: readonly Item[]) => readonly Item[];
   readonly areKeys: (keys: readonly string[]) => boolean;
@@ -20,7 +19,7 @@ type Rules = {
 };
 
 const NAMES = [
-  ...["MARK", "MOST_FAILURES", "addFirst", "areKeys", "countFailures", "getGroup", "isChannel", "isMissing", "isNewer"],
+  ...["MOST_FAILURES", "addFirst", "areKeys", "countFailures", "getGroup", "isChannel", "isMissing", "isNewer"],
   ...["isVersion", "parse", "parseDevice", "removeMark"],
 ];
 

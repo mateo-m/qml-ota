@@ -1,10 +1,11 @@
-import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { afterAll, afterEach, describe, expect, spyOn, test } from "bun:test";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { Current } from "../src/current.js";
-import { type Device, explainDevice } from "../src/explain.js";
+import type { Devices } from "../src/devices.js";
+import { type Device, LIMITS, explainDevice } from "../src/explain.js";
 import { createChannels, keys, otherKeys } from "./channels.js";
 import { CODE, EXPLAINED } from "./explained.js";
 
@@ -22,17 +23,26 @@ const names = { key: keys.publicKey, otherKey: otherKeys.publicKey };
 
 const requests: string[] = [];
 
+const SILENT = Symbol("the host never answers");
+
 let files: Readonly<Record<string, unknown>> = {};
+
+const startTimeout = AbortSignal.timeout.bind(AbortSignal);
+
+/** Nobody waits for the real limits in a test. */
+const limitTo = (milliseconds: number) =>
+  spyOn(AbortSignal, "timeout").mockImplementation(() => startTimeout(milliseconds));
 
 /** A number is the status of an error, and everything else is a file. */
 const host = Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
-  fetch: ({ url }) => {
+  fetch: async ({ url }) => {
     const { pathname, search } = new URL(url);
     const file = files[pathname.slice(1)];
 
     requests.push(pathname + search.replace(/\d+$/, ""));
+    if (file === SILENT) return await Promise.withResolvers<Response>().promise;
     if (typeof file === "number") return new Response("Error", { status: file });
     if (file === undefined) return new Response("Not found", { status: 404 });
 
@@ -44,6 +54,8 @@ const address = `${host.url.origin}/clock/`;
 
 const version = (revision: string, channel = "clock") => ({ [`${channel}/${revision}/Root.qml`]: "Item {}" });
 
+afterEach(() => void spyOn(AbortSignal, "timeout").mockRestore());
+
 afterAll(async () => {
   await Promise.all([channels.stop(true), host.stop(true)]);
   rmSync(folder, { recursive: true, force: true });
@@ -52,14 +64,14 @@ afterAll(async () => {
 const explain = (
   given: Readonly<Record<string, unknown>>,
   device: Partial<Device> = {},
-  stored?: { current: Current; differences?: string[] },
+  stored?: { current: Current; devices?: Devices; differences?: string[] },
 ) => {
   files = given;
 
   return explainDevice(
     { id: ID, address },
     { version: "1.0.0", ...device },
-    stored && { current: stored.current, compare: async () => stored.differences ?? [] },
+    stored && { devices: {}, ...stored, compare: async () => stored.differences ?? [] },
   );
 };
 
@@ -68,6 +80,8 @@ const listCodes = ({ causes }: Awaited<ReturnType<typeof explain>>) => causes.ma
 test.each(EXPLAINED.map((row) => [[row.channel, ...(row.keys ?? [])].join(" "), row.code, row] as const))(
   "%s: %s",
   async (_, code, row) => {
+    if (row.limit) limitTo(row.limit);
+
     const explanation = await explainDevice(
       { id: ID, address: `${channels.url.origin}/${row.channel}/` },
       {
@@ -84,6 +98,12 @@ test.each(EXPLAINED.map((row) => [[row.channel, ...(row.keys ?? [])].join(" "), 
     );
   },
 );
+
+test("has the time limits of the launcher", () => {
+  const launcher = readFileSync(join(import.meta.dir, "../qml/UpdateLoader.qml"), "utf8");
+
+  for (const [name, limit] of Object.entries(LIMITS)) expect(launcher).toContain(`property int ${name}: ${limit}\n`);
+});
 
 test("says what the device gets, why, and what is not checked", async () => {
   const explanation = await explain({ "clock/current.json": LIVE, ...version(LIVE.revision) });
@@ -102,6 +122,17 @@ test("says what the device gets, why, and what is not checked", async () => {
     },
   ]);
   expect(explanation.notChecked).toHaveLength(5);
+});
+
+test("says when the answer needs the revision of the installed app", async () => {
+  const given = { "clock/current.json": LIVE, ...version(LIVE.revision) };
+  const unknown = await explain(given, { version: "1.0.1" });
+  const other = await explain(given, { version: "1.0.1", revision: NEXT.revision });
+
+  expect(listCodes(unknown)).toEqual(["not-newer"]);
+  expect(unknown.notChecked[0]).toStartWith("The revision. An app that sets it also gets");
+  expect(other.gets?.version).toBe("1.0.1");
+  expect(other.notChecked).toHaveLength(5);
 });
 
 test("sends nothing about the device to the host", async () => {
@@ -166,7 +197,98 @@ describe("a rollout", () => {
 
     expect(explanation.gets?.version).toBe("1.0.1");
     expect(listCodes(explanation)).toEqual(["live", "file-wrong"]);
-    expect(explanation.causes[1]?.evidence).toEndWith(`/clock/${NEXT.revision}/Root.qml: status 403`);
+    expect(explanation.causes[1]?.evidence).toContain(`/clock/${NEXT.revision}/Root.qml: status 403.`);
+  });
+});
+
+describe("a slow host", () => {
+  const explainSlow = async (given: Readonly<Record<string, unknown>>) => {
+    requests.length = 0;
+    limitTo(200);
+
+    return explain(given, { code: CODE });
+  };
+
+  test("gives nothing without current.json, also to a test device", async () => {
+    const explanation = await explainSlow({
+      "clock/current.json": SILENT,
+      "clock/devices.json": { devices: { [CODE]: NEXT } },
+      ...version(NEXT.revision),
+    });
+
+    expect(explanation.gets).toBeNull();
+    expect(listCodes(explanation)).toEqual(["host-slow"]);
+    expect(requests).toEqual(["/clock/current.json?check="]);
+  });
+
+  test("gives the live version when only the list of test devices is late", async () => {
+    const explanation = await explainSlow({
+      "clock/current.json": LIVE,
+      "clock/devices.json": SILENT,
+      ...version(LIVE.revision),
+    });
+
+    expect(explanation.gets?.version).toBe("1.0.1");
+    expect(listCodes(explanation)).toEqual(["live", "devices-missing"]);
+  });
+
+  test("gives no other version of the same channel", async () => {
+    const explanation = await explainSlow({
+      "clock/current.json": { ...LIVE, rollout: { ...NEXT, share: 99 } },
+      ...version(LIVE.revision),
+      [`clock/${NEXT.revision}/Root.qml`]: SILENT,
+    });
+
+    expect(explanation.gets).toBeNull();
+    expect(listCodes(explanation)).toEqual(["host-slow"]);
+    expect(requests).not.toContain(`/clock/${LIVE.revision}/Root.qml`);
+  });
+
+  test("gives the version of its own channel when the other one is slow", async () => {
+    const explanation = await explainSlow({
+      "clock/current.json": LIVE,
+      "clock/devices.json": { devices: { [CODE]: { channel: `${host.url.origin}/beta/` } } },
+      "beta/current.json": NEXT,
+      ...version(LIVE.revision),
+      [`beta/${NEXT.revision}/Root.qml`]: SILENT,
+    });
+
+    expect(explanation.gets).toEqual({ ...LIVE, channel: address });
+    expect(listCodes(explanation)).toEqual(["live", "host-slow"]);
+  });
+});
+
+test("gives a reason for each version, also twice the same one", async () => {
+  const explanation = await explain(
+    { "clock/current.json": { ...LIVE, rollout: { ...NEXT, share: 99 } } },
+    { code: CODE, version: "1.1.0", revision: NEXT.revision },
+  );
+
+  expect(listCodes(explanation)).toEqual(["not-newer", "not-newer"]);
+});
+
+describe("a version that the app refuses", () => {
+  const signed = `clock/${LIVE.revision}.signed.json`;
+
+  test("can miss its signature behind a 403", async () => {
+    const { causes } = await explain({ "clock/current.json": LIVE, [signed]: 403 }, { publicKeys: [keys.publicKey] });
+
+    expect(causes[0]?.code).toBe("file-wrong");
+    expect(causes[0]?.evidence).toEndWith("Without this file, the version has no signature.");
+  });
+
+  test("names only a few of its keys", async () => {
+    const signers = Array.from({ length: 7 }, (_, index) => String(index).repeat(64));
+    const signatures = Object.fromEntries([...signers, "\u001B[2J"].map((signer) => [signer, ""]));
+    const explanation = await explain(
+      { "clock/current.json": LIVE, [signed]: JSON.stringify({ signatures, files: [] }) },
+      { publicKeys: [keys.publicKey] },
+    );
+
+    expect(listCodes(explanation)).toEqual(["other-key"]);
+    expect(explanation.causes[0]?.evidence).toBe(
+      `The version has 00000000…, 11111111…, 22222222…, 33333333…, 44444444…, and 2 more and the app has ${keys.publicKey.slice(0, 8)}….`,
+    );
   });
 });
 
@@ -197,8 +319,11 @@ describe("a test device", () => {
       { code: CODE },
     );
 
-    expect(listCodes(explanation)).toEqual(["live", "no-current"]);
-    expect(explanation.causes[1]?.evidence).toBe(`${host.url.origin}/beta/current.json`);
+    expect(listCodes(explanation)).toEqual(["live", "nothing-live"]);
+    expect(explanation.causes[1]?.kind).toBe("expected");
+    expect(explanation.causes[1]?.evidence).toBe(
+      `${host.url.origin}/beta/current.json has no version for this test device.`,
+    );
   });
 
   test.each([
@@ -230,6 +355,83 @@ describe("with the files of the channel", () => {
     expect(explanation.causes[0]?.evidence).toContain("1.1.0");
   });
 
+  test("says last that an old file changes nothing for this device", async () => {
+    const gone = await explain({}, { version: "2.0.0" }, { current: { live: NEXT, rollout: null } });
+    const inside = await explain(
+      { "clock/current.json": { ...LIVE, rollout: { ...NEXT, share: 98 } }, ...version(NEXT.revision) },
+      { code: CODE },
+      { current: { live: LIVE, rollout: { ...NEXT, share: 99 } } },
+    );
+
+    expect(listCodes(gone)).toEqual(["no-current", "host-behind"]);
+    expect(listCodes(inside)).toEqual(["in-rollout", "host-behind"]);
+  });
+
+  test.each([
+    [{ devices: {} }, "host-behind"],
+    [404, "host-behind"],
+    [503, "devices-missing"],
+  ] as const)("finds a host that does not know the test device: %p", async (list, code) => {
+    const explanation = await explain(
+      { "clock/current.json": LIVE, "clock/devices.json": list },
+      { version: "1.0.1", code: CODE },
+      { current: live, devices: { [CODE]: NEXT } },
+    );
+
+    expect(listCodes(explanation)).toEqual([code, "not-newer"]);
+    expect(explanation.causes[0]?.evidence).toContain(`${address}devices.json`);
+  });
+
+  test("says that it does not compare the other channel of a test device", async () => {
+    const channel = `${host.url.origin}/beta/`;
+    const explanation = await explain(
+      {
+        "clock/current.json": LIVE,
+        "clock/devices.json": { devices: { [CODE]: { channel } } },
+        "beta/current.json": NEXT,
+        ...version(NEXT.revision, "beta"),
+      },
+      { code: CODE },
+      { current: live, devices: { [CODE]: { channel } }, differences: ["Root.qml: status 404"] },
+    );
+
+    expect(listCodes(explanation)).toEqual(["test-device-channel"]);
+    expect(explanation.notChecked[0]).toBe(`The files of ${channel}. Ask about that channel to compare them.`);
+  });
+
+  test("puts a missing signature before a wrong file", async () => {
+    const explanation = await explain(
+      { "clock/current.json": LIVE },
+      { publicKeys: [keys.publicKey] },
+      { current: live, differences: ["extra.png: status 404"] },
+    );
+
+    expect(listCodes(explanation)).toEqual(["not-signed", "file-wrong"]);
+  });
+
+  test("names each wrong file once", async () => {
+    const line = `${LIVE.revision}/Root.qml: status 404`;
+    const explanation = await explain(
+      { "clock/current.json": LIVE },
+      {},
+      { current: live, differences: [line, "extra.png: status 404"] },
+    );
+
+    expect(listCodes(explanation)).toEqual(["file-wrong"]);
+    expect(explanation.causes[0]?.evidence).toBe(`${address}${line}\nextra.png: status 404`);
+  });
+
+  test("gives a signed version that has a wrong file next to it", async () => {
+    const explanation = await explainDevice(
+      { id: ID, address: `${channels.url.origin}/signed/` },
+      { version: "1.0.0", publicKeys: [keys.publicKey] },
+      { current: live, devices: {}, compare: async () => ["extra.png: status 404"] },
+    );
+
+    expect(explanation.answer).toStartWith("This device gets version 1.0.1, because it is the live version");
+    expect(listCodes(explanation)).toEqual(["live", "file-wrong"]);
+  });
+
   test("names the files that are different", async () => {
     const differences = Array.from({ length: 7 }, (_, index) => `${index}.qml: The host does not send this file.`);
     const explanation = await explain(
@@ -238,8 +440,12 @@ describe("with the files of the channel", () => {
       { current: live, differences },
     );
 
-    expect(listCodes(explanation)).toEqual(["live", "file-wrong"]);
-    expect(explanation.causes[1]?.evidence?.split("\n")).toEqual([...differences.slice(0, 5), "and 2 more"]);
+    expect(explanation.answer).toBe(
+      "This device tries version 1.0.1, but the version can fail, because the host does not send all files of the version as they were published.",
+    );
+    expect(explanation.gets?.version).toBe("1.0.1");
+    expect(listCodes(explanation)).toEqual(["file-wrong", "live"]);
+    expect(explanation.causes[0]?.evidence?.split("\n")).toEqual([...differences.slice(0, 5), "and 2 more"]);
   });
 
   test("knows that updates are off", async () => {
@@ -279,7 +485,10 @@ test("says what comes after a start that does not check", async () => {
 test("says what the host answers in place of current.json", async () => {
   const [cause] = (await explain({ "clock/current.json": 403 })).causes;
 
-  expect(cause).toMatchObject({ code: "host-error", evidence: `${address}current.json: status 403` });
+  expect(cause).toMatchObject({
+    code: "host-error",
+    evidence: `${address}current.json: status 403. Some hosts answer so for a file that they do not have.`,
+  });
 });
 
 test.each([

@@ -192,6 +192,15 @@ const channels: Readonly<Record<string, Channel>> = {
       [SIGNED]: SILENT,
     },
   }),
+  "newest-silent": signed({
+    answers: {
+      "current.json": JSON.stringify({
+        ...release,
+        rollout: { version: "1.1.0", revision: "fedcba9876543210", share: 99 },
+      }),
+      [nameSignedFile("fedcba9876543210")]: SILENT,
+    },
+  }),
   // The device with this code has the number 72 for this version.
   "inside-rollout": shared(73),
   "outside-rollout": shared(72),

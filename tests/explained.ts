@@ -7,6 +7,8 @@ type Explained = {
   /** The names of the keys of the app in `server.js`. */
   readonly keys?: readonly ("key" | "otherKey")[];
   readonly failures?: string;
+  /** Both time limits of the launcher, for a host that never answers. */
+  readonly limit?: number;
   /** What decides. */
   readonly code: CauseCode;
   readonly isUpdate: boolean;
@@ -44,6 +46,10 @@ export const EXPLAINED: readonly Explained[] = [
   installed("failed-on-device", "newer", { failures: `${NEWER} 3` }),
   installed("stopped-during-check", "signed", { ...key, failures: "checking " }),
   installed("no-current", "gone"),
+  installed("host-slow", "silent", { limit: 300 }),
+  installed("host-slow", "stopped", { limit: 300 }),
+  // The live version works, but the launcher does not try it after the limit.
+  installed("host-slow", "newest-silent", { ...key, limit: 300 }),
   ...["empty", "page", "nothing", "wrong-version", "wrong-revision", "short-revision", "long-revision", "too-long"].map(
     (channel) => installed("current-damaged", channel),
   ),
