@@ -130,7 +130,7 @@ export const openSignedUpdate = async (channelFolder: string, revision: string):
     signatures: object;
     files: { name: string }[];
   };
-  const { id } = JSON.parse(readFileSync(join(channelFolder, "current.json"), "utf8")) as { id: string };
+  const { id } = JSON.parse(readFileSync(join(channelFolder, `${revision}.json`), "utf8")) as { id: string };
   const entry = files.at(-1)?.name ?? "";
   const folder = mkdtempSync(join(tmpdir(), "quilm-check-"));
   const server = Bun.serve({

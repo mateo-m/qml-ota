@@ -74,7 +74,18 @@ export const serveRemoteAgent = ({ version, address, isReadOnly }: Options) => {
     list: () => call("list_channels"),
     open: (channel) => ({
       read: () => call("read_channel", { channel }),
-      makeLive: (revision) => call("make_live", { channel, revision }, true),
+      makeLive: (revision, share) =>
+        share === 100
+          ? call("make_live", { channel, revision }, true)
+          : call("set_rollout", { channel, revision, share }, true),
+      stopRollout: () => call("stop_rollout", { channel }, true),
+      assignDevice: (code, target) =>
+        call(
+          "set_test_device",
+          { channel, code, ...("channel" in target ? { other_channel: target.channel } : target) },
+          true,
+        ),
+      removeDevice: (code) => call("remove_test_device", { channel, code }, true),
       turnOff: () => call("turn_off_updates", { channel }, true),
       upload: (version, source) => {
         const found = typeof source === "string" ? readFolder(source) : source;

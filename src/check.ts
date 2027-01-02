@@ -1,8 +1,9 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { readAtMost } from "./answer.js";
 import { isChannel } from "./channel.js";
+import { CURRENT } from "./current.js";
 import { listRevision } from "./publish.js";
 import { runEach } from "./queue.js";
 
@@ -11,6 +12,8 @@ export type Channel = {
   readonly channelFolder: string;
   /** The `channel` address of the launcher. */
   readonly channel: string;
+  /** Without it, the newest version in `current.json`, also when only a part of the devices gets it. */
+  readonly revision?: string | undefined;
   /** Ends the downloads early. The check then throws. */
   readonly signal?: AbortSignal;
 };
@@ -39,12 +42,25 @@ export type CheckedUpdate = {
   readonly isCurrent: boolean;
 };
 
-/** Compares each file of the newest update with the answer of the host. It throws with the list of the files that differ. */
-export const checkChannel = async ({ channelFolder, channel, signal }: Channel): Promise<CheckedUpdate> => {
+/** Compares each file of an update with the answer of the host. It throws with the list of the files that differ. */
+export const checkChannel = async ({
+  channelFolder,
+  channel,
+  revision: wanted,
+  signal,
+}: Channel): Promise<CheckedUpdate> => {
   if (!isChannel(channel)) throw new Error(`Invalid channel: ${JSON.stringify(channel)}`);
 
-  const current = readFileSync(join(channelFolder, "current.json"));
-  const { revision } = JSON.parse(current.toString()) as { revision: string };
+  const path = join(channelFolder, CURRENT);
+  const current = existsSync(path) ? readFileSync(path) : null;
+  const { revision: live, rollout } = JSON.parse(current?.toString() ?? "{}") as {
+    revision?: string;
+    rollout?: { revision: string };
+  };
+  const revision = wanted ?? rollout?.revision ?? live;
+
+  if (!revision) throw new Error(`There is no ${CURRENT} in ${channelFolder}`);
+
   const compare = (path: string, expected: Uint8Array) => findProblem(channel + path, expected, signal ?? null);
 
   const answers = await runEach(listRevision(channelFolder, revision), async (path) => {
@@ -57,9 +73,10 @@ export const checkChannel = async ({ channelFolder, channel, signal }: Channel):
   if (problems.length > 0)
     throw new Error(`The host does not serve the published files:\n${problems.sort().join("\n")}`);
 
-  const problem = await compare(`current.json?check=${Date.now()}`, current);
+  const isNamed = current !== null && (revision === live || revision === rollout?.revision);
+  const isCurrent = isNamed && (await compare(`${CURRENT}?check=${Date.now()}`, current)) === null;
 
   signal?.throwIfAborted();
 
-  return { revision, isCurrent: problem === null };
+  return { revision, isCurrent };
 };

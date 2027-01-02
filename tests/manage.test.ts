@@ -28,7 +28,9 @@ test("reads nothing outside the channel for a revision that is a path", async ()
     storage,
   );
 
-  await expect(channel.makeLive("../weather/current")).rejects.toThrow("This version is not on the host any more.");
+  await expect(channel.makeLive("../weather/current", 100)).rejects.toThrow(
+    "This version is not on the host any more.",
+  );
   expect(read).toEqual([]);
 });
 
