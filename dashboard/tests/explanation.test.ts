@@ -79,6 +79,54 @@ describe("the explanation of an update", () => {
     expect(causes[0]?.evidence).toContain("parts/hand.png: status 404");
   });
 
+  test("asks only its own channels about a test device", async () => {
+    const code = "ACDEFGHJ";
+    const requests: string[] = [];
+    const other = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: ({ url }) => {
+        requests.push(new URL(url).pathname);
+
+        return new Response("Not found", { status: 404 });
+      },
+    });
+    const beta = `${other.url.origin}/beta/`;
+    const weather = `${other.url.origin}/weather/`;
+    const give = (channel: string) =>
+      writeFileSync(
+        join(host.channelFolder, "devices.json"),
+        JSON.stringify({ id: ID, api: 1, devices: { [code]: { channel } } }),
+      );
+
+    try {
+      dashboard = createDashboard(host, {
+        channels: [
+          { name: "clock", organization: "acme" },
+          { name: "beta", organization: "acme", address: beta },
+          { name: "weather", organization: "globex", address: weather },
+        ],
+      });
+      await dashboard.createAccount();
+      give(beta);
+      expect(await explain({ code })).toEqual({ version: "1.0.1", codes: ["live", "nothing-live"] });
+      expect(requests).toEqual(["/beta/current.json"]);
+
+      for (const channel of [`${other.url.origin}/private/`, weather]) {
+        give(channel);
+
+        const answer = await ask({ version: "1.0.0", code });
+
+        expect(await answer.text()).toContain(`This test device gets what ${channel} has.`);
+        expect(answer.status).toBe(409);
+      }
+
+      expect(requests).toEqual(["/beta/current.json"]);
+    } finally {
+      await other.stop(true);
+    }
+  });
+
   test("says when other devices reported failures of this version", async () => {
     await report("failed", "1.0.0");
     expect(await explain()).toEqual({ version: "1.0.1", codes: ["live"] });
