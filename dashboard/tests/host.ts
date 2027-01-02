@@ -137,7 +137,7 @@ export const getCode = (address: string, at = Date.now()) => {
   return String((hash.readUInt32BE(start) & 0x7fffffff) % 1_000_000).padStart(6, "0");
 };
 
-type Channel = Pick<ChannelConfig, "name" | "organization">;
+type Channel = Pick<ChannelConfig, "name" | "organization"> & Partial<Pick<ChannelConfig, "id">>;
 
 const CLOCK = { name: "clock", organization: "acme" };
 
@@ -159,7 +159,7 @@ export const createDashboard = (
     database,
     url,
     secret: "a secret that is only for the tests",
-    channels: channels.map((channel) => openChannel({ ...channel, id: ID, address, storage }, database, store)),
+    channels: channels.map((channel) => openChannel({ id: ID, ...channel, address, storage }, database, store)),
     pages: `${host.folder}/pages`,
     isProxy: () => false,
   });

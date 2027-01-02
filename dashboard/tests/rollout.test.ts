@@ -24,6 +24,7 @@ beforeEach(async () => {
     channels: [
       { name: "clock", organization: "acme" },
       { name: "beta", organization: "acme" },
+      { name: "calendar", organization: "acme", id: "org.example.calendar" },
       { name: "weather", organization: "globex" },
     ],
   });
@@ -168,7 +169,7 @@ describe("a test device", () => {
     expect(readFile("devices.json")).toMatchObject({ devices: { [CODE]: { channel: host.address } } });
     expect((await readLog())[0]).toMatchObject({ action: "device-assigned", detail: "beta", version: null });
 
-    for (const channel of ["weather", "clock", "nowhere"])
+    for (const channel of ["calendar", "weather", "clock", "nowhere"])
       expect(await readMessage(saveDevice({ name: "Kitchen", target: { channel } }))).toBe(
         `There is no other channel ${channel} for this app.`,
       );

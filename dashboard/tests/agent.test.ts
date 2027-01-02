@@ -364,7 +364,9 @@ describe("the rights of an app", () => {
     for (const answer of [
       await call(client, "make_live", change),
       await call(client, "set_rollout", { ...change, share: 10 }),
+      await call(client, "stop_rollout", { channel: "clock" }),
       await call(client, "set_test_device", { ...change, code: "ACDEFGHJ" }),
+      await call(client, "remove_test_device", { channel: "clock", code: "ACDEFGHJ" }),
     ])
       expect(answer).toMatchObject({
         isError: true,
