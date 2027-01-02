@@ -16,6 +16,7 @@ import {
   giveShare,
   isOff,
   parseCurrent,
+  parseRecord,
   parseRelease,
   writeCurrent,
 } from "./current.js";
@@ -153,9 +154,9 @@ export const manageChannel = (
   const readRecord = async (snapshot: Snapshot, revision: string) => {
     // Another text could be a path out of the channel.
     const bytes = REVISION.test(revision) ? await snapshot.read(`${revision}.json`, MOST_BYTES) : null;
-    const release = parseRelease(bytes, id);
+    const release = parseRecord(bytes, id, revision);
 
-    if (release?.revision !== revision) throw new Problem(404, "This version is not on the host any more.");
+    if (!release) throw new Problem(404, "This version is not on the host any more.");
 
     return release;
   };
@@ -206,12 +207,9 @@ export const manageChannel = (
     // With hundreds of versions, a search in the list for each one would hold up the whole server.
     const paths = new Set(snapshot.paths);
     const isSigned = (revision: string) => paths.has(nameSignedFile(revision));
-    const releases = await runEach([...revisions], async (revision) => {
-      const release = parseRelease(await snapshot.read(`${revision}.json`, MOST_BYTES), id);
-
-      // A copied record can name the files of another version, which would then be here twice.
-      return release?.revision === revision ? release : null;
-    });
+    const releases = await runEach([...revisions], async (revision) =>
+      parseRecord(await snapshot.read(`${revision}.json`, MOST_BYTES), id, revision),
+    );
     const versions = releases
       .filter((release) => release !== null)
       .map((release) => ({ ...release, isSigned: isSigned(release.revision) }));
@@ -321,8 +319,8 @@ export const manageChannel = (
       const before = await readCurrent(snapshot);
       const after = giveShare(before, release, share);
 
-      // Another percentage is no new version for the host. But `quilm publish` starts a rollout without a check, so all devices wait for one.
-      if (share === 100 || !isSame(before.rollout, release)) await checkHost(snapshot, revision);
+      // `quilm publish` starts a rollout without a check, so each new device waits for one. A lower share has no new devices.
+      if (!isSame(before.rollout, release) || share > (before.rollout?.share ?? 0)) await checkHost(snapshot, revision);
       await runAlone(async () => {
         const latest = await storage.open();
 

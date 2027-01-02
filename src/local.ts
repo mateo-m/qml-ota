@@ -1,16 +1,7 @@
 import { existsSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
-import {
-  CURRENT,
-  REVISION,
-  endRollout,
-  giveShare,
-  isOff,
-  parseCurrent,
-  parseRelease,
-  writeCurrent,
-} from "./current.js";
+import { CURRENT, REVISION, endRollout, giveShare, isOff, parseCurrent, parseRecord, writeCurrent } from "./current.js";
 import { DEVICES, type Target, addDevice, parseDevices, readCode, removeDevice, writeDevices } from "./devices.js";
 import { replaceFile } from "./publish.js";
 
@@ -31,6 +22,18 @@ export const openLocalChannel = (folder: string) => {
   const readCurrent = () => parseCurrent(read(CURRENT), id);
   const readDevices = () => parseDevices(read(DEVICES), id);
 
+  const readTarget = (target: { readonly revision: string } | { readonly channel: string }): Target => {
+    if ("channel" in target) return target;
+
+    const { revision } = target;
+    // Another text could be a path to the version of another channel.
+    const release = REVISION.test(revision) ? parseRecord(read(`${revision}.json`), id, revision) : null;
+
+    if (!release) throw new Error(`There is no version ${revision} in ${folder}`);
+
+    return release;
+  };
+
   return {
     readCurrent,
     readDevices,
@@ -46,13 +49,10 @@ export const openLocalChannel = (folder: string) => {
     },
 
     assign: (code: string, target: { readonly revision: string } | { readonly channel: string }) => {
-      const release = "revision" in target ? parseRelease(read(`${target.revision}.json`), id) : null;
-
-      if ("revision" in target && !release) throw new Error(`There is no version ${target.revision} in ${folder}`);
-
-      const next: Target = release ?? (target as { readonly channel: string });
-
-      replaceFile(join(folder, DEVICES), writeDevices(id, addDevice(readDevices(), readCode(code), next)));
+      replaceFile(
+        join(folder, DEVICES),
+        writeDevices(id, addDevice(readDevices(), readCode(code), readTarget(target))),
+      );
     },
 
     remove: (code: string) =>

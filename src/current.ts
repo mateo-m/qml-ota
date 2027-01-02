@@ -55,6 +55,13 @@ export const readRelease = (value: unknown): Release | null => {
 export const parseRelease = (bytes: Uint8Array | null, id: string) =>
   readRelease(parseFile(bytes, id, MOST_CHARACTERS));
 
+/** The release in `<revision>.json`. A copied file can name another revision, and the devices would then get the files of that one. */
+export const parseRecord = (bytes: Uint8Array | null, id: string, revision: string) => {
+  const release = parseRelease(bytes, id);
+
+  return release?.revision === revision ? release : null;
+};
+
 const isShare = (value: unknown): value is number =>
   Number.isInteger(value) && Number(value) >= 1 && Number(value) <= 99;
 

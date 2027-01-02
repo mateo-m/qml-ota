@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { readAtMost } from "./answer.js";
 import { isChannel } from "./channel.js";
-import { CURRENT } from "./current.js";
+import { CURRENT, REVISION } from "./current.js";
 import { listRevision } from "./publish.js";
 import { runEach } from "./queue.js";
 
@@ -55,6 +55,9 @@ export const checkChannel = async ({ channelFolder, channel, revision, signal }:
   const checked = revision ?? rollout?.revision ?? live;
 
   if (!checked) throw new Error(`There is no ${CURRENT} in ${channelFolder}`);
+  // Another text could be a path to the version of another channel.
+  if (!REVISION.test(checked) || !existsSync(join(channelFolder, checked)))
+    throw new Error(`There is no version ${checked} in ${channelFolder}`);
 
   const compare = (path: string, expected: Uint8Array) => findProblem(channel + path, expected, signal ?? null);
 

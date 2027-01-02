@@ -14,6 +14,7 @@ import {
   writeCurrent,
   writeRelease,
 } from "./current.js";
+import { DEVICES, parseDevices } from "./devices.js";
 import { type AppFile, type LinkedApp, linkApp } from "./link.js";
 import { hasPrivateKey } from "./secret.js";
 import { createParts, signRelease } from "./sign.js";
@@ -192,9 +193,24 @@ export const publishUpdate = (update: Update): PublishedUpdate => {
   check("revision", revision, REVISION);
   if (isNothing({ version, revision })) throw new Error(`No update can have the revision ${revision}`);
 
-  const currentFile = join(channelFolder, CURRENT);
-  const before = parseCurrent(existsSync(currentFile) ? readFileSync(currentFile) : null, id);
+  const readFile = (name: string) => {
+    const path = join(channelFolder, name);
+
+    return existsSync(path) ? readFileSync(path) : null;
+  };
+
+  const before = parseCurrent(readFile(CURRENT), id);
   const current = share === 0 ? before : giveShare(before, { version, revision }, share);
+  const targets = [current.live, current.rollout, ...Object.values(parseDevices(readFile(DEVICES), id))];
+
+  for (const target of targets) {
+    if (!target || "channel" in target || target.revision !== revision || target.version === version) continue;
+
+    // The signature and the parts name one version number, and a launcher refuses them for another one.
+    throw new Error(
+      `Devices get these files as version ${target.version}. Publish them with that version, or with another revision`,
+    );
+  }
 
   if (files.some(({ bytes }) => hasPrivateKey(bytes))) {
     throw new Error("The files of the update include a private key");
@@ -231,7 +247,7 @@ export const publishUpdate = (update: Update): PublishedUpdate => {
 
   // `current.json` only knows the newest version. This copy keeps the version number of each revision, for the way back.
   writeFileSync(join(channelFolder, `${revision}.json`), writeRelease(id, release));
-  if (share > 0) writeFileSync(currentFile, writeCurrent(id, current));
+  if (share > 0) writeFileSync(join(channelFolder, CURRENT), writeCurrent(id, current));
 
   return {
     revision,

@@ -183,7 +183,7 @@ const createAgentServer = (host: AgentHost) => {
     "set_rollout",
     {
       title: "Give a version to a part of the devices",
-      description: `Starts a rollout, or changes its share. ${DANGER} The devices outside the share keep the live version. To finish, use make_live with the same revision. The first time, it downloads the whole version from the host like make_live.`,
+      description: `Starts a rollout, or changes its share. ${DANGER} The devices outside the share keep the live version. To finish, use make_live with the same revision. Like make_live, it first downloads the whole version from the host, except when the share gets lower.`,
       inputSchema: z.object({
         channel,
         revision,

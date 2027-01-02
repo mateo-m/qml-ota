@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runInThisContext } from "node:vm";
 
-import { checkChannel, publishUpdate } from "../src/index.js";
+import { type Update, checkChannel, createKeyPair, publishUpdate } from "../src/index.js";
+import { openLocalChannel } from "../src/local.js";
 import { manageChannel } from "../src/manage.js";
 import { createStorage } from "../src/storage.js";
 
@@ -36,13 +37,13 @@ let channelFolder: string;
 
 const readText = (name: string) => readFileSync(join(channelFolder, name), "utf8");
 
-const publish = (version: string, share?: number) => {
+const publish = (version: string, share?: number, changes: Partial<Update> = {}) => {
   const source = join(folder, version);
 
   mkdirSync(source, { recursive: true });
   writeFileSync(join(source, "Root.qml"), `import QtQuick 2.15\nItem { objectName: "${version}" }\n`);
 
-  return publishUpdate({ id: ID, version, entry: "Root.qml", source, channelFolder, share });
+  return publishUpdate({ id: ID, version, entry: "Root.qml", source, channelFolder, share, ...changes });
 };
 
 /** What a launcher with a code in this group opens first, and then. */
@@ -128,6 +129,46 @@ describe("a rollout in a folder", () => {
   });
 });
 
+describe("files that devices get under another version number", () => {
+  const { privateKey } = createKeyPair();
+
+  const readAll = () =>
+    new Map([...new Bun.Glob("**/*").scanSync(channelFolder)].sort().map((path) => [path, readText(path)]));
+
+  const again = (share: number, changes: Partial<Update> = {}) =>
+    publish("1.0.1", share, { version: "1.0.9", privateKeys: [privateKey], ...changes });
+
+  const expectRefused = (share: number) => {
+    const before = readAll();
+
+    expect(() => again(share)).toThrow("Devices get these files as version 1.0.1.");
+    expect(readAll()).toEqual(before);
+  };
+
+  test("stay as they are while they are live", () => {
+    publish("1.0.1", 100, { privateKeys: [privateKey] });
+    expectRefused(0);
+    expect(again(0, { revision: "0123456789abcdef" }).revision).toBe("0123456789abcdef");
+    expect(again(100).live?.version).toBe("1.0.9");
+  });
+
+  test("stay as they are during their rollout", () => {
+    publish("1.0.1", 10, { privateKeys: [privateKey] });
+    expectRefused(0);
+    again(20);
+    expect(JSON.parse(readText("current.json"))).toMatchObject({ rollout: { version: "1.0.9", share: 20 } });
+  });
+
+  test("stay as they are while a test device has them", () => {
+    const { revision } = publish("1.0.1", 0, { privateKeys: [privateKey] });
+
+    openLocalChannel(channelFolder).assign(CODE, { revision });
+    for (const share of [0, 10, 100]) expectRefused(share);
+    openLocalChannel(channelFolder).remove(CODE);
+    expect(again(0).revision).toBe(revision);
+  });
+});
+
 describe("quilm rollout", () => {
   test("changes the share, finishes and stops", () => {
     publish("1.0.1");
@@ -207,13 +248,23 @@ describe("quilm device", () => {
     ["a code that is not there", [CODE, "--remove"], `${CODE} is not a test device of this channel.`],
     ["a version that is not there", [CODE, "--revision", "0123456789abcdef"], "There is no version 0123456789abcdef"],
     ["a path as the version", [CODE, "--revision", "../other"], "There is no version ../other"],
+    [
+      "the version of another channel",
+      [CODE, "--revision", "../beta/0123456789abcdef"],
+      "There is no version ../beta/",
+    ],
+    ["a record of another version", [CODE, "--revision", "fedcba9876543210"], "There is no version fedcba9876543210"],
     ["an address that no launcher accepts", [CODE, "--address", "http://example.com/a/"], "No launcher accepts this"],
     ["a code alone", [CODE], "Usage:"],
     ["a version without a code", ["--revision", "0123456789abcdef"], "Usage:"],
     ["two targets", [CODE, "--revision", "0123456789abcdef", "--remove"], "Usage:"],
     ["two codes", [CODE, CODE, "--remove"], "Usage:"],
   ])("refuses %s", (_, args, message) => {
-    publish("1.0.1");
+    publish("1.0.1", 0, { channelFolder: join(channelFolder, "../beta"), revision: "0123456789abcdef" });
+
+    const { revision } = publish("1.0.1");
+
+    cpSync(join(channelFolder, `${revision}.json`), join(channelFolder, "fedcba9876543210.json"));
 
     const { exitCode, text } = run("device", ...args);
 
@@ -280,13 +331,11 @@ describe("a channel with its host", () => {
     expect(await read()).toMatchObject({ live: "1.0.1", rollout: ["1.0.2", 10], served: { status: "same" } });
     expect(asked).toContain(`/clock/${revision}/Root.qml`);
 
-    asked = [];
-    await channel.makeLive(revision, 50);
-    // The devices have it already, so this does not download it again.
-    expect(asked).toEqual([]);
-    expect(await read()).toMatchObject({ rollout: ["1.0.2", 50] });
-    await channel.makeLive(revision, 100);
-    expect(asked).toContain(`/clock/${revision}/Root.qml`);
+    for (const share of [50, 100]) {
+      asked = [];
+      await channel.makeLive(revision, share);
+      expect(asked).toContain(`/clock/${revision}/Root.qml`);
+    }
     expect(await read()).toMatchObject({ live: "1.0.2", rollout: null });
     await expect(channel.stopRollout()).rejects.toThrow("This channel has no rollout.");
 
@@ -297,14 +346,18 @@ describe("a channel with its host", () => {
     await expect(channel.makeLive(third, 0)).rejects.toThrow("The share must be");
   });
 
-  test("does not give a rollout to all devices when the host does not serve it", async () => {
+  test("does not give a rollout to more devices when the host does not serve it", async () => {
     publish("1.0.1");
 
     const { revision } = publish("1.0.2", 10);
 
     server.reload({ fetch: () => new Response("", { status: 404 }) });
-    await expect(open().makeLive(revision, 100)).rejects.toThrow("The host does not serve all files");
+    for (const share of [11, 100])
+      await expect(open().makeLive(revision, share)).rejects.toThrow("The host does not serve all files");
     expect(JSON.parse(readText("current.json"))).toMatchObject({ version: "1.0.1", rollout: { share: 10 } });
+    // No device gets the files because of a lower share.
+    await open().makeLive(revision, 5);
+    expect(JSON.parse(readText("current.json"))).toMatchObject({ rollout: { share: 5 } });
   });
 
   test("turns off a rollout without a live version, with both ways", async () => {
@@ -416,6 +469,10 @@ describe("a channel with its host", () => {
     rmSync(join(channelFolder, "current.json"));
     expect(await check(third)).toEqual({ revision: third, isCurrent: false });
     await expect(check()).rejects.toThrow("There is no current.json");
+
+    publish("1.0.1", 0, { channelFolder: join(channelFolder, "../beta") });
+    for (const wrong of [`../beta/${first}`, "0123456789abcdef", ""])
+      await expect(check(wrong)).rejects.toThrow(/^There is no (version|current.json)/);
   });
 });
 

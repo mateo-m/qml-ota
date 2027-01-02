@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { pathToFileURL } from "node:url";
 
+import { CURRENT, readRelease, writeRelease } from "./current.js";
 import { qmlFolder } from "./index.js";
 import { nameSignedFile } from "./publish.js";
 
@@ -112,6 +113,19 @@ const launch = async (runner: string, options: Launch, name: string, publicKeys:
   };
 };
 
+/** An older publisher wrote no record of each revision, and then only `current.json` can name this one. */
+const findRecord = (channelFolder: string, revision: string) => {
+  for (const name of [`${revision}.json`, CURRENT]) {
+    const path = join(channelFolder, name);
+    const file = existsSync(path) ? (JSON.parse(readFileSync(path, "utf8")) as { readonly id: string }) : null;
+    const release = readRelease(file);
+
+    if (file && release?.revision === revision) return { id: file.id, release };
+  }
+
+  throw new Error(`There is no ${revision}.json in ${channelFolder}. Publish this version again`);
+};
+
 /**
  * Opens the signed update and the same files without a signature in Qt, and compares them.
  * It gives the lines to show, and it throws when only the signed update does not open.
@@ -130,14 +144,19 @@ export const openSignedUpdate = async (channelFolder: string, revision: string):
     signatures: object;
     files: { name: string }[];
   };
-  const { id } = JSON.parse(readFileSync(join(channelFolder, `${revision}.json`), "utf8")) as { id: string };
+  const { id, release } = findRecord(channelFolder, revision);
   const entry = files.at(-1)?.name ?? "";
   const folder = mkdtempSync(join(tmpdir(), "quilm-check-"));
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
     fetch: async ({ url }) => {
-      const file = Bun.file(join(channelFolder, new URL(url).pathname.replace("/channel/", "")));
+      const name = new URL(url).pathname.replace("/channel/", "");
+
+      // The one of the channel can name another version than this one.
+      if (name === CURRENT) return new Response(writeRelease(id, release));
+
+      const file = Bun.file(join(channelFolder, name));
 
       return (await file.exists()) ? new Response(file) : new Response("Not found", { status: 404 });
     },

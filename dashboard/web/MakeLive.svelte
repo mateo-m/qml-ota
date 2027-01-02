@@ -39,7 +39,7 @@
 
 <Form
   {action}
-  sending={isInRollout && isPart ? "Changing rollout" : "Checking all files"}
+  sending="Checking all files"
   mutation={makeLive}
   send={(values) =>
     makeLive.mutate(
