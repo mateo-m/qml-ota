@@ -106,7 +106,12 @@
     locked.find(({ slug }) => slug === place.organization) ?? (organization ? undefined : locked[0]),
   )}
   {#if closed}
-    <Locked slug={closed.slug} name={closed.name} other={organization} />
+    <Locked
+      slug={closed.slug}
+      name={closed.name}
+      others={organization ? [organization] : locked.filter(({ slug }) => slug !== closed.slug)}
+      isOpenElsewhere={organization !== undefined}
+    />
   {:else if !organization}
     <Centered title="You are not in an organization">
       <p>Ask an admin of your organization for an invitation.</p>

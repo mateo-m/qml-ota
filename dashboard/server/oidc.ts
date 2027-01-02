@@ -147,6 +147,9 @@ const verify = async (token: string, keys: JSONWebKeySet, checks: JWTVerifyOptio
   }
 };
 
+/** OAuth encodes both parts of the login as a form does, so a space is a plus. */
+const encodeForm = (text: string) => new URLSearchParams([["", text]]).toString().slice(1);
+
 /** Trades the code for the signed statement of the provider about the person, and checks it. */
 export const readPerson = async (
   outside: Outside,
@@ -163,7 +166,7 @@ export const readPerson = async (
     code_verifier: verifier,
     ...(takesSecretInBody && { client_id: clientId, client_secret: clientSecret }),
   });
-  const login = [clientId, clientSecret].map(encodeURIComponent).join(":");
+  const login = [clientId, clientSecret].map(encodeForm).join(":");
   const answer = await ask(outside, tokenUrl, {
     method: "POST",
     headers: {

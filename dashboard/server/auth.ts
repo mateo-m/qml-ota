@@ -11,7 +11,7 @@ import { organization } from "better-auth/plugins/organization";
 import { PASSWORD } from "../shared/limits.ts";
 import { AGENT_PATH, READ, STAY, WRITE } from "../../src/access.js";
 import { endImpersonations } from "./accounts.ts";
-import { disconnectApps, findConnection, SSO_CLAIM } from "./apps.ts";
+import { CONNECTION_CLAIM, disconnectApps, findConnection } from "./apps.ts";
 import type { Database } from "./database.ts";
 import { logAccount } from "./log.ts";
 import type { Outside } from "./outside.ts";
@@ -187,7 +187,7 @@ export const createAuth = ({ database, url, secret, vault, outside }: Options) =
           {
             claims: {
               accessToken: ({ client, user }) => ({
-                [SSO_CLAIM]: user && findConnection(database, client.clientId, user.id)?.user.ssoOrganizationId,
+                [CONNECTION_CLAIM]: user && findConnection(database, client.clientId, user.id)?.id,
               }),
             },
           },

@@ -182,17 +182,26 @@ export const createSsoSignIn = ({ database, vault, outside, url }: Options) => {
     );
   };
 
+  type LinkOptions = {
+    /** What has to happen at the same moment, before the rest. */
+    readonly first?: readonly { readonly run: () => unknown }[];
+    /** Someone else with the same address can come back from the provider at the same moment. */
+    readonly isOnlyLink?: boolean;
+  };
+
   /**
    * Connects the person at the provider with the account, and lets it join. Answers whether it did, because the
    * settings can change while the provider is asked, and someone else can connect that person.
    */
   const link = async (
-    { organizationId, version, role }: Settings,
+    settings: Settings,
     subject: string,
-    { id: userId, email }: { readonly id: string; readonly email: string },
+    person: { readonly id: string; readonly email: string },
     actor: Actor,
-    first: readonly { readonly run: () => unknown }[] = [],
-  ) => {
+    { first = [], isOnlyLink = false }: LinkOptions = {},
+  ): Promise<boolean> => {
+    const { organizationId, version, role } = settings;
+    const { id: userId, email } = person;
     const isMember = (await readRole(organizationId, userId)) !== undefined;
     const membership = database
       .select({ id: member.id })
@@ -207,6 +216,8 @@ export const createSsoSignIn = ({ database, vault, outside, url }: Options) => {
       .from(ssoLink)
       .where(and(eq(ssoLink.organizationId, organizationId), eq(ssoLink.subject, subject), ne(ssoLink.userId, userId)));
 
+    const anyLink = database.select({ id: ssoLink.userId }).from(ssoLink).where(eq(ssoLink.userId, userId));
+
     const isLinked = await runTogether(
       database,
       [
@@ -214,13 +225,7 @@ export const createSsoSignIn = ({ database, vault, outside, url }: Options) => {
         database.insert(ssoLink).values({ organizationId, subject, userId }).onConflictDoNothing(),
         ...(isMember
           ? []
-          : [
-              // Two tabs that come back at the same moment get the same id, so only one of them adds the person.
-              database
-                .insert(member)
-                .values({ id: `${organizationId}.${userId}`, organizationId, userId, role })
-                .onConflictDoNothing(),
-            ]),
+          : [database.insert(member).values({ id: crypto.randomUUID(), organizationId, userId, role })]),
         database.update(invitation).set({ status: "canceled" }).where(invited),
       ],
       database
@@ -229,13 +234,19 @@ export const createSsoSignIn = ({ database, vault, outside, url }: Options) => {
         .where(
           and(
             isCurrent(organizationId, version),
-            isMember ? exists(membership) : eq(sso.role, role),
+            isMember ? exists(membership) : and(eq(sso.role, role), notExists(membership)),
             notExists(isOfOther),
+            isOnlyLink ? notExists(anyLink) : undefined,
           ),
         ),
     );
 
-    if (!isLinked) return false;
+    if (!isLinked) {
+      // They joined in the meantime, with an invitation or in another tab.
+      const isMemberNow = !isMember && (await readRole(organizationId, userId)) !== undefined;
+
+      return isMemberNow && link(settings, subject, person, actor, { first, isOnlyLink });
+    }
 
     for (const { role } of invitations) {
       logOrganization(database, {
@@ -349,14 +360,21 @@ export const createSsoSignIn = ({ database, vault, outside, url }: Options) => {
     if (!known) {
       const person = { id: crypto.randomUUID(), name: readName(name, email), email };
 
-      const isLinked = await link(settings, subject, person, { person: person.name, email, ...visitor }, [
-        database.insert(user).values({ ...person, role: "user" }),
-      ]);
+      const isLinked = await link(
+        settings,
+        subject,
+        person,
+        { person: person.name, email, ...visitor },
+        {
+          first: [database.insert(user).values({ ...person, role: "user" })],
+        },
+      );
 
       return isLinked ? signIn(ctx, person.id, settings) : "expired";
     }
     if (linked || (await canLinkAgain(known, settings))) {
-      const isLinked = await link(settings, subject, known, { person: known.name, email: known.email, ...visitor });
+      const actor = { person: known.name, email: known.email, ...visitor };
+      const isLinked = await link(settings, subject, known, actor, { isOnlyLink: !linked });
 
       return isLinked ? signIn(ctx, known.id, settings) : "expired";
     }
@@ -389,10 +407,16 @@ export const createSsoSignIn = ({ database, vault, outside, url }: Options) => {
   };
 
   /** Someone outside an organization does not learn that it exists. */
-  const findOwn = async (userId: string, slug: string) => {
+  const findOwn = async (userId: string, slug: string, ssoOrganizationId: string | null = null) => {
     const [found] = await selectProved()
       .innerJoin(member, and(eq(member.organizationId, sso.organizationId), eq(member.userId, userId)))
-      .where(and(eq(organization.slug, slug), isNotNull(sso.provedDomain)));
+      .where(
+        and(
+          eq(organization.slug, slug),
+          isNotNull(sso.provedDomain),
+          ssoOrganizationId === null ? undefined : eq(organization.id, ssoOrganizationId),
+        ),
+      );
 
     return found;
   };
@@ -458,10 +482,14 @@ export const createSsoSignIn = ({ database, vault, outside, url }: Options) => {
           /** A member can name their organization, because their address here can have another domain. */
           readonly organization?: unknown;
         };
-        const current = typeof wanted === "string" ? (await getSessionFromCtx(ctx))?.user : undefined;
+        const opened = typeof wanted === "string" ? await getSessionFromCtx(ctx) : null;
+        const current = opened?.user;
+        const scope = opened?.session as Partial<typeof session.$inferSelect> | undefined;
         const address = current?.email ?? (typeof email === "string" ? email : "");
         const domain = getEmailDomain(address);
-        const found = current ? await findOwn(current.id, String(wanted)) : domain && (await findByDomain(domain));
+        const found = current
+          ? await findOwn(current.id, String(wanted), scope?.ssoOrganizationId)
+          : domain && (await findByDomain(domain));
 
         if (!found) {
           throw new APIError("NOT_FOUND", {
@@ -545,13 +573,15 @@ export const createSsoSignIn = ({ database, vault, outside, url }: Options) => {
           actor,
           // They showed both, so the organization opens without another way through the provider.
           isRequired && !isExempt
-            ? [
-                database
-                  .update(session)
-                  .set({ ssoOrganizationId: organizationId })
-                  .where(eq(session.id, current.session.id)),
-              ]
-            : [],
+            ? {
+                first: [
+                  database
+                    .update(session)
+                    .set({ ssoOrganizationId: organizationId })
+                    .where(eq(session.id, current.session.id)),
+                ],
+              }
+            : {},
         );
 
         if (!isLinked) throw createTooLate();

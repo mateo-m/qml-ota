@@ -5,7 +5,7 @@ import { type AgentHost, answerAgent } from "../../src/mcp.js";
 import { Problem } from "../../src/problem.js";
 import { version } from "../../package.json" with { type: "json" };
 import type { Ability, Role } from "../shared/permissions.ts";
-import { findConnection, SSO_CLAIM } from "./apps.ts";
+import { CONNECTION_CLAIM, findConnection } from "./apps.ts";
 import { type Auth, DISCOVERY_PATHS } from "./auth.ts";
 import type { Channel } from "./channel.ts";
 import type { Database } from "./database.ts";
@@ -36,14 +36,14 @@ export const createAgent = ({ auth, database, url, listChannels, findChannel }: 
   const createHost = (
     clientId: string,
     userId: string,
-    granted: { readonly scopes: readonly string[]; readonly ssoOrganizationId: unknown },
+    granted: { readonly scopes: readonly string[]; readonly connectionId: unknown },
     visitor: Visitor,
   ) => {
     /** The person can lose their rights or disconnect the app while a change waits, so each step asks again. */
     const open = () => {
       const connection = findConnection(database, clientId, userId);
 
-      if (!connection || connection.user.ssoOrganizationId !== granted.ssoOrganizationId) return null;
+      if (!connection || connection.id !== granted.connectionId) return null;
 
       const { user, person, email, app, scopes } = connection;
 
@@ -121,8 +121,8 @@ export const createAgent = ({ auth, database, url, listChannels, findChannel }: 
   return (request: Request, visitor: Visitor) => {
     const answer = requireMcpAuth(
       auth,
-      (request, { sub = "", azp, scope, [SSO_CLAIM]: ssoOrganizationId = null }) => {
-        const granted = { scopes: String(scope).split(" "), ssoOrganizationId };
+      (request, { sub = "", azp, scope, [CONNECTION_CLAIM]: connectionId }) => {
+        const granted = { scopes: String(scope).split(" "), connectionId };
         const host = createHost(String(azp), sub, granted, visitor);
 
         // The app asks the person again after this answer.

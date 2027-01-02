@@ -394,6 +394,32 @@ describe("a webhook", () => {
     expect(await list(id)).toMatchObject([{ status: "failed" }]);
   });
 
+  test("does not get it later either when the webhook is on again before the result", async () => {
+    const { id } = await add();
+    const held = Promise.withResolvers<void>();
+
+    receiver.setAnswer(async () => {
+      await held.promise;
+
+      return new Response(null, { status: 500 });
+    });
+    await dashboard.upload("1.0.1");
+    await receiver.waitFor(1);
+    for (const isOn of [false, true]) await dashboard.owner.send("PUT", `${PATH}/${id}/on`, { isOn });
+    held.resolve();
+    expect(await waitForStatus(id, "failed")).toMatchObject({ problem: "Someone turned the webhook off." });
+  });
+
+  test("ends a message whose server stopped while the webhook went off and on", async () => {
+    const { id } = await add();
+    const lost = { id: "msg_lost", webhookId: id, event: "version.live", body: "{}", nextAt: new Date(0) } as const;
+
+    await dashboard.database.insert(delivery).values({ ...lost, status: "ending" });
+    await dashboard.webhooks.deliverDue();
+    expect(receiver.received).toHaveLength(0);
+    expect(await list(id)).toMatchObject([{ status: "failed", problem: "Someone turned the webhook off." }]);
+  });
+
   test("shows a message that arrived after someone turned it off", async () => {
     const { id } = await add();
     const held = Promise.withResolvers<void>();
@@ -493,6 +519,57 @@ describe("a webhook", () => {
     expect(dashboard.database.select().from(delivery).all().length).toBeLessThanOrEqual(MOST_DELIVERIES + 1);
   });
 
+  test("keeps only the last deliveries also while there is always more to send", async () => {
+    const { id } = await add();
+    const row = { webhookId: id, event: "version.live", body: "{}", nextAt: new Date(0) } as const;
+    const held = Promise.withResolvers<void>();
+
+    await dashboard.database.insert(delivery).values([
+      ...Array.from({ length: MOST_DELIVERIES + 5 }, (_, index) => ({
+        ...row,
+        id: `msg_old_${index}`,
+        status: "delivered" as const,
+        createdAt: new Date(index),
+      })),
+      ...["msg_a", "msg_b"].map((id) => ({ ...row, id, status: "waiting" as const })),
+    ]);
+    receiver.setAnswer(async () => {
+      if (receiver.received.length > 1) await held.promise;
+
+      return new Response("ok");
+    });
+
+    const run = dashboard.webhooks.deliverDue();
+
+    await receiver.waitFor(2);
+
+    const rows = dashboard.database.select().from(delivery).all().length;
+
+    held.resolve();
+    await run;
+    expect(rows).toBe(MOST_DELIVERIES + 1);
+  });
+
+  test("gets its message also when someone deletes another webhook at that moment", async () => {
+    const { id } = await add();
+
+    await add();
+
+    const insert = dashboard.database.insert.bind(dashboard.database);
+
+    dashboard.database.insert = (table) => {
+      if (Object.is(table, delivery)) {
+        dashboard.database.insert = insert;
+        dashboard.database.delete(webhook).where(eq(webhook.id, id)).run();
+      }
+
+      return insert(table);
+    };
+    await dashboard.upload("1.0.1");
+    await receiver.waitFor(1);
+    expect(receiver.received).toHaveLength(1);
+  });
+
   test("keeps the last deliveries also when many are from the same moment", async () => {
     const { id } = await add();
     const createdAt = new Date(Date.now() - 1000);
@@ -530,6 +607,20 @@ describe("a webhook", () => {
     expect(message.headers.get("webhook-signature")?.split(" ")).toEqual(
       secrets.map((secret) => sign(secret, message)),
     );
+  });
+
+  test("ends no old secret early when someone replaces it many times", async () => {
+    const { id, secret } = await add();
+    const replace = async () => (await dashboard.owner.send("POST", `${PATH}/${id}/secret`)).status;
+
+    for (let times = 0; times < 10; times++) expect(await replace()).toBe(200);
+    expect(await replace()).toBe(409);
+    await dashboard.owner.send("POST", `${PATH}/${id}/deliveries`);
+
+    const [message] = receiver.received;
+
+    if (!message) throw new Error("There is no message.");
+    expect(message.headers.get("webhook-signature")?.split(" ").at(-1)).toBe(sign(secret, message));
   });
 
   test("gives only one new secret when two people replace it at the same moment", async () => {

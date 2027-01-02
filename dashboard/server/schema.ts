@@ -443,7 +443,7 @@ export const delivery = sqliteTable(
       .references(() => webhook.id, { onDelete: "cascade" }),
     event: text("event").$type<DeliveredEvent>().notNull(),
     body: text("body").notNull(),
-    status: text("status", { enum: ["waiting", "sending", "delivered", "failed"] }).notNull(),
+    status: text("status", { enum: ["waiting", "sending", "ending", "delivered", "failed"] }).notNull(),
     attempts: integer("attempts").notNull().default(0),
     /** When to send it. While it is sent, this is when the server gives up on that attempt. */
     nextAt: time("next_at").notNull(),

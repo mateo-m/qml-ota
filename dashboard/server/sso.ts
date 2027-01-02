@@ -1,15 +1,15 @@
-import { and, eq, exists, isNotNull, ne, notExists, type SQL } from "drizzle-orm";
+import { and, eq, exists, isNotNull, notExists, type SQL } from "drizzle-orm";
 
 import { Problem } from "../../src/problem.js";
 import { BUILT_IN } from "../shared/permissions.ts";
-import { TOKENS } from "./apps.ts";
+import { endSso } from "./apps.ts";
 import { type Database, runTogether } from "./database.ts";
 import { logOrganization } from "./log.ts";
 import { discover } from "./oidc.ts";
 import { hasPeople } from "./organizations.ts";
 import type { Outside } from "./outside.ts";
 import { checkGiven, type Viewer as Member } from "./roles.ts";
-import { oauthConsent, organization, organizationRole, session, sso, ssoLink } from "./schema.ts";
+import { organization, organizationRole, sso } from "./schema.ts";
 import type { Vault } from "./vault.ts";
 
 export const SSO_PURPOSE = "client secret";
@@ -74,37 +74,6 @@ export const createSso = ({ database, vault, outside, authUrl }: Options) => {
 
     return found;
   };
-
-  /** What the old provider said about people does not count for the next one. */
-  const endSignIns = (organizationId: string, actingSessionId?: string) => [
-    database.delete(ssoLink).where(eq(ssoLink.organizationId, organizationId)),
-    // An app renews its access with its tokens alone, so they would come back with the next consent.
-    ...TOKENS.map((table) =>
-      database.delete(table).where(
-        exists(
-          database
-            .select({ id: oauthConsent.id })
-            .from(oauthConsent)
-            .where(
-              and(
-                eq(oauthConsent.ssoOrganizationId, organizationId),
-                eq(oauthConsent.clientId, table.clientId),
-                eq(oauthConsent.userId, table.userId),
-              ),
-            ),
-        ),
-      ),
-    ),
-    database.delete(oauthConsent).where(eq(oauthConsent.ssoOrganizationId, organizationId)),
-    database
-      .delete(session)
-      .where(
-        and(
-          eq(session.ssoOrganizationId, organizationId),
-          actingSessionId === undefined ? undefined : ne(session.id, actingSessionId),
-        ),
-      ),
-  ];
 
   return {
     read: async (viewer: Viewer, slug: string) => {
@@ -183,7 +152,7 @@ export const createSso = ({ database, vault, outside, authUrl }: Options) => {
           before
             ? database.update(sso).set(kept).where(eq(sso.organizationId, organizationId))
             : database.insert(sso).values({ organizationId, clientSecret: "", proof: "", version: "", ...kept }),
-          ...(isSameClient && isSameDomain ? [] : endSignIns(organizationId, sessionId)),
+          ...(isSameClient && isSameDomain ? [] : endSso(database, organizationId, sessionId)),
         ],
         database
           .select({ id: organization.id })
@@ -250,7 +219,7 @@ export const createSso = ({ database, vault, outside, authUrl }: Options) => {
                   .update(sso)
                   .set({ provedDomain: null, isRequired: false, proof: createRandom(), version: crypto.randomUUID() })
                   .where(eq(sso.organizationId, other.organizationId)),
-                ...endSignIns(other.organizationId),
+                ...endSso(database, other.organizationId),
               ]
             : []),
           database.update(sso).set({ provedDomain: domain }).where(isSame),
@@ -304,7 +273,7 @@ export const createSso = ({ database, vault, outside, authUrl }: Options) => {
 
       await runTogether(database, [
         database.delete(sso).where(eq(sso.organizationId, organizationId)),
-        ...endSignIns(organizationId, sessionId),
+        ...endSso(database, organizationId, sessionId),
       ]);
       logOrganization(database, {
         organizationId,

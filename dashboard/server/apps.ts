@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull, like, lte, notExists, notLike } from "drizzle-orm";
+import { and, desc, eq, exists, isNull, like, lte, ne, notExists, notLike } from "drizzle-orm";
 
 import { WRITE } from "../../src/access.js";
 import type { Database } from "./database.ts";
@@ -9,6 +9,8 @@ import {
   oauthClient,
   oauthConsent,
   oauthRefreshToken,
+  session,
+  ssoLink,
   user,
   verification,
 } from "./schema.ts";
@@ -59,15 +61,16 @@ export const listApps = (database: Database, viewer: Viewer) =>
     }));
 
 /**
- * An app keeps its access token until the token ends, and nobody can take it back. So the token says which organization
- * it was for, and opens nothing when the person decides something else in the meantime.
+ * An app keeps its access token until the token ends, and nobody can take it back. So the token names the connection it
+ * was for, and opens nothing when the person ends that one, also when they connect the app again.
  */
-export const SSO_CLAIM = "quilm_sso";
+export const CONNECTION_CLAIM = "quilm_connection";
 
 /** The person that an app works for, as long as they keep it connected and nobody blocks them. */
 export const findConnection = (database: Database, clientId: string, userId: string) => {
   const found = database
     .select({
+      id: oauthConsent.id,
       app: oauthClient.name,
       scopes: oauthConsent.scopes,
       person: user.name,
@@ -84,13 +87,44 @@ export const findConnection = (database: Database, clientId: string, userId: str
 
   if (!found || found.isBlocked) return null;
 
-  const { app, scopes, person, email, role, ssoOrganizationId } = found;
+  const { id, app, scopes, person, email, role, ssoOrganizationId } = found;
   const isAdmin = role === "admin" && ssoOrganizationId === null;
 
-  return { user: { id: userId, isAdmin, ssoOrganizationId }, person, email, app: getName(app), scopes };
+  return { id, user: { id: userId, isAdmin, ssoOrganizationId }, person, email, app: getName(app), scopes };
 };
 
-export const TOKENS = [oauthAccessToken, oauthRefreshToken] as const;
+const TOKENS = [oauthAccessToken, oauthRefreshToken] as const;
+
+/** Ends all that people opened through the provider of an organization. */
+export const endSso = (database: Database, organizationId: string, actingSessionId?: string) => [
+  database.delete(ssoLink).where(eq(ssoLink.organizationId, organizationId)),
+  // An app renews its access with its tokens alone, so they would come back with the next consent.
+  ...TOKENS.map((table) =>
+    database.delete(table).where(
+      exists(
+        database
+          .select({ id: oauthConsent.id })
+          .from(oauthConsent)
+          .where(
+            and(
+              eq(oauthConsent.ssoOrganizationId, organizationId),
+              eq(oauthConsent.clientId, table.clientId),
+              eq(oauthConsent.userId, table.userId),
+            ),
+          ),
+      ),
+    ),
+  ),
+  database.delete(oauthConsent).where(eq(oauthConsent.ssoOrganizationId, organizationId)),
+  database
+    .delete(session)
+    .where(
+      and(
+        eq(session.ssoOrganizationId, organizationId),
+        actingSessionId === undefined ? undefined : ne(session.id, actingSessionId),
+      ),
+    ),
+];
 
 /** Finds the connection when the app opens now what it opens after the next decision. */
 export const selectSameReach = (database: Database, clientId: string, { id, ssoOrganizationId }: Viewer) =>
@@ -153,10 +187,16 @@ export const endOtherAccess = (
   ),
 ];
 
-export const setConsentOrganization = (database: Database, clientId: string, { id, ssoOrganizationId }: Viewer) =>
+/** With another reach it is another connection, so the access tokens from before open nothing. */
+export const setConsentOrganization = (
+  database: Database,
+  clientId: string,
+  { id, ssoOrganizationId }: Viewer,
+  isSameReach: boolean,
+) =>
   database
     .update(oauthConsent)
-    .set({ ssoOrganizationId })
+    .set({ ssoOrganizationId, ...(!isSameReach && { id: crypto.randomUUID() }) })
     .where(and(eq(oauthConsent.clientId, clientId), eq(oauthConsent.userId, id)));
 
 const disconnect = (database: Database, userId: string, clientId?: string) =>

@@ -11,11 +11,12 @@
   type Props = {
     slug: string;
     name: string;
-    /** One that is open now. */
-    other: { readonly slug: string; readonly name: string } | undefined;
+    /** One that is open now, or the other ones that open only through their provider. */
+    others: readonly { readonly slug: string; readonly name: string }[];
+    isOpenElsewhere: boolean;
   };
 
-  const { slug, name, other }: Props = $props();
+  const { slug, name, others, isOpenElsewhere }: Props = $props();
 
   const start = createMutation(() => startSsoMutation);
 </script>
@@ -29,9 +30,8 @@
   >
     <p>{name} opens only with single sign-on.</p>
   </Form>
-  {#if other}
+  {#each others as other (other.slug)}
     <a class="button" href={getPlace(other.slug)}>Open {other.name}</a>
-  {:else}
-    <SignOut />
-  {/if}
+  {/each}
+  {#if !isOpenElsewhere}<SignOut />{/if}
 </Centered>

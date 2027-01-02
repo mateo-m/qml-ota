@@ -2,6 +2,7 @@ import { and, asc, count, eq, inArray, isNotNull, isNull, ne, notExists, or } fr
 
 import { Problem } from "../../src/problem.js";
 import { BUILT_IN, canGive, type Role } from "../shared/permissions.ts";
+import { endSso } from "./apps.ts";
 import type { Database } from "./database.ts";
 import { listInvitations } from "./invitations.ts";
 import { type Actor, logOrganization, logServer } from "./log.ts";
@@ -221,7 +222,11 @@ export const deleteOrganization = (database: Database, actor: Actor, slug: strin
     .all()
     .map(({ id }) => id);
 
-  database.delete(organization).where(eq(organization.id, found.id)).run();
-  removeUsersWithoutOrganization(database, people);
+  database.transaction(() => {
+    // Someone who is in another organization too keeps their account, but not what the provider of this one opened.
+    for (const statement of endSso(database, found.id)) statement.run();
+    database.delete(organization).where(eq(organization.id, found.id)).run();
+    removeUsersWithoutOrganization(database, people);
+  });
   logServer(database, { action: "organization-deleted", subject: found.name, ...actor });
 };

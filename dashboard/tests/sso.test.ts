@@ -655,6 +655,15 @@ describe("the answer of the provider", () => {
     await expectRefusal("email", { email: undefined });
   });
 
+  test("comes after a login that is encoded as OAuth says", async () => {
+    await setUp();
+    await signIn(dashboard.openBrowser());
+
+    const login = provider.asked.flatMap(({ headers }) => headers.get("authorization") ?? []);
+
+    expect(login).toEqual([`Basic ${btoa("quilm:the+secret+of+the+provider")}`]);
+  });
+
   test("can leave out whether the address is verified, as the one of Microsoft does", async () => {
     expect(await signIn(dashboard.openBrowser(), { email_verified: undefined })).toBe("done");
     expect(await signIn(dashboard.openBrowser(), { email_verified: "true" })).toBe("done");
@@ -841,6 +850,28 @@ describe("someone who has an account", () => {
     expect(await getSlugs(browser)).toEqual(["acme", "globex"]);
     expect((await browser.send("POST", "/api/auth/sso/link", {})).status).toBe(410);
     await openAda();
+  });
+
+  test("has one place when they join another way at the same moment", async () => {
+    const ada = await dashboard.createPerson("member", "ada", "globex");
+
+    await setUp();
+
+    const organizationId = await getAcme();
+    const userId = findUser(ADA.email)?.id ?? "";
+
+    expect(await signIn(ada)).toBe("confirm");
+    interrupt(ssoLink, () =>
+      dashboard.database.insert(member).values({ id: "1", organizationId, userId, role: "admin" }).run(),
+    );
+    expect((await ada.send("POST", "/api/auth/sso/link", {})).status).toBe(200);
+    expect(
+      dashboard.database
+        .select({ role: member.role })
+        .from(member)
+        .where(and(eq(member.organizationId, organizationId), eq(member.userId, userId)))
+        .all(),
+    ).toEqual([{ role: "admin" }]);
   });
 
   test("can say no", async () => {
@@ -1265,6 +1296,26 @@ describe("an app that was connected with single sign-on", () => {
     expect((await renew(id, next)).access_token).toBeUndefined();
   });
 
+  test("gets nothing more from a token after the person ended the connection and connects the app again", async () => {
+    const { id, token } = await connectApp(inside);
+    const [consent] = await dashboard.database.select().from(oauthConsent);
+
+    expect((await askAgent(token)).status).toBe(200);
+    expect((await inside.send("DELETE", `/api/apps/${consent?.id}`)).ok).toBe(true);
+
+    const next = await connectApp(inside, id);
+
+    expect((await askAgent(next.token)).status).toBe(200);
+    expect((await askAgent(token)).status).toBe(401);
+  });
+
+  test("keeps its token when the person connects it again", async () => {
+    const { id, token } = await connectApp(inside);
+
+    await connectApp(inside, id);
+    expect((await askAgent(token)).status).toBe(200);
+  });
+
   test("shows and ends only the apps of this organization", async () => {
     const whole = await connectApp(ada);
 
@@ -1455,6 +1506,22 @@ describe("only single sign-on", () => {
     }
   });
 
+  test("tells a session of one organization nothing about the others of the person", async () => {
+    const ada = await createAda();
+    const other = "/api/organizations/globex/sso";
+
+    await setUp();
+    expect((await save({ domain: "example.org" }, dashboard.owner, other)).status).toBe(204);
+    expect((await prove(dashboard.owner, other)).status).toBe(204);
+    await connectAda(ada);
+    expect((await startFor(ada, "globex")).status).toBe(200);
+
+    const inside = await openAda();
+
+    expect((await startFor(inside, "acme")).status).toBe(200);
+    expect((await startFor(inside, "globex")).status).toBe(404);
+  });
+
   test("hides the pictures of the people, but not the one of the organization", async () => {
     const ada = await createAda();
     const bob = await dashboard.createPerson("member", "bob");
@@ -1504,6 +1571,25 @@ describe("after a change of the provider", () => {
     expect(dashboard.database.select().from(user).all()).toHaveLength(2);
   });
 
+  test("only one of two people with the same address gets the account", async () => {
+    await setUp();
+    await openAda();
+    await save({ clientId: "other" });
+    await save();
+
+    const organizationId = await getAcme();
+    const userId = findUser(ADA.email)?.id ?? "";
+
+    interrupt(ssoLink, () =>
+      dashboard.database.insert(ssoLink).values({ organizationId, subject: "first-1", userId }).run(),
+    );
+    expect(await signIn(dashboard.openBrowser(), { sub: "second-1" })).toBe("expired");
+    expect(dashboard.database.select({ subject: ssoLink.subject }).from(ssoLink).all()).toEqual([
+      { subject: "first-1" },
+    ]);
+    expect(await signIn(dashboard.openBrowser(), { sub: "second-1" })).toBe("confirm");
+  });
+
   test("a server admin does not get their account back without a word", async () => {
     await setUp();
     await openAda();
@@ -1550,6 +1636,30 @@ test("the sessions of a deleted organization end", async () => {
       .where(eq(session.userId, findUser(ADA.email)?.id ?? ""))
       .all(),
   ).toEqual([]);
+});
+
+test("nothing that the provider of a deleted organization opened stays for someone who is in another one", async () => {
+  const path = "/api/organizations/initech/sso";
+
+  await dashboard.send("POST", "/api/organizations", { name: "Initech" });
+
+  const ada = await dashboard.createPerson("owner", "ada", "initech");
+  const { id } = await readJson<{ id: string }>(dashboard.invite("globex", ADA.email, "member"));
+
+  await ada.send("POST", `/api/invitations/${id}/accept`);
+  await save({}, dashboard.owner, path);
+  await prove(dashboard.owner, path);
+  await connectAda(ada);
+
+  const inside = await openAda();
+
+  await connectApp(inside);
+  expect((await dashboard.send("DELETE", "/api/organizations/initech")).status).toBe(204);
+  expect(await getSlugs(ada)).toEqual(["globex"]);
+  expect((await readSession(inside)).status).toBe("signed-out");
+  for (const table of [oauthAccessToken, oauthRefreshToken, oauthConsent]) {
+    expect(await dashboard.database.select().from(table)).toEqual([]);
+  }
 });
 
 test("the address for the provider keeps the name of the organization in one piece", () =>

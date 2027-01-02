@@ -37,10 +37,14 @@ export const createProvider = () => {
     const known = codes.get(form.get("code") ?? "");
     const verifier = new TextEncoder().encode(form.get("code_verifier") ?? "");
     const challenge = Buffer.from(await crypto.subtle.digest("SHA-256", verifier)).toString("base64url");
-    const expected = [CLIENT.clientId, CLIENT.clientSecret].map(encodeURIComponent).join(":");
+    const [id, secret] = atob(login?.replace("Basic ", "") ?? "")
+      .split(":")
+      .map((part) => new URLSearchParams(`part=${part}`).get("part"));
 
     codes.delete(form.get("code") ?? "");
-    if (login !== `Basic ${btoa(expected)}`) return Response.json({ error: "invalid_client" }, { status: 401 });
+    if (id !== CLIENT.clientId || secret !== CLIENT.clientSecret) {
+      return Response.json({ error: "invalid_client" }, { status: 401 });
+    }
     if (!known || known.challenge !== challenge || known.redirect !== form.get("redirect_uri")) {
       return Response.json({ error: "invalid_grant" }, { status: 400 });
     }

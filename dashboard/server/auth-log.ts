@@ -157,7 +157,7 @@ export const createAuthLog = (auth: Auth, database: Database) => {
     } else if (viewer && actor && answer.ok && isConsent) {
       await runTogether(database, [
         ...endOtherAccess(database, clientId, viewer, { sessionId: current.session.id, isSameReach }),
-        setConsentOrganization(database, clientId, viewer),
+        setConsentOrganization(database, clientId, viewer, isSameReach),
       ]);
 
       const connection = findConnection(database, clientId, actor.userId);
