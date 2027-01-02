@@ -126,8 +126,46 @@ describe("a published update", () => {
     expect(publish()).toEqual(first);
     expect(readCurrent()).toBe(current);
     expect(readdirSync(channelFolder).sort()).toEqual(
-      [first.revision, `${first.revision}.json`, "current.json"].sort(),
+      [first.revision, `${first.revision}.json`, `${first.revision}.parts.json`, "current.json", "parts"].sort(),
     );
+  });
+
+  test("has the same parts as the version before it, except for the file that changed", () => {
+    const readParts = (revision: string) =>
+      JSON.parse(readFileSync(join(channelFolder, `${revision}.parts.json`), "utf-8")) as {
+        signatures: object;
+        files: { name: string; hash: string }[];
+      };
+
+    write("Root.qml", 'import QtQuick 2.15\nimport "parts"\nHand { Foot {} }\n');
+    write("parts/Foot.qml", "import QtQuick 2.15\nItem {}\n");
+    write("parts/qmldir", "Hand 1.0 Hand.qml\nFoot 1.0 Foot.qml\n");
+
+    const first = readParts(publish().revision);
+
+    write("parts/Hand.qml", "import QtQuick 2.15\nItem { width: 2 }\n");
+    // This file comes before the others, so all positions change.
+    write("About.qml", "import QtQuick 2.15\nItem {}\n");
+
+    const second = readParts(publish({ version: "1.0.2" }).revision);
+    const hashes = new Map(first.files.map(({ name, hash }) => [name, hash]));
+
+    expect(first.signatures).toEqual({});
+    expect(first.files.at(-1)?.name).toBe("Root.qml");
+    expect(second.files.filter(({ name, hash }) => hashes.get(name) !== hash).map(({ name }) => name)).toEqual([
+      "About.qml",
+      "parts/Hand.qml",
+    ]);
+    for (const { hash } of second.files) expect(existsSync(join(channelFolder, "parts", `${hash}.json`))).toBe(true);
+  });
+
+  test("says why a launcher cannot keep it on the device", () => {
+    write("Root.qml", 'import QtQuick 2.15\nItem { WorkerScript { source: "a.js" } }\n');
+
+    const { revision, keepProblem } = publish();
+
+    expect(keepProblem).toContain("Root.qml, line 2: a signed update cannot have a WorkerScript");
+    expect(existsSync(join(channelFolder, `${revision}.parts.json`))).toBe(false);
   });
 
   test("is complete after a run that stopped halfway", () => {
@@ -225,7 +263,7 @@ describe("a check of the host", () => {
   });
 
   test("tells when launchers do not get it yet", async () => {
-    cpSync(join(channelFolder, readRevision()), join(served, readRevision()), { recursive: true });
+    cpSync(channelFolder, served, { recursive: true, filter: (path) => !path.endsWith("current.json") });
     expect(await checkHost()).toEqual({ revision: readRevision(), isCurrent: false });
   });
 

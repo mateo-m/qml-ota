@@ -6,7 +6,16 @@ import { readAtMost } from "./answer.js";
 import { checkChannel } from "./check.js";
 import type { ChannelConfig } from "./config.js";
 import { Problem } from "./problem.js";
-import { REVISION, SERVABLE_NAME, VERSION, listFiles, nameSignedFile, publishUpdate } from "./publish.js";
+import {
+  REVISION,
+  SERVABLE_NAME,
+  VERSION,
+  listParts,
+  listRevision,
+  namePartsFile,
+  nameSignedFile,
+  publishUpdate,
+} from "./publish.js";
 import { createQueue, runEach } from "./queue.js";
 import { type Snapshot, type Storage, type StoredFile, createStorage } from "./storage.js";
 
@@ -192,7 +201,20 @@ export const manageChannel = (
 
   /** Downloads the whole version from the host, as a launcher would. */
   const checkHost = async (snapshot: Snapshot, revision: string, release: Uint8Array) => {
-    const paths = snapshot.paths.filter((path) => path.startsWith(`${revision}/`) || path === nameSignedFile(revision));
+    const list = await snapshot.read(namePartsFile(revision));
+    const isOwn = (path: string) =>
+      path.startsWith(`${revision}/`) || path === nameSignedFile(revision) || path === namePartsFile(revision);
+    const readParts = (bytes: Uint8Array) => {
+      try {
+        return listParts(new TextDecoder().decode(bytes));
+      } catch {
+        throw new Problem(
+          409,
+          `The storage holds a damaged file: ${namePartsFile(revision)}. Nothing changed. Publish this version again.`,
+        );
+      }
+    };
+    const paths = [...snapshot.paths.filter(isOwn), ...(list ? readParts(list) : [])];
     const wrong = paths.find((path) => !isServable(path));
 
     if (wrong !== undefined) {
@@ -319,8 +341,7 @@ export const manageChannel = (
         })();
         const record = `${revision}.json`;
         const signature = nameSignedFile(revision);
-        const files = listFiles(join(channelFolder, revision)).map((path) => `${revision}/${path}`);
-        const stored = [...files, ...(isSigned ? [signature] : []), record].map((path) => ({
+        const stored = [...listRevision(channelFolder, revision), record].map((path) => ({
           path,
           bytes: readFileSync(join(channelFolder, path)),
         }));
@@ -343,7 +364,10 @@ export const manageChannel = (
           }
 
           await checkAccess?.();
-          await storage.write(stored, `Upload ${version}`, snapshot);
+          // The name of a part is the hash of its text, so a part that is here already is the same one.
+          const added = stored.filter(({ path }) => !path.startsWith("parts/") || !snapshot.paths.includes(path));
+
+          await storage.write(added, `Upload ${version}`, snapshot);
           onDone?.({ version, revision });
         });
 

@@ -492,6 +492,16 @@ describe("a published signed update", () => {
     expect(list()).toEqual([...before, `${revision}.signed.json`].sort());
   });
 
+  test("signs the list of the parts too, and keeps it when the same files come without a key", () => {
+    const { revision } = publish();
+    const path = join(channelFolder, `${revision}.parts.json`);
+    const signed = readFileSync(path, "utf8");
+
+    expect(Object.keys((JSON.parse(signed) as { signatures: object }).signatures)).toEqual([readPublicKey(privateKey)]);
+    publish({ privateKeys: undefined });
+    expect(readFileSync(path, "utf8")).toBe(signed);
+  });
+
   test("writes nothing when the link fails or the key is wrong", () => {
     expect(() => publish({ privateKeys: ["a"] })).toThrow("The private key is not");
     writeFileSync(join(source, "Root.qml"), 'import "gone.js" as Gone\nItem {}');

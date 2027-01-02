@@ -1,7 +1,14 @@
 import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, sign } from "node:crypto";
 
-import { MOST_STATEMENT, MOST_TEXT, createAddresses, createStatement, measureList } from "../qml/signed/format.mjs";
-import type { LinkedFile } from "./link.js";
+import {
+  MOST_STATEMENT,
+  MOST_TEXT,
+  PARTS_DOMAIN,
+  createAddresses,
+  createStatement,
+  measureList,
+} from "../qml/signed/format.mjs";
+import { type LinkedFile, nameLinks } from "./link.js";
 
 // Qt 5.15 takes 40 to 60 bytes of memory for each character of an address.
 const MOST_CHARACTERS = 8_000_000;
@@ -46,9 +53,17 @@ type Release = {
   readonly files: readonly LinkedFile[];
 };
 
-/** The text of the signed file of a revision. It is ASCII, so the character set that a host names does not change it. */
-export const signRelease = (release: Release, privateKeys: readonly string[]) => {
-  const addresses = createAddresses(release.files, "file:///app/ota/signed/files.mjs");
+const hashText = (text: string) => createHash("sha256").update(text).digest("hex");
+
+/** ASCII, so the character set that a host names does not change the text. */
+const writeJson = (value: unknown) =>
+  `${JSON.stringify(value).replace(
+    /[^\0-~]/g,
+    (character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`,
+  )}\n`;
+
+const checkSize = (files: readonly LinkedFile[]) => {
+  const addresses = createAddresses(files, "file:///app/ota/signed/files.mjs");
   const length = addresses.reduce((sum, address) => (address.startsWith("data:,") ? sum + address.length : sum), 0);
 
   if (length > MOST_CHARACTERS) {
@@ -57,26 +72,51 @@ export const signRelease = (release: Release, privateKeys: readonly string[]) =>
     );
   }
 
-  if (measureList(release.files) > MOST_STATEMENT) {
+  if (measureList(files) > MOST_STATEMENT) {
     throw new Error(
-      `The signed update has too many files: ${release.files.length} with ${measureList(release.files)} characters in their list, and the limit is ${MOST_STATEMENT}`,
+      `The signed update has too many files: ${files.length} with ${measureList(files)} characters in their list, and the limit is ${MOST_STATEMENT}`,
     );
   }
+};
 
-  const hashes = release.files.map(({ text }) => createHash("sha256").update(text).digest("hex"));
-  const statement = Buffer.from(createStatement(release, hashes));
+const signFiles = (release: Release, privateKeys: readonly string[], domain?: string) => {
+  const hashes = release.files.map(({ text }) => hashText(text));
+  const statement = Buffer.from(createStatement(release, hashes, domain));
   const signatures = privateKeys.map((key): [string, string] => [
     readPublicKey(key),
     sign(null, statement, readPrivateKey(key)).toString("hex"),
   ]);
 
-  const text = `${JSON.stringify({ signatures: Object.fromEntries(signatures), files: release.files }).replace(
-    /[^\0-~]/g,
-    (character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`,
-  )}\n`;
+  return { hashes, signatures: Object.fromEntries(signatures) };
+};
 
-  if (text.length > MOST_TEXT)
-    throw new Error(`The signed update is too large: ${text.length} characters, and the limit is ${MOST_TEXT}`);
+const checkLength = (length: number) => {
+  if (length > MOST_TEXT)
+    throw new Error(`The signed update is too large: ${length} characters, and the limit is ${MOST_TEXT}`);
+};
+
+/** The text of the signed file of a revision. */
+export const signRelease = (release: Release, privateKeys: readonly string[]) => {
+  checkSize(release.files);
+
+  const { signatures } = signFiles(release, privateKeys);
+  const text = writeJson({ signatures, files: release.files });
+
+  checkLength(text.length);
 
   return text;
+};
+
+/** The same files for a launcher that keeps them. It downloads the list, and then only the parts that it does not have. */
+export const createParts = (release: Release, privateKeys: readonly string[]) => {
+  checkSize(release.files);
+
+  const files = nameLinks(release.files);
+  const { hashes, signatures } = signFiles({ ...release, files }, privateKeys, PARTS_DOMAIN);
+  const list = writeJson({ signatures, files: files.map(({ name }, index) => ({ name, hash: hashes[index] })) });
+
+  checkLength(list.length);
+  checkLength(files.reduce((sum, { text }) => sum + text.length, 0));
+
+  return { list, parts: new Map(files.map(({ text }, index) => [hashes[index] as string, writeJson(text)])) };
 };

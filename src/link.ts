@@ -57,6 +57,9 @@ const SLASH = `${LINK}/${LINK}`;
 /** The name of `qml/signed/files.mjs` in the linked files. */
 const SHARED = "OtaFiles";
 
+/** Starts the name of a linked file with one type of a folder. */
+const FOLDER = "qmldir: ";
+
 const CODE = /\.(?:qml|m?js)$/;
 
 const SCRIPT = /\.m?js$/;
@@ -881,7 +884,7 @@ class Linker {
           : SCRIPT.test(target)
             ? [this.#linkScript(target)]
             : linkFolder(this.#readFolder(target, version, findNames(qualifier)), qualifier).map((line) =>
-                this.#add(`qmldir: ${line.replaceAll(LINK, "")}`, () => `${line}\n#`),
+                this.#add(`${FOLDER}${line.replaceAll(LINK, "")}`, () => `${line}\n#`),
               );
 
         const modules = SCRIPT.test(target) ? "" : this.#writeModules(target, qualifier);
@@ -957,3 +960,18 @@ class Linker {
 
 /** Turns the files of an app into texts that load without a host. */
 export const linkApp = (files: readonly AppFile[], entry: string): LinkedApp => new Linker(files, entry).link();
+
+/** Names the files in the links in place of their positions. A new file in the app then changes no text of the others. */
+export const nameLinks = (files: readonly LinkedFile[]): LinkedFile[] => {
+  const names: string[] = [];
+
+  return files.map(({ name, text }) => {
+    const named = text.replace(LINKS, (_, position) => `${LINK}:${names[Number(position)]}${LINK}`);
+    // The name of such a file has the position of its target.
+    const stable = name.startsWith(FOLDER) ? `${FOLDER}${named.slice(1, -2).replaceAll(LINK, "")}` : name;
+
+    names.push(stable);
+
+    return { name: stable, text: named };
+  });
+};

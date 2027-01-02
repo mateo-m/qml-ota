@@ -195,6 +195,83 @@ const channels: Readonly<Record<string, Channel>> = {
 
 const testsFolder = import.meta.dir;
 
+/** What a test can do with a channel whose name starts with "live-". It starts empty, and its versions come one after another. */
+const createLiveChannels = (folder: string) => {
+  const requests = new Map<string, string[]>();
+  const down = new Set<string>();
+  const late = new Set<string>();
+  let count = 0;
+
+  const publishLive = (name: string, options: URLSearchParams) => {
+    const version = options.get("version") ?? "";
+    const body = options.get("root");
+    const source = join(folder, "source", `${name}-${count++}`);
+    const more = Array.from({ length: Number(options.get("more")) }, (_, index): [string, string] => [
+      `More${index}.qml`,
+      `import QtQuick 2.15\nItem { z: ${index} }\n`,
+    ]);
+    const title = readFileSync(join(testsFolder, "app", "Title.qml"), "utf8").replace(
+      "{",
+      `{ objectName: "${version}";`,
+    );
+
+    createSource("app", source, {
+      ...Object.fromEntries(more),
+      "Title.qml": title,
+      ...(body === null ? {} : { "Root.qml": root(body) }),
+    });
+
+    const channelFolder = join(folder, "site", name);
+    const { revision } = publishUpdate({
+      ...{ id: release.id, version, entry: "Root.qml", source, channelFolder },
+      privateKeys: options.has("signed") ? [keys.privateKey] : [],
+    });
+
+    if (options.has("without-parts")) rmSync(join(channelFolder, `${revision}.parts.json`));
+
+    if (options.has("damaged")) {
+      const list = JSON.parse(readFileSync(join(channelFolder, `${revision}.parts.json`), "utf8")) as {
+        files: { hash: string }[];
+      };
+
+      writeFileSync(join(channelFolder, "parts", `${list.files.at(-1)?.hash}.json`), '",Item{}"');
+    }
+
+    return revision;
+  };
+
+  const actions: Readonly<Record<string, (name: string, options: URLSearchParams) => string>> = {
+    publish: publishLive,
+    off: (name) => {
+      rmSync(join(folder, "site", name, "current.json"));
+
+      return "off";
+    },
+    down: (name) => (down.add(name), "down"),
+    up: (name) => (down.delete(name), "up"),
+    late: (name) => (late.add(name), "late"),
+    requests: (name) => {
+      const paths = requests.get(name) ?? [];
+
+      requests.delete(name);
+
+      return JSON.stringify(paths);
+    },
+  };
+
+  return async ({ pathname, searchParams }: URL) => {
+    const [, name = "", ...rest] = pathname.split("/");
+    const path = rest.join("/");
+    const action = name.startsWith("live-") ? actions[path] : undefined;
+
+    if (action) return new Response(action(name, searchParams));
+    requests.set(name, [...(requests.get(name) ?? []), path]);
+    if (late.has(name) && path.startsWith("parts/")) await Bun.sleep(LATE_MS);
+
+    return down.has(name) ? new Response("Down", { status: 503 }) : null;
+  };
+};
+
 const createSource = (from: string, folder: string, files: Readonly<Record<string, string>>) => {
   cpSync(join(testsFolder, from), folder, { recursive: true });
 
@@ -316,11 +393,18 @@ export const createChannels = (folder: string, onLargeAnswer = () => {}) => {
     }
   }
 
+  const answerLive = createLiveChannels(folder);
+
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
     fetch: async (request) => {
-      const { pathname } = new URL(request.url);
+      const address = new URL(request.url);
+      const live = await answerLive(address);
+
+      if (live) return live;
+
+      const { pathname } = address;
       const [, channel = "", action] = pathname.split("/");
       const known = answers.get(pathname);
       const answer = Array.isArray(known) ? (known.shift() ?? GONE) : known;
@@ -366,10 +450,17 @@ export const createChannels = (folder: string, onLargeAnswer = () => {}) => {
     },
   });
 
-  for (const app of [join(folder, "installed", "app"), join(site, "hosted")]) {
+  for (const app of [
+    join(folder, "installed", "app"),
+    join(folder, "installed", "without-store"),
+    join(site, "hosted"),
+  ]) {
     createSource("app", app, {});
     cpSync(join(testsFolder, "..", "qml"), join(app, "ota"), { recursive: true });
   }
+
+  // As on a device whose Qt has no QtQuick.LocalStorage.
+  rmSync(join(folder, "installed", "without-store", "ota", "kept"), { recursive: true });
 
   publishForOldLaunchers(folder, server.url.origin);
   cpSync(join(testsFolder, "qml"), join(folder, "tests"), { recursive: true });

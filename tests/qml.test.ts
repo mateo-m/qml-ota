@@ -5,7 +5,16 @@ import { join } from "node:path";
 
 import { createChannels } from "./channels.js";
 
-const TESTS = ["tst_release", "tst_check", "tst_loader", "tst_signed", "tst_reports", "tst_plain", "tst_old_launchers"];
+const TESTS = [
+  "tst_release",
+  "tst_check",
+  "tst_loader",
+  "tst_signed",
+  "tst_kept",
+  "tst_reports",
+  "tst_plain",
+  "tst_old_launchers",
+];
 
 // A suite needs about 80 MB. An app that keeps the large answer to a report needs more than 340 MB.
 const MOST_MEMORY_KB = 250_000;
