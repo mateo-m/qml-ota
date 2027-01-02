@@ -8,7 +8,7 @@
 </script>
 
 <ul class="causes">
-  {#each explanation.causes as { code, kind, reason, evidence, nextStep } (code)}
+  {#each explanation.causes as { code, kind, reason, evidence, nextStep }}
     <li class={kind}>
       <Icon name={kind === "problem" ? "warning" : "check"} />
       <div>

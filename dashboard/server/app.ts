@@ -607,6 +607,7 @@ export const createApp = ({ database, url, secret, channels, pages, isProxy }: O
       {
         body: t.Object({
           version: t.String(),
+          revision: t.Optional(t.String()),
           code: t.Optional(t.String()),
           publicKeys: t.Optional(t.Array(t.String())),
           failures: t.Optional(t.String()),

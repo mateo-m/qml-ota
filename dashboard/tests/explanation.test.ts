@@ -55,6 +55,7 @@ describe("the explanation of an update", () => {
     const { publicKey } = createKeyPair();
 
     expect(await explain({ version: "1.0.1" })).toEqual({ version: null, codes: ["not-newer"] });
+    expect(await explain({ version: "1.0.1", revision: "built-today" })).toEqual({ version: "1.0.1", codes: ["live"] });
     expect(await explain({ publicKeys: [publicKey] })).toEqual({ version: null, codes: ["not-signed"] });
     expect(await explain({ failures: `${revision} 3` })).toEqual({ version: null, codes: ["failed-on-device"] });
     expect((await ask({ version: "1.0.0", code: "KITCHEN" })).status).toBe(422);
@@ -73,9 +74,9 @@ describe("the explanation of an update", () => {
 
     const { causes } = await readJson<Explanation>(ask({ version: "1.0.0" }));
 
-    expect(causes).toMatchObject([{ code: "live" }, { code: "file-wrong" }]);
-    expect(causes[1]?.evidence).toContain("parts/Hand.qml: 7 bytes that differ");
-    expect(causes[1]?.evidence).toContain("parts/hand.png: status 404");
+    expect(causes).toMatchObject([{ code: "file-wrong" }, { code: "live" }]);
+    expect(causes[0]?.evidence).toContain("parts/Hand.qml: 7 bytes that differ");
+    expect(causes[0]?.evidence).toContain("parts/hand.png: status 404");
   });
 
   test("says when other devices reported failures of this version", async () => {

@@ -18,26 +18,42 @@
   const { name, onclose }: Props = $props();
 
   /** What the person wrote, for the way back from the result. */
-  let written = $state.raw({ version: "", code: "", keys: "", failures: "" });
+  let written = $state.raw({ version: "", code: "", revision: "", keys: "", failures: "" });
   let isComplete = $state(false);
   let step = $state<"device" | "result">("device");
   /** Stays after the way back, because the step still shows it while it leaves. */
   let result = $state.raw<DeviceExplanation>();
+
+  const getTitle = ({ gets, causes }: DeviceExplanation) => {
+    if (!gets) return "No update for this device";
+
+    return causes[0]?.kind === "problem"
+      ? `Version ${gets.version} can fail on this device`
+      : `This device gets ${gets.version}`;
+  };
 
   const check = createMutation(() => checkDeviceMutation(name));
 
   const send = (values: FormData) => {
     const read = (name: string) => getText(values, name).trim();
 
-    written = { version: read("version"), code: read("code"), keys: read("keys"), failures: read("failures") };
+    written = {
+      version: read("version"),
+      code: read("code"),
+      revision: read("revision"),
+      keys: read("keys"),
+      // A space at the end of this text has a meaning.
+      failures: getText(values, "failures"),
+    };
 
-    const { version, code, keys, failures } = written;
+    const { version, code, revision, keys, failures } = written;
 
     check.mutate(
       {
         version,
         ...(code && { code }),
-        ...(keys && { publicKeys: keys.toLowerCase().split(/[\s,]+/) }),
+        ...(revision && { revision }),
+        ...(keys && { publicKeys: keys.split(/[\s,]+/) }),
         ...(failures && { failures }),
       },
       {
@@ -55,13 +71,10 @@
   };
 </script>
 
-<Tray {onclose}>
+<Tray {onclose} canLeave>
   {#snippet children()}
     {#if step === "result" && result}
-      <Step
-        title={result.gets ? `This device gets ${result.gets.version}` : "No update for this device"}
-        onback={goBack}
-      >
+      <Step title={getTitle(result)} onback={goBack}>
         <Explanation explanation={result} />
       </Step>
     {:else}
@@ -92,6 +105,19 @@
           />
           {#if isComplete}
             <Field
+              label="Revision (optional)"
+              name="revision"
+              value={written.revision}
+              required={false}
+              autofocus={matchMedia("(pointer: fine)").matches}
+              pattern=".*"
+              autocomplete="off"
+              autocapitalize="none"
+              spellcheck={false}
+              hint="From revision in your launcher, if your app sets it."
+              problem=""
+            />
+            <Field
               label="Public keys (optional)"
               name="keys"
               value={written.keys}
@@ -108,6 +134,7 @@
               name="failures"
               value={written.failures}
               required={false}
+              pattern=".*"
               autocomplete="off"
               autocapitalize="none"
               spellcheck={false}
