@@ -108,6 +108,8 @@ export const createApp = ({ database, url, secret, channels, pages, isProxy }: O
     return { headers, visitor: readVisitor(headers) };
   };
 
+  const addAddress = (call: Call) => new Request(call.request, { headers: readCaller(call).headers });
+
   const findUser = async (request: Request) => {
     const found = await auth.api.getSession({ headers: request.headers });
 
@@ -249,7 +251,7 @@ export const createApp = ({ database, url, secret, channels, pages, isProxy }: O
 
     if (user) checkSelf(user);
 
-    return handleAuth(new Request(request, { headers: readCaller({ request, server }).headers }));
+    return handleAuth(addAddress({ request, server }));
   };
 
   const checkAccess = async (request: Request) => {
@@ -664,9 +666,9 @@ export const createApp = ({ database, url, secret, channels, pages, isProxy }: O
 
       return answerAgent(request, readCaller({ request, server }).visitor);
     })
-    .get(DISCOVERY_PATHS[0], ({ request }) => auth.handler(request))
-    .get(DISCOVERY_PATHS[1], ({ request }) => auth.handler(request))
-    .get(DISCOVERY_PATHS[2], ({ request }) => auth.handler(request))
+    .get(DISCOVERY_PATHS[0], ({ request, server }) => auth.handler(addAddress({ request, server })))
+    .get(DISCOVERY_PATHS[1], ({ request, server }) => auth.handler(addAddress({ request, server })))
+    .get(DISCOVERY_PATHS[2], ({ request, server }) => auth.handler(addAddress({ request, server })))
     .get("/", ({ request }) => answerPage(request))
     .get(CONNECT_PATH, ({ request }) => answerPage(request));
 

@@ -509,6 +509,23 @@ describe("a request without access", () => {
     ).toMatchObject({ registration_endpoint: "https://dashboard.example.org/api/auth/oauth2/register" });
   });
 
+  test("still learns it after another visitor asked too often", async () => {
+    for (const path of [
+      "oauth-protected-resource/mcp",
+      "oauth-protected-resource",
+      "oauth-authorization-server/api/auth",
+    ]) {
+      const address = `https://dashboard.example.org/.well-known/${path}`;
+      const busy = createAgent();
+      const statuses = new Set<number>();
+
+      for (let count = 0; count < 150; count++) statuses.add((await busy.send(address)).status);
+
+      expect([...statuses]).toEqual([200, 429]);
+      expect((await createAgent().send(address)).status).toBe(200);
+    }
+  });
+
   test("cannot use the session of the browser", async () => {
     const answer = await dashboard.owner.send("POST", "/mcp", { jsonrpc: "2.0", id: 1, method: "tools/list" });
 
