@@ -42,7 +42,7 @@
                   <span class="name">{device.name ?? device.code}</span>
                 {/if}
                 <div class="quiet small">
-                  Gets {getTargetName(channel, device)}{#if device.name !== null}{" · "}<span translate="no"
+                  {getTargetName(channel, device)}{#if device.name !== null}{" · "}<span translate="no"
                       >{device.code}</span
                     >{/if}
                 </div>

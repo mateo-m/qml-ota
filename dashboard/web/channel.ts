@@ -61,7 +61,7 @@ export const describeRelease = (channel: Channel, release: Release) =>
 /** What a test device gets: a version, or the updates of another channel. */
 export const getTargetName = ({ others }: Channel, device: TestDevice) =>
   "channel" in device
-    ? `the updates of ${others.find(({ address }) => address === device.channel)?.name ?? device.channel}`
+    ? `Updates of ${others.find(({ address }) => address === device.channel)?.name ?? device.channel}`
     : device.version;
 
 /** The version that was live before this one and is still on the host. */

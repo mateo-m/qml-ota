@@ -111,6 +111,7 @@
               autocomplete="off"
               autocapitalize="characters"
               spellcheck={false}
+              pattern={String.raw`[\s\-]*([A-Za-z0-9][\s\-]*){8}`}
               hint="The 8 characters that your app shows."
               problem="Enter the 8 characters that your app shows."
             />
