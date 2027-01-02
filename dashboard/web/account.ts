@@ -44,7 +44,7 @@ export const sessionsQuery = queryOptions({ queryKey: accountKeys.sessions(), qu
 
 export const getSessionName = ({ admin, browser }: OpenSession) => admin ?? browser ?? "Unknown browser";
 
-export const refreshSessions = (client: QueryClient) => client.invalidateQueries({ queryKey: accountKeys.sessions() });
+const refreshSessions = (client: QueryClient) => client.invalidateQueries({ queryKey: accountKeys.sessions() });
 
 /** `null` ends all sessions except the one of this browser. */
 export const endSessionMutation = (id: string | null) =>
@@ -52,6 +52,12 @@ export const endSessionMutation = (id: string | null) =>
     mutationFn: () => readAnswer(id === null ? api.account.sessions.delete() : api.account.sessions({ id }).delete()),
     onSuccess: (_data, _values, _result, { client }) => refreshSessions(client),
   });
+
+export const changePasswordMutation = mutationOptions({
+  mutationFn: (values: { currentPassword: string; newPassword: string }) =>
+    readAuthAnswer(auth.changePassword({ ...values, revokeOtherSessions: true })),
+  onSuccess: (_data, _values, _result, { client }) => refreshSessions(client),
+});
 
 /** Nothing changes for the account before a first code proves that the app has the key. */
 export const startTwoStepsMutation = mutationOptions({

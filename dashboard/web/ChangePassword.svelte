@@ -1,11 +1,11 @@
 <script lang="ts">
   import { createMutation } from "@tanstack/svelte-query";
 
+  import { changePasswordMutation } from "./account.ts";
   import CurrentPasswordField from "./CurrentPasswordField.svelte";
   import { getText } from "./form.ts";
   import Form from "./Form.svelte";
   import PasswordField from "./PasswordField.svelte";
-  import { changePasswordMutation } from "./session.ts";
   import Step from "./Step.svelte";
   import Tray from "./Tray.svelte";
 

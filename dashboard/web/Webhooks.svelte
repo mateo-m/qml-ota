@@ -78,18 +78,6 @@
 {/if}
 
 <style>
-  .intro {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.75rem 1rem;
-
-    p {
-      flex: 1 1 18rem;
-    }
-  }
-
   td:first-child {
     inline-size: 100%;
     /* A long address ends with dots instead of making the table wider. */

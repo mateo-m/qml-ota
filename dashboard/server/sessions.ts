@@ -18,6 +18,10 @@ const isOf = ({ id, ssoOrganizationId }: Viewer) =>
     ssoOrganizationId === null ? undefined : eq(session.ssoOrganizationId, ssoOrganizationId),
   );
 
+/** Better Auth writes all digits of an IPv6 address, and a browser writes the short form. */
+const shorten = (address: string) =>
+  address.includes(":") ? (URL.parse(`http://[${address}]`)?.hostname.slice(1, -1) ?? address) : address;
+
 export const listSessions = (database: Database, viewer: Current) =>
   database
     .select({
@@ -44,7 +48,7 @@ export const listSessions = (database: Database, viewer: Current) =>
         /** The server admin who uses the account. Where they are is not the business of the person. */
         admin: isOwn ? null : (findAdmin(database, impersonatedBy)?.name ?? "A server admin"),
         browser: isOwn ? describeBrowser(userAgent ?? "") : null,
-        address: isOwn ? address || null : null,
+        address: isOwn && address ? shorten(address) : null,
       };
     })
     .toSorted((a, b) => Number(b.isCurrent) - Number(a.isCurrent));
