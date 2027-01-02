@@ -8,18 +8,22 @@ import { Problem } from "../../src/problem.js";
  * A request from a device never asks for a plan, also not for an app that left: its installed launchers ask for years.
  */
 export type Plan = {
-  /** All uploads of this period, also those above the limit. It only counts, so it costs less than the upload. */
-  readonly countUploads: () => { readonly used: number; readonly most: number };
+  /**
+   * The uploads of this period, and how many of them were corrections above the limit. A plan can get smaller, so `used`
+   * and `most` do not tell that. It only counts, so it costs less than the upload. Two channels that upload at the same
+   * moment can both get the last one.
+   */
+  readonly countUploads: () => { readonly used: number; readonly most: number; readonly corrections: number };
 };
 
-/** They count as uploads too, so nobody can work above the limit for ever, and invented reports give no more than these. */
+/** Nobody can work above the limit for ever, and invented reports give no more than these. */
 const CORRECTIONS = 3;
 
-/** Above the limit, a channel can still get a few corrections while its devices cannot open a version. */
+/** Above the limit, a few corrections still pass when a device could not open a version in the last days. */
 export const checkUploads = (plan: Plan, isFailing: () => boolean) => {
-  const { used, most } = plan.countUploads();
+  const { used, most, corrections } = plan.countUploads();
 
-  if (used < most || (used < most + CORRECTIONS && isFailing())) return;
+  if (used < most || (corrections < CORRECTIONS && isFailing())) return;
 
   throw new Problem(
     409,

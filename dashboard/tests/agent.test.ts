@@ -346,7 +346,7 @@ test("a plan far above its limit stops only the new versions of an app", async (
   const older = host.publish("1.0.1");
   const broken = host.publish("1.0.2");
 
-  dashboard = createDashboard(host, { plan: { countUploads: () => ({ used: 1000, most: 10 }) } });
+  dashboard = createDashboard(host, { plan: { countUploads: () => ({ used: 1000, most: 10, corrections: 0 }) } });
   await dashboard.createAccount();
 
   const { client } = await connect();

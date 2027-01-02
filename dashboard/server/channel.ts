@@ -25,13 +25,26 @@ export const openChannel = (config: ChannelConfig, database: Database, storage?:
   const { name, organization, id, address } = config;
   const channel = manageChannel(config, storage);
 
-  /** A database that takes no changes, for example on a full disk, must not stop the change of a channel. */
-  const log = (entry: Omit<Parameters<typeof logChannel>[2], "channel">) => {
+  /** A database that fails, for example on a full disk, must not stop the change of a channel. */
+  const save = (run: () => unknown, details: object = {}) => {
     try {
-      logChannel(database, organization, { channel: name, ...entry });
+      run();
     } catch (error) {
-      console.error(`The activity of ${name} misses "${entry.action}" of ${entry.version ?? "no version"}:`, error);
+      console.error(`The database did not save a change of ${name}:`, details, error);
     }
+  };
+
+  const log = (entry: Omit<Parameters<typeof logChannel>[2], "channel">) => {
+    const { action, version, detail, subject, person, app } = entry;
+
+    save(() => logChannel(database, organization, { channel: name, ...entry }), {
+      action,
+      version,
+      detail,
+      subject,
+      person,
+      app,
+    });
   };
 
   const names = openDeviceNames(database, organization, name);
@@ -127,7 +140,7 @@ export const openChannel = (config: ChannelConfig, database: Database, storage?:
       return channel.assignDevice(text, isVersion ? target : { channel: target.address }, {
         checkAccess,
         onDone: ({ code, ...assigned }) => {
-          if (label !== undefined) names.save(code, label);
+          if (label !== undefined) save(() => names.save(code, label));
           log({
             action: "device-assigned",
             ...actor,
@@ -146,14 +159,14 @@ export const openChannel = (config: ChannelConfig, database: Database, storage?:
         onDone: ({ code }) => {
           const subject = names.list().get(code) ?? code;
 
-          names.remove(code);
+          save(() => names.remove(code));
           log({ action: "device-removed", ...actor, version: null, revision: null, subject });
         },
       }),
 
     turnOff: (actor: Actor, checkAccess: CheckAccess) =>
       channel.turnOff({
-        onRead: logOutsideChange,
+        onRead: (current) => save(() => logOutsideChange(current)),
         checkAccess,
         onDone: () => log({ action: "off", ...actor, version: null, revision: null }),
       }),
