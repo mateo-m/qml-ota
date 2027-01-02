@@ -47,6 +47,8 @@ Item {
         var xhr = new XMLHttpRequest();
 
         xhr.onreadystatechange = function () {
+            // The answer to a report has no content, so this is another one.
+            Qt.callLater(Release.stopAnswer, xhr);
             if (xhr.readyState !== XMLHttpRequest.DONE || xhr.status !== 204) return;
             // Another report can have changed the record since this one started.
             request.settings[request.reportsProperty] = Release.addReport(request.settings[request.reportsProperty], day, Release.getDay(), version, outcome);

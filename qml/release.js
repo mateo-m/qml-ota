@@ -86,6 +86,11 @@ function countFailures(record, revision) {
     return parts && parts[1] === revision ? Number(parts[2]) : 0;
 }
 
+// An answer without an end would fill the memory. Qt reads on after abort(), but it keeps nothing. In Qt 5.15, abort() in the event of the headers stops the app, so call this after the event. Before the headers, abort() while the HTTP/2 connection opens blocks every later request to that host.
+function stopAnswer(xhr) {
+    if (xhr.readyState === XMLHttpRequest.HEADERS_RECEIVED || xhr.readyState === XMLHttpRequest.LOADING) xhr.abort();
+}
+
 // The day in UTC, such as "2026-01-31".
 function getDay() {
     return new Date().toISOString().slice(0, 10);

@@ -7,6 +7,9 @@ import { createChannels } from "./channels.js";
 
 const TESTS = ["tst_release", "tst_check", "tst_loader", "tst_signed", "tst_reports", "tst_plain", "tst_old_launchers"];
 
+// A suite needs about 100 MB. An app that keeps the large answer to a report needs more than 2 GB.
+const MOST_MEMORY = 400_000_000;
+
 // QT_PYTHON is a Python with the PyQt5 or the PySide6 wheel, for a computer without the Qt tools. QT_BIN is the folder of those tools.
 const python = process.env.QT_PYTHON;
 
@@ -54,6 +57,8 @@ test.each(TESTS)(
     expect(code).toBe(0);
     // qmltestrunner adds two passed tests of its own, and a file that it cannot open must not pass.
     expect(Number(passed)).toBeGreaterThan(2);
+    // On Windows, the Python of a virtual environment starts another process, and this is not the memory of that one.
+    expect(run.resourceUsage()?.maxRSS).toBeLessThan(MOST_MEMORY);
   },
   120_000,
 );

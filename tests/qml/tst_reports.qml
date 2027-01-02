@@ -117,6 +117,14 @@ TestCase {
         compare(listOutcomes("late"), ["1.0.0:opened"]);
     }
 
+    function test_large_answer() {
+        var loader = open("newer", addressOf("large"));
+
+        tryCompare(loader, "ready", true);
+        tryVerify(function () { return tests.readReports("large").pop() === "sent"; }, 30000);
+        compare(tests.app.saved.otaReports, "");
+    }
+
     function test_no_report_data() {
         return [
             { tag: "off", address: "" },

@@ -15,6 +15,8 @@ const LATE_MS = 400;
 
 const GONE = Symbol("the server has no such file");
 
+const LARGE_ANSWER_MB = 200;
+
 const ENDLESS = Symbol("the server never stops to send");
 
 const LATE_ENDLESS = Symbol("the server starts after LATE_MS, and never stops to send");
@@ -280,6 +282,18 @@ export const createChannels = (folder: string) => {
     return new Response(new ReadableStream({ start, cancel: () => clearInterval(timer) }));
   };
 
+  // It never ends. Qt goes on reading an answer that the launcher stopped, so only the memory of the app shows the difference.
+  const sendLargeAnswer = (onsent: () => void) => {
+    let left = LARGE_ANSWER_MB;
+    const pull = (controller: ReadableStreamDefaultController) => {
+      if (left === 0) onsent();
+      else controller.enqueue(new Uint8Array(1_000_000));
+      left -= 1;
+    };
+
+    return new Response(new ReadableStream({ pull }));
+  };
+
   rmSync(folder, { recursive: true, force: true });
 
   for (const [name, channel] of Object.entries(channels)) {
@@ -306,6 +320,7 @@ export const createChannels = (folder: string) => {
         // Two reports can arrive at the same time, so nothing may wait between this read and the write.
         reports.set(pathname, [...(reports.get(pathname) ?? []), report]);
         if (pathname.includes("silent")) return await Promise.withResolvers<Response>().promise;
+        if (pathname.includes("large")) return sendLargeAnswer(() => reports.get(pathname)?.push("sent"));
 
         return new Response(null, { status: pathname.includes("refused") ? 404 : 204 });
       }
