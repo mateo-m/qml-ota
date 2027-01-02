@@ -43,12 +43,7 @@ export type CheckedUpdate = {
 };
 
 /** Compares each file of an update with the answer of the host. It throws with the list of the files that differ. */
-export const checkChannel = async ({
-  channelFolder,
-  channel,
-  revision: wanted,
-  signal,
-}: Channel): Promise<CheckedUpdate> => {
+export const checkChannel = async ({ channelFolder, channel, revision, signal }: Channel): Promise<CheckedUpdate> => {
   if (!isChannel(channel)) throw new Error(`Invalid channel: ${JSON.stringify(channel)}`);
 
   const path = join(channelFolder, CURRENT);
@@ -57,13 +52,13 @@ export const checkChannel = async ({
     revision?: string;
     rollout?: { revision: string };
   };
-  const revision = wanted ?? rollout?.revision ?? live;
+  const checked = revision ?? rollout?.revision ?? live;
 
-  if (!revision) throw new Error(`There is no ${CURRENT} in ${channelFolder}`);
+  if (!checked) throw new Error(`There is no ${CURRENT} in ${channelFolder}`);
 
   const compare = (path: string, expected: Uint8Array) => findProblem(channel + path, expected, signal ?? null);
 
-  const answers = await runEach(listRevision(channelFolder, revision), async (path) => {
+  const answers = await runEach(listRevision(channelFolder, checked), async (path) => {
     const problem = await compare(path, readFileSync(join(channelFolder, path)));
 
     return problem && `${path}: ${problem}`;
@@ -73,10 +68,10 @@ export const checkChannel = async ({
   if (problems.length > 0)
     throw new Error(`The host does not serve the published files:\n${problems.sort().join("\n")}`);
 
-  const isNamed = current !== null && (revision === live || revision === rollout?.revision);
+  const isNamed = current !== null && (checked === live || checked === rollout?.revision);
   const isCurrent = isNamed && (await compare(`${CURRENT}?check=${Date.now()}`, current)) === null;
 
   signal?.throwIfAborted();
 
-  return { revision, isCurrent };
+  return { revision: checked, isCurrent };
 };

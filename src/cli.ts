@@ -17,7 +17,9 @@ const USAGE = `Usage: quilm publish --id <id> --version <x.y.z> --entry <file.qm
        quilm check --channel <folder> --address <url> [--revision <hex>]
        quilm rollout --channel <folder> [--share <percent>]
        quilm device --channel <folder>
-         [<code> (--revision <hex> | --address <url> | --remove)]
+       quilm device --channel <folder> <code> --revision <hex>
+       quilm device --channel <folder> <code> --address <url>
+       quilm device --channel <folder> <code> --remove
        quilm key --key <file>
        quilm mcp [--channels <file>] [--key <file>] [--read-only]
        quilm mcp --dashboard <url> [--read-only]
