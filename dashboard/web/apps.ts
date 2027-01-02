@@ -7,6 +7,7 @@ const appKeys = {
   all: ["apps"] as const,
   list: () => [...appKeys.all, "list"] as const,
   request: (clientId: string) => [...appKeys.all, "request", clientId] as const,
+  code: (code: string) => [...appKeys.all, "code", code] as const,
 };
 
 const readApps = () => readAnswer(api.apps.get());
@@ -50,6 +51,22 @@ export const decideMutation = mutationOptions({
     return answer.url;
   },
 });
+
+/** The app on another computer that gave the person a link with this code. */
+export const codeQuery = (code: string) =>
+  queryOptions({ queryKey: appKeys.code(code), queryFn: () => readAnswer(api.codes({ code }).get()) });
+
+type Answer = { readonly name: string; readonly access: "change" | "read" | "none" };
+
+/** Gives the name back, because the server forgets the code. */
+export const answerCodeMutation = (code: string) =>
+  mutationOptions({
+    mutationFn: async ({ name, access }: Answer) => {
+      await readAnswer(api.codes({ code }).post({ access }));
+
+      return name;
+    },
+  });
 
 /** What the person lets the app do. */
 export const describeAccess = (canChange: boolean) =>

@@ -5,6 +5,8 @@
   import Centered from "./Centered.svelte";
   import Channel from "./Channel.svelte";
   import Connect from "./Connect.svelte";
+  import ConnectCode from "./ConnectCode.svelte";
+  import ConnectGate from "./ConnectGate.svelte";
   import Failed from "./Failed.svelte";
   import Impersonation from "./Impersonation.svelte";
   import Invitation from "./Invitation.svelte";
@@ -68,6 +70,11 @@
   <Setup code={place.setup} />
 {:else if place.invitation}
   <Invitation id={place.invitation} />
+{:else if place.code}
+  {@const { code } = place}
+  <ConnectGate name="an app">
+    {#snippet children(email)}<ConnectCode {code} {email} />{/snippet}
+  </ConnectGate>
 {:else if place.request}
   {#if place.request.clientId === null}
     <Centered title="Connect an app">

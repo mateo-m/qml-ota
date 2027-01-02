@@ -2,6 +2,7 @@ import { APIError } from "better-auth/api";
 import { eq } from "drizzle-orm";
 import { Elysia, NotFound, ParseError, t, ValidationError } from "elysia";
 
+import { AGENT_PATH } from "../../src/access.js";
 import { Problem } from "../../src/problem.js";
 import { VERSION } from "../../src/publish.js";
 import { NAME, PASSWORD, ROLE_NAME } from "../shared/limits.ts";
@@ -10,18 +11,10 @@ import { THEMES } from "../shared/themes.ts";
 import { listPasskeys } from "./accounts.ts";
 import { createAgent } from "./agent.ts";
 import { disconnectApp, findApp, listApps, removeUnusedApps } from "./apps.ts";
-import {
-  AGENT_PATH,
-  APP_AUTH,
-  AUTH,
-  AUTH_PATH,
-  CONNECT_PATH,
-  createAuth,
-  DISCOVERY_PATHS,
-  SIGNED_OUT_AUTH,
-} from "./auth.ts";
+import { APP_AUTH, AUTH, AUTH_PATH, CONNECT_PATH, createAuth, DISCOVERY_PATHS, SIGNED_OUT_AUTH } from "./auth.ts";
 import { createAuthLog } from "./auth-log.ts";
 import type { Channel } from "./channel.ts";
+import { answerCode, findCode, removeOldCodes } from "./codes.ts";
 import { countReport, type Database } from "./database.ts";
 import { createJoin } from "./join.ts";
 import { type Actor, listAccountLog, listOrganizationLog, listServerLog, logAccount, logOrganization } from "./log.ts";
@@ -164,6 +157,15 @@ export const createApp = ({ database, url, secret, channels, pages, isProxy }: O
     return { user, actor, headers };
   };
 
+  const checkSelf = ({ impersonator }: { readonly impersonator: object | null }) => {
+    if (impersonator) {
+      throw new Problem(
+        403,
+        "Only the person themselves can change how they sign in. Go back to your own account first.",
+      );
+    }
+  };
+
   const openServer = async (call: Call): Promise<Admin> => {
     const { user, actor, headers } = await openAccount(call);
 
@@ -232,6 +234,7 @@ export const createApp = ({ database, url, secret, channels, pages, isProxy }: O
     headers.delete("cookie");
     for (const name of ["prompt", "max_age"]) address.searchParams.delete(name);
     if (address.pathname === `${AUTH_PATH}/oauth2/register`) removeUnusedApps(database);
+    if (address.pathname === `${AUTH_PATH}/device/code`) removeOldCodes(database);
 
     return handleAuth(new Request(new Request(address, request), { headers }));
   };
@@ -241,12 +244,10 @@ export const createApp = ({ database, url, secret, channels, pages, isProxy }: O
 
     if (!AUTH.has(route)) throw new NotFound();
     if (APP_AUTH.has(route)) return answerApp(request, readCaller({ request, server }).headers);
-    if ((await findUser(request))?.impersonator) {
-      throw new Problem(
-        403,
-        "Only the person themselves can change how they sign in. Go back to your own account first.",
-      );
-    }
+
+    const user = await findUser(request);
+
+    if (user) checkSelf(user);
 
     return handleAuth(new Request(request, { headers: readCaller({ request, server }).headers }));
   };
@@ -338,6 +339,23 @@ export const createApp = ({ database, url, secret, channels, pages, isProxy }: O
 
       return status(204);
     })
+    .get("/api/codes/:code", async ({ params, request }) => {
+      await readUser(request);
+
+      return findCode(database, params.code);
+    })
+    .post(
+      "/api/codes/:code",
+      { body: t.Object({ access: t.UnionEnum(["change", "read", "none"]) }) },
+      async ({ params, body, request, server, status }) => {
+        const { user, actor } = await openAccount({ request, server });
+
+        checkSelf(user);
+        answerCode(database, params.code, body.access, user.id, actor);
+
+        return status(204);
+      },
+    )
     .get("/api/setup/:code", ({ params, status }) => {
       join.checkSetup(params.code);
 

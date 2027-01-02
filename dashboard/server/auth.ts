@@ -1,5 +1,6 @@
 import { drizzleAdapter } from "@better-auth/drizzle-adapter";
 import { mcp } from "@better-auth/mcp";
+import { DEVICE_CODE_GRANT_TYPE, oauthDeviceAuthorization } from "@better-auth/oauth-provider";
 import { passkey } from "@better-auth/passkey";
 import { betterAuth } from "better-auth";
 import { admin } from "better-auth/plugins/admin";
@@ -8,7 +9,7 @@ import { twoFactor } from "better-auth/plugins/two-factor";
 import { organization } from "better-auth/plugins/organization";
 
 import { PASSWORD } from "../shared/limits.ts";
-import { READ, STAY, WRITE } from "../shared/scopes.ts";
+import { AGENT_PATH, READ, STAY, WRITE } from "../../src/access.js";
 import { endImpersonations } from "./accounts.ts";
 import { disconnectApps } from "./apps.ts";
 import type { Database } from "./database.ts";
@@ -31,7 +32,14 @@ const SIGNED_OUT_ROUTES = [
 ];
 
 /** An app such as an AI agent uses these, from its own server or from the computer of the person. */
-const APP_ROUTES = ["GET /oauth2/authorize", "POST /oauth2/register", "POST /oauth2/token", "POST /oauth2/revoke"];
+const APP_ROUTES = [
+  "GET /oauth2/authorize",
+  "POST /oauth2/register",
+  "POST /oauth2/token",
+  "POST /oauth2/revoke",
+  // An app on a computer without a browser. `/device/token` stays closed, because it gives the whole session of a person.
+  "POST /device/code",
+];
 
 const SIGNED_IN_ROUTES = [
   "POST /oauth2/consent",
@@ -53,9 +61,6 @@ const addPath = (route: string) => route.replace(" ", ` ${AUTH_PATH}`);
 export const SIGNED_OUT_AUTH: ReadonlySet<string> = new Set(SIGNED_OUT_ROUTES.map(addPath));
 
 export const APP_AUTH: ReadonlySet<string> = new Set(APP_ROUTES.map(addPath));
-
-/** The address for AI agents. */
-export const AGENT_PATH = "/mcp";
 
 /** An app looks here to find out how it gets access. */
 export const DISCOVERY_PATHS = [
@@ -122,6 +127,7 @@ export const createAuth = ({ database, url, secret }: Options) =>
         "/request-password-reset": GUESSES,
         "/reset-password": GUESSES,
         "/two-factor/*": GUESSES,
+        "/device/code": { window: 60, max: 10 },
       },
     },
     advanced: {
@@ -148,13 +154,17 @@ export const createAuth = ({ database, url, secret }: Options) =>
         loginPage: CONNECT_PATH,
         consentPage: CONNECT_PATH,
         scopes: [READ, WRITE, STAY],
-        grantTypes: ["authorization_code", "refresh_token"],
+        grantTypes: ["authorization_code", "refresh_token", DEVICE_CODE_GRANT_TYPE],
         // An agent has no account here before a person connects it.
         allowDynamicClientRegistration: true,
         allowUnauthenticatedClientRegistration: true,
         // Most agents wait on the computer of the person, and do not say so.
         clientRegistrationDefaultApplicationType: "infer",
+        // Agents on one computer share a connection, and two of them can renew it at the same moment.
+        refreshTokenReuseInterval: 60,
       }),
+      // An agent on another computer shows a link, because the person could not reach a page there.
+      oauthDeviceAuthorization({ verificationUri: `${url}${CONNECT_PATH}` }),
     ],
   });
 

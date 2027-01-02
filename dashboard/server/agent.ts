@@ -1,20 +1,16 @@
 import { requireMcpAuth } from "@better-auth/mcp";
 
+import { AGENT_BYTES, AGENT_PATH, ONLY_LOOK, READ, STAY, WRITE } from "../../src/access.js";
 import { type AgentHost, answerAgent } from "../../src/mcp.js";
 import { Problem } from "../../src/problem.js";
 import { version } from "../../package.json" with { type: "json" };
-import { MB } from "../shared/limits.ts";
 import type { Ability, Role } from "../shared/permissions.ts";
-import { READ, STAY, WRITE } from "../shared/scopes.ts";
 import { findConnection } from "./apps.ts";
-import { AGENT_PATH, type Auth, DISCOVERY_PATHS } from "./auth.ts";
+import { type Auth, DISCOVERY_PATHS } from "./auth.ts";
 import type { Channel } from "./channel.ts";
 import type { Database } from "./database.ts";
 import type { Actor } from "./log.ts";
 import type { Visitor } from "./visitor.ts";
-
-/** An agent sends an app as one text, so the whole text is in memory. */
-const MOST_BYTES = 32 * MB;
 
 type User = { readonly id: string; readonly isAdmin: boolean };
 
@@ -57,7 +53,7 @@ export const createAgent = ({ auth, database, url, listChannels, findChannel }: 
       const opened = open();
 
       if (!opened) throw new Problem(401, "The person disconnected this app from the dashboard.");
-      if (ability && !opened.canChange) throw new Problem(403, "The person lets this app only look at channels.");
+      if (ability && !opened.canChange) throw new Problem(403, ONLY_LOOK);
 
       return findChannel(opened.account, name, ability);
     };
@@ -127,7 +123,7 @@ export const createAgent = ({ auth, database, url, listChannels, findChannel }: 
           });
         }
 
-        return answerAgent(host, request, MOST_BYTES);
+        return answerAgent(host, request, AGENT_BYTES);
       },
       { resource: address, requiredScopes: [READ], challengeScopes: [READ, WRITE, STAY] },
     );

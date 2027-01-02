@@ -336,6 +336,22 @@ export const oauthConsent = sqliteTable(
   (table) => [index("oauth_consent_client_id").on(table.clientId), index("oauth_consent_user_id").on(table.userId)],
 );
 
+/** An app on another computer waits with the long code, and the person opens a link with the short one. */
+export const deviceCode = sqliteTable("device_code", {
+  id: text("id").primaryKey(),
+  deviceCode: text("device_code").notNull().unique(),
+  userCode: text("user_code").notNull().unique(),
+  userId: text("user_id").references(() => user.id, { onDelete: "cascade" }),
+  expiresAt: time("expires_at").notNull(),
+  status: text("status").notNull(),
+  lastPolledAt: time("last_polled_at"),
+  pollingInterval: integer("polling_interval"),
+  clientId: text("client_id"),
+  scope: text("scope"),
+  resources: text("resources"),
+  oauthClientId: text("oauth_client_id").references(() => oauthClient.clientId, { onDelete: "cascade" }),
+});
+
 export const oauthClientAssertion = sqliteTable("oauth_client_assertion", {
   id: text("id").primaryKey(),
   expiresAt: time("expires_at").notNull(),

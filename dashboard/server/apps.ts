@@ -1,6 +1,6 @@
 import { and, desc, eq, lte, notExists } from "drizzle-orm";
 
-import { WRITE } from "../shared/scopes.ts";
+import { WRITE } from "../../src/access.js";
 import type { Database } from "./database.ts";
 import { type Actor, logAccount } from "./log.ts";
 import { oauthAccessToken, oauthClient, oauthConsent, oauthRefreshToken, user } from "./schema.ts";

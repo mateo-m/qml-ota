@@ -76,6 +76,10 @@ export const place = {
   get reset() {
     return values.get("reset");
   },
+  /** An agent on another computer gave the person a link to this page. */
+  get code() {
+    return location.pathname === "/connect" ? values.get("user_code") : null;
+  },
   /** An app sent the person here to get access. */
   get request() {
     if (location.pathname !== "/connect") return null;

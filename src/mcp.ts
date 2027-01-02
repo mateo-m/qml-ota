@@ -26,7 +26,7 @@ export type AgentHost = {
   readonly canChange: boolean;
   /** Only an agent on the same computer can give a folder. */
   readonly uploads: "folder" | "files";
-  readonly list: () => readonly object[];
+  readonly list: () => readonly object[] | Promise<readonly object[]>;
   readonly open: (name: string) => AgentChannel | Promise<AgentChannel>;
   /** What the agent gets to read about an error that is not a `Problem`. */
   readonly explain: (error: unknown) => string;
@@ -186,7 +186,9 @@ type Local = {
   readonly isReadOnly: boolean;
 };
 
-/** Serves the channels to an agent that started this process and talks to it over the standard input and output. */
+/** Serves an agent that started this process and talks to it over the standard input and output. */
+export const serveAgent = (host: AgentHost) => serveStdio(() => createAgentServer(host));
+
 export const serveLocalAgent = ({ version, channels, privateKeys, isReadOnly }: Local) => {
   const opened = new Map(channels.map((config) => [config.name, manageChannel(config)]));
   const host: AgentHost = {
@@ -213,7 +215,7 @@ export const serveLocalAgent = ({ version, channels, privateKeys, isReadOnly }: 
     explain: (error) => (error instanceof Error ? error.message : String(error)),
   };
 
-  serveStdio(() => createAgentServer(host));
+  serveAgent(host);
 };
 
 /** Answers one request of an agent over HTTP. The caller checks first who it is. */

@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 
-import { readChannels, readProxies, readUrl } from "../server/config.ts";
+import { readAddress } from "../../src/access.js";
+import { readChannels, readProxies } from "../server/config.ts";
 
 const channel = {
   name: "clock",
@@ -53,13 +54,13 @@ test.each([
   ["http://localhost:3000", "http://localhost:3000"],
   ["http://127.0.0.1:3000", "http://127.0.0.1:3000"],
 ])("reads the address %s", (text, origin) => {
-  expect(readUrl(text)).toBe(origin);
+  expect(readAddress(text, "DASHBOARD_URL")).toBe(origin);
 });
 
 test.each(["http://dashboard.example.org", "dashboard.example.org", "", "https://example.org/dashboard"])(
   "refuses the address %p",
   (text) => {
-    expect(() => readUrl(text)).toThrow("DASHBOARD_URL must");
+    expect(() => readAddress(text, "DASHBOARD_URL")).toThrow("DASHBOARD_URL must");
   },
 );
 

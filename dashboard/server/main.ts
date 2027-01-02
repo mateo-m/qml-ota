@@ -6,7 +6,8 @@ import { MB, UPLOAD_MB } from "../shared/limits.ts";
 import { findUserId, turnOffTwoSteps } from "./accounts.ts";
 import { createApp } from "./app.ts";
 import { openChannel } from "./channel.ts";
-import { readChannels, readProxies, readUrl } from "./config.ts";
+import { readAddress } from "../../src/access.js";
+import { readChannels, readProxies } from "./config.ts";
 import { type Database, openDatabase } from "./database.ts";
 import { makeAdmin } from "./users.ts";
 
@@ -53,7 +54,7 @@ const runCommand = (name: string) => {
 
 const startServer = () => {
   const configs = readChannels(CHANNELS);
-  const url = readUrl(DASHBOARD_URL);
+  const url = readAddress(DASHBOARD_URL, "DASHBOARD_URL");
   const isProxy = readProxies(TRUSTED_PROXIES);
 
   mkdirSync(DATA, { recursive: true });

@@ -2,6 +2,7 @@
   import { createQuery } from "@tanstack/svelte-query";
   import { flip } from "svelte/animate";
 
+  import { version } from "../../package.json" with { type: "json" };
   import { type App, appsQuery, describeAccess } from "./apps.ts";
   import CopyButton from "./CopyButton.svelte";
   import DisconnectApp from "./DisconnectApp.svelte";
@@ -15,6 +16,9 @@
   const apps = createQuery(() => appsQuery);
 
   const address = `${location.origin}/mcp`;
+  // It works on a computer without qml-ota, and has the same tools as this dashboard.
+  const release = `https://github.com/mateo-m/qml-ota/releases/download/v${version}/qml-ota-${version}.tgz`;
+  const command = `bunx --package ${release} qml-ota mcp --dashboard ${location.origin}`;
 </script>
 
 <section class="card rows" aria-labelledby="apps">
@@ -25,6 +29,13 @@
       <code translate="no">{address}</code>
     </p>
     <CopyButton text={address} label="Copy address" />
+  </div>
+  <div class="intro">
+    <p class="quiet">
+      For an agent on another computer, copy this command and add it there as an MCP server. That computer needs Bun.
+      The agent then gives you a link, and you can open it on any device.
+    </p>
+    <CopyButton text={command} label="Copy command" />
   </div>
 
   {#if apps.isLoadingError}

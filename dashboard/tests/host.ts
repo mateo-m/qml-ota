@@ -74,7 +74,7 @@ export const createHost = () => {
 export type Host = ReturnType<typeof createHost>;
 
 /** A browser with its own cookies. */
-const createBrowser = (app: ReturnType<typeof createApp>["app"], address: string) => {
+const createBrowser = (app: ReturnType<typeof createApp>["app"], address: string, url: string) => {
   const cookies = new Map<string, string>();
 
   return {
@@ -83,12 +83,12 @@ const createBrowser = (app: ReturnType<typeof createApp>["app"], address: string
       method: string,
       path: string,
       body?: unknown,
-      headers: Record<string, string> = { ...ORIGIN, "X-Forwarded-For": address },
+      headers: Record<string, string> = { Origin: url, "X-Forwarded-For": address },
     ) => {
       const isForm = body instanceof FormData;
       const text = body === undefined || isForm ? undefined : JSON.stringify(body);
       const response = await app.handle(
-        new Request(`${URL_OF_DASHBOARD}${path}`, {
+        new Request(`${url}${path}`, {
           method,
           headers: {
             ...headers,
@@ -151,12 +151,13 @@ export const createDashboard = (
     channels = [CLOCK],
     database = openDatabase(":memory:"),
     store,
-  }: { address?: string; channels?: readonly Channel[]; database?: Database; store?: Storage } = {},
+    url = URL_OF_DASHBOARD,
+  }: { address?: string; channels?: readonly Channel[]; database?: Database; store?: Storage; url?: string } = {},
 ) => {
   const storage = { type: "folder" as const, path: host.channelFolder };
   const { app, join } = createApp({
     database,
-    url: URL_OF_DASHBOARD,
+    url,
     secret: "a secret that is only for the tests",
     channels: channels.map((channel) => openChannel({ ...channel, id: ID, address, storage }, database, store)),
     pages: `${host.folder}/pages`,
@@ -164,7 +165,7 @@ export const createDashboard = (
   });
   // Better Auth counts the attempts of an address for the whole process, and the tests share it.
   const visitor = `10.0.${dashboards >> 8}.${dashboards++ & 255}`;
-  const openBrowser = () => createBrowser(app, visitor);
+  const openBrowser = () => createBrowser(app, visitor, url);
   const owner = openBrowser();
   const getSetupCode = () => join.getSetupPath()?.split("=")[1] ?? "";
 

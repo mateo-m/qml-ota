@@ -42,19 +42,3 @@ export const readProxies = (text = "") => {
     return version !== 0 && proxies.check(address, version === 6 ? "ipv6" : "ipv4");
   };
 };
-
-/** Reads the address of the dashboard itself. A session over plain HTTP could be stolen on the way. */
-export const readUrl = (text: string) => {
-  const url = URL.parse(text);
-  const isLocal = url?.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
-
-  if (!url || (url.protocol !== "https:" && !isLocal)) {
-    throw new Error(`DASHBOARD_URL must start with https:// unless it is on localhost: ${text}`);
-  }
-
-  if (url.pathname !== "/" || url.search || url.hash) {
-    throw new Error(`DASHBOARD_URL must be an address without a path: ${text}`);
-  }
-
-  return url.origin;
-};

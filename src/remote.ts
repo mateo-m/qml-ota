@@ -1,0 +1,100 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { Client, StreamableHTTPClientTransport, UnauthorizedError } from "@modelcontextprotocol/client";
+
+import { AGENT_BYTES, AGENT_PATH, ONLY_LOOK } from "./access.js";
+import { createConnection } from "./connection.js";
+import { type AgentHost, serveAgent } from "./mcp.js";
+import { Problem } from "./problem.js";
+import { listFiles } from "./publish.js";
+import type { StoredFile } from "./storage.js";
+
+/** A change waits for the changes before it, and for the check of a whole version. */
+const CALL_MS = 10 * 60_000;
+
+type Options = {
+  readonly version: string;
+  /** The origin of the dashboard. */
+  readonly address: string;
+  readonly isReadOnly: boolean;
+};
+
+const readFolder = (folder: string): readonly StoredFile[] =>
+  listFiles(folder).map((path) => ({ path, bytes: readFileSync(join(folder, path)) }));
+
+/** Serves the channels of a dashboard to an agent on this computer. The dashboard does the work of each tool. */
+export const serveRemoteAgent = ({ version, address, isReadOnly }: Options) => {
+  const connection = createConnection(address, isReadOnly);
+
+  const call = async <Answer>(
+    name: string,
+    values: Record<string, unknown> = {},
+    isChange = false,
+  ): Promise<Answer> => {
+    const { access, canChange } = await connection.open();
+
+    if (isChange && !canChange) throw new Problem(403, ONLY_LOOK);
+
+    const client = new Client({ name: "qml-ota", version });
+
+    try {
+      await client.connect(
+        new StreamableHTTPClientTransport(new URL(AGENT_PATH, address), {
+          authProvider: { token: () => Promise.resolve(access) },
+        }),
+      );
+
+      const { content, isError } = await client.callTool({ name, arguments: values }, { timeout: CALL_MS });
+      const text = content.map((part) => (part.type === "text" ? part.text : "")).join("\n");
+
+      if (isError) throw new Problem(422, text);
+
+      return JSON.parse(text) as Answer;
+    } catch (error) {
+      if (!(error instanceof UnauthorizedError)) throw error;
+      await connection.forget(access);
+    } finally {
+      await client.close();
+    }
+
+    // Without the old access, this asks the person again.
+    return call(name, values, isChange);
+  };
+
+  const host: AgentHost = {
+    version,
+    canChange: !isReadOnly,
+    uploads: "folder",
+    list: () => call("list_channels"),
+    open: (channel) => ({
+      read: () => call("read_channel", { channel }),
+      makeLive: (revision) => call("make_live", { channel, revision }, true),
+      turnOff: () => call("turn_off_updates", { channel }, true),
+      upload: (version, source) => {
+        const files = (typeof source === "string" ? readFolder(source) : source).map(({ path, bytes }) => ({
+          path,
+          content: Buffer.from(bytes).toString("base64"),
+          encoding: "base64",
+        }));
+
+        // The rest is for the other parts of the request.
+        if (JSON.stringify(files).length > AGENT_BYTES - 4096) {
+          throw new Problem(
+            413,
+            "These files are too large for an agent. Ask the person to upload them in the dashboard.",
+          );
+        }
+
+        return call("upload_version", { channel, version, files }, true);
+      },
+    }),
+    explain: (error) => {
+      if (!(error instanceof Error)) return String(error);
+
+      return `There is no connection to ${address}: ${error.message}`;
+    },
+  };
+
+  serveAgent(host);
+};

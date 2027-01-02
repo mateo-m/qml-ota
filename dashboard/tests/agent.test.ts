@@ -10,7 +10,7 @@ import {
 } from "@modelcontextprotocol/client";
 
 import { oauthClient } from "../server/schema.ts";
-import { READ, STAY, WRITE } from "../shared/scopes.ts";
+import { READ, STAY, WRITE } from "../../src/access.js";
 import {
   ACCOUNT,
   type Browser,

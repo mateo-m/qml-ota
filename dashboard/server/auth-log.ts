@@ -1,6 +1,6 @@
 import { eq, type SQL } from "drizzle-orm";
 
-import { WRITE } from "../shared/scopes.ts";
+import { WRITE } from "../../src/access.js";
 import { endImpersonations, listPasskeys } from "./accounts.ts";
 import { findConnection } from "./apps.ts";
 import { APP_AUTH, type Auth, AUTH_PATH } from "./auth.ts";
