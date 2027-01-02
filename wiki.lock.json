@@ -161,7 +161,7 @@
   "src/secret.ts": "082636b93a28",
   "src/sign.ts": "cc5050ccabea",
   "src/signed-format.d.ts": "96a296d224f2",
-  "src/storage.ts": "c582532f9a46",
+  "src/storage.ts": "98b2a4f91170",
   "tsconfig.build.json": "eab9b7685508",
   "tsconfig.json": "795501b0eb8e",
   "wiki.json": "b374230efd5e"
@@ -325,7 +325,7 @@
     "src/storage.ts#Storage": "5391879ea918",
     "src/storage.ts#StoredFile": "a516f3775663",
     "src/storage.ts#createFolderStorage": "d122012377aa",
-    "src/storage.ts#createS3Storage": "71fe7de74914",
+    "src/storage.ts#createS3Storage": "424bf3320031",
     "src/storage.ts#createStorage": "55322608e00a"
    }
   },
@@ -815,6 +815,7 @@
     "dashboard/server/main.ts#runCommand": "b36f35b1f6a6",
     "dashboard/server/main.ts#startServer": "69f753deed45",
     "dashboard/server/main.ts#{ CHANNELS, DATA = \"data\", PORT = \"3000\", DASHBOARD_URL = `http://localhost:${PORT}`, TRUSTED_PROXIES, }": "9f04a4d945a4",
+    "src/answer.ts#readAtMost": "8934b05ee90e",
     "src/config.ts#ChannelConfig": "c27cc158a8ed",
     "src/config.ts#PATH": "6f7f85172e17",
     "src/config.ts#SLUG": "a4bc7800db10",
@@ -830,7 +831,7 @@
     "src/storage.ts#Storage": "5391879ea918",
     "src/storage.ts#StoredFile": "a516f3775663",
     "src/storage.ts#createFolderStorage": "d122012377aa",
-    "src/storage.ts#createS3Storage": "71fe7de74914",
+    "src/storage.ts#createS3Storage": "424bf3320031",
     "src/storage.ts#createStorage": "55322608e00a"
    }
   },
@@ -905,6 +906,7 @@
   "Dashboard#storage": {
    "text": "4643fdbfca80",
    "code": {
+    "src/answer.ts#readAtMost": "8934b05ee90e",
     "src/config.ts#ChannelConfig": "c27cc158a8ed",
     "src/config.ts#PATH": "6f7f85172e17",
     "src/config.ts#SLUG": "a4bc7800db10",
@@ -930,7 +932,7 @@
     "src/storage.ts#Storage": "5391879ea918",
     "src/storage.ts#StoredFile": "a516f3775663",
     "src/storage.ts#createFolderStorage": "d122012377aa",
-    "src/storage.ts#createS3Storage": "71fe7de74914",
+    "src/storage.ts#createS3Storage": "424bf3320031",
     "src/storage.ts#createStorage": "55322608e00a"
    }
   },

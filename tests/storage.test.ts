@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { type Storage, createStorage } from "../src/storage.js";
+import { answerEndlessly } from "./endless.js";
 import { createGitHub } from "./github.js";
 
 const TOKEN = "a-token-for-the-test";
@@ -78,6 +79,15 @@ describe.each(Object.entries(stores))("the %s storage", (_, create) => {
 
     expect(await snapshot.read("icon.png", IMAGE.length - 1)).toBeNull();
     expect(await snapshot.read("icon.png", IMAGE.length)).toEqual(Buffer.from(IMAGE));
+  });
+
+  test("keeps to the limit when a file grows after the list", async () => {
+    await write(storage, "icon.svg", "small");
+
+    const snapshot = await storage.open();
+
+    await write(storage, "icon.svg", "larger than before");
+    expect((await snapshot.read("icon.svg", 5))?.length ?? 0).toBeLessThanOrEqual(5);
   });
 
   test("replaces and removes one file", async () => {
@@ -258,6 +268,25 @@ describe("the s3 storage", () => {
       );
     } finally {
       await strict.stop(true);
+    }
+  });
+
+  test("stops a download that is longer than the list says", async () => {
+    const list =
+      "<ListBucketResult><Contents><Key>updates/clock/icon.svg</Key><Size>5</Size></Contents></ListBucketResult>";
+    const grown = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: ({ url }) => (url.includes("icon.svg") ? answerEndlessly() : new Response(list)),
+    });
+
+    try {
+      const snapshot = await openStorage(grown.url.origin).open();
+
+      expect(snapshot.paths).toEqual(["icon.svg"]);
+      expect(await snapshot.read("icon.svg", 10_000)).toBeNull();
+    } finally {
+      await grown.stop(true);
     }
   });
 

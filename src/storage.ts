@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
+import { readAtMost } from "./answer.js";
 import { listFiles } from "./publish.js";
 import type { StorageConfig } from "./config.js";
 import { withDeadline } from "./deadline.js";
@@ -76,8 +77,8 @@ const createS3Storage = (bucket: string, folder: string): Storage => {
   const writeFile = ({ path, bytes }: StoredFile, changes: number) =>
     send(path, changes, { method: "PUT", body: new Uint8Array(bytes) });
 
-  const listSizes = async () => {
-    const sizes = new Map<string, number>();
+  const listPaths = async () => {
+    const paths: string[] = [];
     let continuationToken: string | undefined;
 
     do {
@@ -86,26 +87,25 @@ const createS3Storage = (bucket: string, folder: string): Storage => {
         client.list({ prefix, ...(token && { continuationToken: token }) }),
       );
 
-      for (const { key, size = 0 } of page.contents ?? []) sizes.set(key.slice(prefix.length), size);
+      for (const { key } of page.contents ?? []) paths.push(key.slice(prefix.length));
       continuationToken = page.isTruncated ? page.nextContinuationToken : undefined;
     } while (continuationToken);
 
-    return sizes;
+    return paths;
   };
 
   return {
     open: async () => {
-      const sizes = await listSizes();
+      const paths = await listPaths();
+      const known = new Set(paths);
 
       return {
-        paths: [...sizes.keys()],
-        read: async (path, most = Number.POSITIVE_INFINITY) => {
-          const size = sizes.get(path);
-
-          return size !== undefined && size <= most
-            ? withDeadline({ host }, () => client.file(prefix + path).bytes())
-            : null;
-        },
+        paths,
+        // The file can be larger by now than in the list, so its size there would prove nothing.
+        read: async (path, most = Number.POSITIVE_INFINITY) =>
+          known.has(path)
+            ? withDeadline({ host }, () => readAtMost({ body: client.file(prefix + path).stream() }, most))
+            : null,
       };
     },
     write: async (files) => {
