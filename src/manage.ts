@@ -240,7 +240,8 @@ export const manageChannel = (
 
     makeLive: async (revision: string, { checkAccess, onDone }: Around<Release> = {}) => {
       const snapshot = await storage.open();
-      const bytes = await snapshot.read(`${revision}.json`);
+      // Another text could be a path out of the channel.
+      const bytes = REVISION.test(revision) ? await snapshot.read(`${revision}.json`) : null;
       const release = parseRelease(bytes, id);
 
       if (!bytes || release?.revision !== revision) throw new Problem(404, "This version is not on the host any more.");
