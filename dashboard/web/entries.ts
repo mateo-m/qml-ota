@@ -17,6 +17,10 @@ const FAILURES: Partial<Record<string, string>> = {
   passkey: "Sign-in failed: the passkey did not work",
 };
 
+/** What a test device got. The detail is the name of another channel. */
+export const getAssigned = ({ version, detail }: Pick<Entry, "version" | "detail">) =>
+  detail === null ? version : `the updates of ${detail}`;
+
 /** One line of a log as a sentence. */
 export const describeEntry = ({ action, organization, channel, version, subject, before, detail }: Entry) => {
   const role = getRoleName(detail ?? "");
@@ -30,6 +34,14 @@ export const describeEntry = ({ action, organization, channel, version, subject,
       return `Turned off updates in ${channel}`;
     case "changed":
       return version ? `${version} went live in ${channel}` : `Updates went off in ${channel}`;
+    case "rollout":
+      return `Gave ${version} to ${detail}% of the devices in ${channel}`;
+    case "rollout-stopped":
+      return `Stopped the rollout of ${version} in ${channel}`;
+    case "device-assigned":
+      return `Gave ${getAssigned({ version, detail })} to the test device ${subject} in ${channel}`;
+    case "device-removed":
+      return `Removed the test device ${subject} from ${channel}`;
     case "invited":
       return `Invited ${subject} as ${role}`;
     case "invitation-canceled":
@@ -122,6 +134,8 @@ export const describePerson = ({ action, person, actingAs, app }: Entry) => {
 
   switch (action) {
     case "changed":
+    case "rollout":
+    case "rollout-stopped":
       return "Outside this dashboard";
     case "sign-in-failed":
     case "reset-asked":

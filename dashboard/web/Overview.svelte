@@ -56,7 +56,16 @@
                 <AppIcon {name} size="medium" />
                 <div>
                   <a class="open" href={getPlace(organization.slug, { channel: name })} translate="no">{name}</a>
-                  {#if channel?.live}<div class="quiet small">{channel.live.version}</div>{/if}
+                  {#if channel?.live || channel?.rollout}
+                    <div class="quiet small">
+                      {[
+                        channel.live?.version,
+                        channel.rollout && `${channel.rollout.version} for ${channel.rollout.share}%`,
+                      ]
+                        .filter(Boolean)
+                        .join(", ")}
+                    </div>
+                  {/if}
                 </div>
               </div>
             </td>

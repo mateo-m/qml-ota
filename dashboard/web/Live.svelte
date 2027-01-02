@@ -16,29 +16,37 @@
   const { channel, children }: Props = $props();
 
   const host = $derived(new URL(channel.address).host);
+  const title = $derived.by(() => {
+    if (channel.live) return channel.live.version;
+    if (channel.rollout) return "Installed version";
+
+    return channel.versions.length > 0 ? "Updates are off" : "No version yet";
+  });
   const opened = $derived(channel.live ? countToday(channel, channel.live.version, "opened") : 0);
 </script>
 
-<section class={["card", "focus", { live: channel.live }]} aria-labelledby="live">
+<section class={["card", "focus", { live: channel.live ?? channel.rollout }]} aria-labelledby="live">
   <div class="state">
     <Status {channel} />
     <h2 id="live">
       {#if channel.live}
         <span class="hidden-label">Live version:</span>
       {/if}
-      <Morph text={channel.live?.version ?? (channel.versions.length > 0 ? "Updates are off" : "No version yet")} />
+      <Morph text={title} />
     </h2>
     <p class="quiet" role="status">
       {#if channel.served.status === "behind"}
         <Spinner />
         <span>
-          {channel.served.version
+          {channel.served.version && channel.served.version !== channel.live?.version
             ? `${host} still sends ${channel.served.version}.`
-            : channel.live
+            : channel.live && !channel.served.version
               ? `${host} does not send ${channel.live.version} yet.`
               : `${host} still sends the old file.`}
           This can take a few minutes.
         </span>
+      {:else if !channel.live && channel.rollout}
+        Devices outside the rollout open the version that is installed on them.
       {:else if !channel.live}
         {channel.versions.length > 0
           ? "Devices open their installed version."

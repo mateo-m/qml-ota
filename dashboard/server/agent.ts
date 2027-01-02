@@ -1,13 +1,13 @@
 import { requireMcpAuth } from "@better-auth/mcp";
 
 import { AGENT_BYTES, AGENT_PATH, ONLY_LOOK, READ, STAY, WRITE } from "../../src/access.js";
-import { type AgentHost, answerAgent } from "../../src/mcp.js";
+import { type AgentHost, type AgentTarget, answerAgent } from "../../src/mcp.js";
 import { Problem } from "../../src/problem.js";
 import { version } from "../../package.json" with { type: "json" };
 import type { Ability, Role } from "../shared/permissions.ts";
 import { findConnection } from "./apps.ts";
 import { type Auth, DISCOVERY_PATHS } from "./auth.ts";
-import type { Channel } from "./channel.ts";
+import type { Channel, DeviceTarget } from "./channel.ts";
 import type { Database } from "./database.ts";
 import type { Actor } from "./log.ts";
 import type { Visitor } from "./visitor.ts";
@@ -28,10 +28,11 @@ type Options = {
     name: string,
     ability?: Ability,
   ) => { readonly channel: Channel; readonly actor: Actor; readonly role: Role };
+  readonly findTarget: (channel: Channel, target: AgentTarget) => DeviceTarget;
 };
 
 /** Answers the AI agents. Each one has the rights of the person who connected it, or only the right to look. */
-export const createAgent = ({ auth, database, url, listChannels, findChannel }: Options) => {
+export const createAgent = ({ auth, database, url, listChannels, findChannel, findTarget }: Options) => {
   const address = `${url}${AGENT_PATH}`;
 
   const createHost = (clientId: string, userId: string, granted: readonly string[], visitor: Visitor) => {
@@ -83,11 +84,29 @@ export const createAgent = ({ auth, database, url, listChannels, findChannel }: 
 
           return details;
         },
-        makeLive: (revision) => {
+        makeLive: (revision, share) => {
           const open = () => openChannel(name, "make-live");
           const { channel, actor } = open();
 
-          return channel.makeLive(revision, actor, async () => open());
+          return channel.makeLive(revision, share, actor, async () => open());
+        },
+        stopRollout: () => {
+          const open = () => openChannel(name, "make-live");
+          const { channel, actor } = open();
+
+          return channel.stopRollout(actor, async () => open());
+        },
+        assignDevice: (code, target) => {
+          const open = () => openChannel(name, "make-live");
+          const { channel, actor } = open();
+
+          return channel.assignDevice(code, { target: findTarget(channel, target) }, actor, async () => open());
+        },
+        removeDevice: (code) => {
+          const open = () => openChannel(name, "make-live");
+          const { channel, actor } = open();
+
+          return channel.removeDevice(code, actor, async () => open());
         },
         turnOff: () => {
           const open = () => openChannel(name, "turn-off");

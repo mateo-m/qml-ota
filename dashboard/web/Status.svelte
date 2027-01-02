@@ -13,6 +13,7 @@
   const status = $derived.by(() => {
     if (hasFailed || channel?.served.status === "error") return { word: "Unreachable", tone: "critical" };
     if (channel?.live) return { word: "Live", tone: "good" };
+    if (channel?.rollout) return { word: "Rollout", tone: "good" };
 
     return channel && { word: channel.versions.length > 0 ? "Off" : "Empty", tone: null };
   });

@@ -1,12 +1,17 @@
 import { manageChannel } from "../../src/manage.js";
-import type { Release } from "../../src/manage.js";
+import type { Current, Release } from "../../src/current.js";
+import { readCode } from "../../src/devices.js";
 import type { Storage, StoredFile } from "../../src/storage.js";
 import type { ChannelConfig } from "./config.ts";
 import { type Database, getDay, listCounts } from "./database.ts";
 import { readIcon } from "./icon.ts";
-import { type Actor, listActivity, logChannel, readLastLive } from "./log.ts";
+import { openDeviceNames } from "./devices.ts";
+import { type Actor, listActivity, logChannel, readLastLive, readLastRollout } from "./log.ts";
 
 export type { Release };
+
+/** What a test device opens: a version, or what another channel of the same app has. */
+export type DeviceTarget = { readonly revision: string } | { readonly name: string; readonly address: string };
 
 type CheckAccess = () => Promise<unknown>;
 
@@ -22,32 +27,52 @@ export const openChannel = (config: ChannelConfig, database: Database, storage?:
   const log = (entry: Omit<Parameters<typeof logChannel>[2], "channel">) =>
     logChannel(database, organization, { channel: name, ...entry });
 
-  const logOutsideChange = (live: Release | null) => {
+  const names = openDeviceNames(database, organization, name);
+
+  const logOutsideChange = ({ live, rollout }: Current) => {
     const known = readLastLive(database, name);
     const release = { version: live?.version ?? null, revision: live?.revision ?? null };
 
     if ((known?.revision ?? null) !== release.revision || (known?.version ?? null) !== release.version) {
       log({ action: "changed", ...release });
     }
+
+    const last = readLastRollout(database, name);
+
+    if (rollout) {
+      const { version, revision } = rollout;
+      const share = String(rollout.share);
+
+      if (last?.revision !== revision || last.version !== version || last.detail !== share)
+        log({ action: "rollout", version, revision, detail: share });
+    } else if (last) log({ action: "rollout-stopped", version: last.version, revision: last.revision });
   };
 
   return {
     name,
     organization,
     id,
+    address,
 
     read: async () => {
-      const { seen: activity, ...details } = await channel.read((live) => {
-        logOutsideChange(live);
+      const {
+        seen: activity,
+        devices,
+        ...details
+      } = await channel.read((current) => {
+        logOutsideChange(current);
 
         return listActivity(database, organization, name);
       });
+
+      const known = names.list();
 
       return {
         name,
         id,
         address,
         ...details,
+        devices: devices.map((device) => ({ ...device, name: known.get(device.code) ?? null })),
         days: Array.from({ length: DAYS_SHOWN }, (_, index) =>
           getDay(new Date(Date.now() - (DAYS_SHOWN - 1 - index) * DAY_MS)),
         ),
@@ -62,15 +87,64 @@ export const openChannel = (config: ChannelConfig, database: Database, storage?:
       return readIcon(snapshot, revision);
     },
 
-    makeLive: (revision: string, actor: Actor, checkAccess: CheckAccess) =>
-      channel.makeLive(revision, {
+    makeLive: (revision: string, share: number, actor: Actor, checkAccess: CheckAccess) =>
+      channel.makeLive(revision, share, {
         checkAccess,
-        onDone: (release) => log({ action: "live", ...actor, ...release }),
+        onDone: (release) =>
+          log(
+            share === 100
+              ? { action: "live", ...actor, ...release }
+              : { action: "rollout", ...actor, ...release, detail: String(share) },
+          ),
+      }),
+
+    stopRollout: (actor: Actor, checkAccess: CheckAccess) =>
+      channel.stopRollout({
+        checkAccess,
+        onDone: ({ version, revision }) => log({ action: "rollout-stopped", ...actor, version, revision }),
+      }),
+
+    nameDevice: (text: string, label: string) => names.save(readCode(text), label),
+
+    /** Without a name, the device keeps the one that it has. */
+    assignDevice: (
+      text: string,
+      { target, label }: { readonly target: DeviceTarget; readonly label?: string | undefined },
+      actor: Actor,
+      checkAccess: CheckAccess,
+    ) => {
+      const isVersion = "revision" in target;
+
+      return channel.assignDevice(text, isVersion ? target : { channel: target.address }, {
+        checkAccess,
+        onDone: ({ code, ...assigned }) => {
+          if (label !== undefined) names.save(code, label);
+          log({
+            action: "device-assigned",
+            ...actor,
+            version: "version" in assigned ? assigned.version : null,
+            revision: "revision" in assigned ? assigned.revision : null,
+            subject: names.list().get(code) ?? code,
+            detail: isVersion ? null : target.name,
+          });
+        },
+      });
+    },
+
+    removeDevice: (text: string, actor: Actor, checkAccess: CheckAccess) =>
+      channel.removeDevice(text, {
+        checkAccess,
+        onDone: ({ code }) => {
+          const subject = names.list().get(code) ?? code;
+
+          names.remove(code);
+          log({ action: "device-removed", ...actor, version: null, revision: null, subject });
+        },
       }),
 
     turnOff: (actor: Actor, checkAccess: CheckAccess) =>
       channel.turnOff({
-        onLive: logOutsideChange,
+        onRead: logOutsideChange,
         checkAccess,
         onDone: () => log({ action: "off", ...actor, version: null, revision: null }),
       }),

@@ -11,7 +11,10 @@
   import Icon from "./Icon.svelte";
   import Live from "./Live.svelte";
   import PageHeader from "./PageHeader.svelte";
+  import Rollout from "./Rollout.svelte";
   import Skeleton from "./Skeleton.svelte";
+  import StopRollout from "./StopRollout.svelte";
+  import TestDevices from "./TestDevices.svelte";
   import TurnOff from "./TurnOff.svelte";
   import Upload from "./Upload.svelte";
   import Version from "./Version.svelte";
@@ -28,7 +31,8 @@
   type Open =
     | { readonly tray: "upload"; readonly folder: Folder | null }
     | { readonly tray: "version"; readonly release: Release; readonly isSure: boolean }
-    | { readonly tray: "off" };
+    | { readonly tray: "off" }
+    | { readonly tray: "stop" };
 
   const parents = $derived(overview === null ? [] : [{ name: "Overview", href: overview }]);
 
@@ -53,13 +57,15 @@
   <PageHeader title={name} {parents} isChannel />
   <Failed query={channel} />
 {:else}
-  {const { live, served, versions, role } = $derived(channel.data)}
+  {const { live, rollout, served, versions, role } = $derived(channel.data)}
   {const newest = $derived(versions[0])}
   {const previous = $derived(findPrevious(channel.data))}
   {const failed = $derived(live ? countToday(channel.data, live.version, "failed") : 0)}
+  {const failedRollout = $derived(rollout ? countToday(channel.data, rollout.version, "failed") : 0)}
+  {const candidate = $derived(versions.find(({ revision }) => revision === rollout?.revision))}
   {const canMakeLive = $derived(role.abilities.includes("make-live"))}
   {const canUpload = $derived(role.abilities.includes("upload"))}
-  {const canStart = $derived(!live && newest !== undefined && canMakeLive)}
+  {const canStart = $derived(!live && !rollout && newest !== undefined && canMakeLive)}
 
   <PageHeader title={name} {parents} isChannel>
     {#if canUpload}
@@ -85,20 +91,43 @@
         {/if}
       </div>
     {/if}
+    {#if rollout && failedRollout > 0}
+      <div class="notice">
+        <Icon name="warning" />
+        <p>
+          {formatDevices(failedRollout)} could not open {rollout.version} today and went back to {live?.version ??
+            "the installed version"}.
+        </p>
+        {#if canMakeLive}
+          <button class="button" onclick={() => (open = { tray: "stop" })}>Stop rollout</button>
+        {/if}
+      </div>
+    {/if}
 
     <Live channel={channel.data}>
-      {#if live && role.abilities.includes("turn-off")}
+      {#if (live || rollout) && role.abilities.includes("turn-off")}
         <button class="button" onclick={() => (open = { tray: "off" })}>Turn off updates</button>
       {/if}
       {#if canStart && newest}
         <button class="button primary" onclick={() => makeLive(newest)}>Make {newest.version} live</button>
       {/if}
     </Live>
+    {#if rollout}
+      <Rollout channel={channel.data} {rollout}>
+        {#if canMakeLive}
+          <button class="button" onclick={() => (open = { tray: "stop" })}>Stop rollout</button>
+          {#if candidate}
+            <button class="button" onclick={() => makeLive(candidate)}>Change rollout</button>
+          {/if}
+        {/if}
+      </Rollout>
+    {/if}
     <Versions
       channel={channel.data}
       onopen={(release) => (open = { tray: "version", release, isSure: false })}
       onmakelive={makeLive}
     />
+    <TestDevices channel={channel.data} />
     <Devices channel={channel.data} />
     <Activity activity={channel.data.activity} />
   </div>
@@ -112,7 +141,9 @@
   {:else if open?.tray === "version"}
     <Version channel={channel.data} release={open.release} isSure={open.isSure} onclose={close} />
   {:else if open?.tray === "off"}
-    <TurnOff name={channel.data.name} onclose={close} />
+    <TurnOff channel={channel.data} onclose={close} />
+  {:else if open?.tray === "stop"}
+    <StopRollout channel={channel.data} onclose={close} />
   {/if}
 {/if}
 

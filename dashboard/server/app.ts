@@ -3,8 +3,9 @@ import { eq } from "drizzle-orm";
 import { Elysia, NotFound, ParseError, t, ValidationError } from "elysia";
 
 import { AGENT_PATH } from "../../src/access.js";
+import type { AgentTarget } from "../../src/mcp.js";
 import { Problem } from "../../src/problem.js";
-import { VERSION } from "../../src/publish.js";
+import { VERSION } from "../../src/current.js";
 import { NAME, PASSWORD, ROLE_NAME } from "../shared/limits.ts";
 import { ABILITIES, type Ability } from "../shared/permissions.ts";
 import { THEMES } from "../shared/themes.ts";
@@ -13,7 +14,7 @@ import { createAgent } from "./agent.ts";
 import { disconnectApp, findApp, listApps, removeUnusedApps } from "./apps.ts";
 import { APP_AUTH, AUTH, AUTH_PATH, CONNECT_PATH, createAuth, DISCOVERY_PATHS, SIGNED_OUT_AUTH } from "./auth.ts";
 import { createAuthLog } from "./auth-log.ts";
-import type { Channel } from "./channel.ts";
+import type { Channel, DeviceTarget } from "./channel.ts";
 import { answerCode, findCode, removeOldCodes } from "./codes.ts";
 import { countReport, type Database } from "./database.ts";
 import { createJoin } from "./join.ts";
@@ -61,6 +62,12 @@ const page = t.Object({ before: t.Optional(t.Integer()) });
 const pictureValues = t.Object({ picture: t.File() });
 
 const nameValues = t.Object({ name });
+
+/** Without a target, only the name changes. */
+const deviceValues = t.Object({
+  name,
+  target: t.Optional(t.Union([t.Object({ revision: t.String() }), t.Object({ channel: t.String() })])),
+});
 
 // Torph moves changed text on the page, and it puts its styles in a style element that has this hash.
 const TORPH = "'sha256-JWZ2MAe97bR/oaG14gLKgvOCAdgGanRMuY3ScytC/qU='";
@@ -227,7 +234,23 @@ export const createApp = ({ database, url, secret, channels, pages, isProxy }: O
         .map(({ name, id }) => ({ name, id })),
     }));
 
-  const answerAgent = createAgent({ auth, database, url, listChannels, findChannel });
+  /** The channels whose updates a device of this one can open too. */
+  const listOthers = ({ name, organization, id }: Channel) =>
+    channels
+      .filter((other) => other.name !== name && other.organization === organization && other.id === id)
+      .map(({ name, address }) => ({ name, address }));
+
+  const findTarget = (channel: Channel, target: AgentTarget): DeviceTarget => {
+    if ("revision" in target) return target;
+
+    const other = listOthers(channel).find(({ name }) => name === target.channel);
+
+    if (!other) throw new Problem(404, `There is no other channel ${target.channel} for this app.`);
+
+    return other;
+  };
+
+  const answerAgent = createAgent({ auth, database, url, listChannels, findChannel, findTarget });
 
   const answerApp = (request: Request, headers: Headers) => {
     const address = new URL(request.url);
@@ -576,7 +599,7 @@ export const createApp = ({ database, url, secret, channels, pages, isProxy }: O
     .get("/api/channels/:name", async ({ params, request, server }) => {
       const { channel, role } = await openChannel({ request, server }, params.name);
 
-      return { role, ...(await channel.read()) };
+      return { role, others: listOthers(channel), ...(await channel.read()) };
     })
     .get("/api/channels/:name/icon", async ({ params, request, server, set, status }) => {
       const { channel } = await openChannel({ request, server }, params.name);
@@ -592,12 +615,12 @@ export const createApp = ({ database, url, secret, channels, pages, isProxy }: O
     })
     .put(
       "/api/channels/:name/live",
-      { body: t.Object({ revision: t.String() }) },
+      { body: t.Object({ revision: t.String(), share: t.Optional(t.Integer({ minimum: 1, maximum: 100 })) }) },
       async ({ params, body, request, server }) => {
         const open = () => openChannel({ request, server }, params.name, "make-live");
         const { channel, actor } = await open();
 
-        return channel.makeLive(body.revision, actor, open);
+        return channel.makeLive(body.revision, body.share ?? 100, actor, open);
       },
     )
     .delete("/api/channels/:name/live", async ({ params, request, server, status }) => {
@@ -605,6 +628,39 @@ export const createApp = ({ database, url, secret, channels, pages, isProxy }: O
       const { channel, actor } = await open();
 
       await channel.turnOff(actor, open);
+
+      return status(204);
+    })
+    .delete("/api/channels/:name/rollout", async ({ params, request, server, status }) => {
+      const open = () => openChannel({ request, server }, params.name, "make-live");
+      const { channel, actor } = await open();
+
+      await channel.stopRollout(actor, open);
+
+      return status(204);
+    })
+    .put(
+      "/api/channels/:name/devices/:code",
+      { body: deviceValues },
+      async ({ params, body, request, server, status }) => {
+        const open = () => openChannel({ request, server }, params.name, "make-live");
+        const { channel, actor } = await open();
+        const label = body.name.trim();
+
+        if (body.target) {
+          const target = findTarget(channel, body.target);
+
+          await channel.assignDevice(params.code, { target, label }, actor, open);
+        } else channel.nameDevice(params.code, label);
+
+        return status(204);
+      },
+    )
+    .delete("/api/channels/:name/devices/:code", async ({ params, request, server, status }) => {
+      const open = () => openChannel({ request, server }, params.name, "make-live");
+      const { channel, actor } = await open();
+
+      await channel.removeDevice(params.code, actor, open);
 
       return status(204);
     })

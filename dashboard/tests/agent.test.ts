@@ -169,6 +169,10 @@ describe("connecting an app", () => {
       "read_channel",
       "upload_version",
       "make_live",
+      "set_rollout",
+      "stop_rollout",
+      "set_test_device",
+      "remove_test_device",
       "turn_off_updates",
     ]);
     expect((await call(client, "list_channels")).text).toContain('"name":"clock"');
@@ -194,6 +198,46 @@ describe("connecting an app", () => {
       person: ACCOUNT.name,
       app: "Robot",
     });
+  });
+
+  test("ends with an app that can roll out a version and choose test devices", async () => {
+    dashboard = createDashboard(host, {
+      channels: [
+        { name: "clock", organization: "acme" },
+        { name: "beta", organization: "acme" },
+      ],
+    });
+    await dashboard.createAccount();
+
+    const { client } = await connect();
+    const { value } = await upload(client, "1.0.0");
+    const revision = value?.["revision"];
+    const device = { channel: "clock", code: "ACDEFGHJ" };
+
+    await call(client, "set_rollout", { channel: "clock", revision, share: 10 });
+    expect(await dashboard.read()).toMatchObject({ live: null, rollout: { version: "1.0.0", share: 10 } });
+    await call(client, "stop_rollout", { channel: "clock" });
+    expect((await dashboard.read()).rollout).toBeNull();
+
+    await call(client, "set_test_device", { ...device, revision });
+    expect((await dashboard.read()).devices).toMatchObject([{ code: "ACDEFGHJ", name: null, version: "1.0.0" }]);
+    await call(client, "set_test_device", { ...device, other_channel: "beta" });
+    expect((await dashboard.read()).devices).toMatchObject([{ channel: host.address }]);
+    expect(await call(client, "set_test_device", { ...device, other_channel: "weather" })).toMatchObject({
+      isError: true,
+    });
+    await call(client, "remove_test_device", device);
+    expect((await dashboard.read()).devices).toEqual([]);
+
+    const log = await readLog("/api/organizations/acme/log");
+
+    expect(log.slice(0, 5)).toMatchObject([
+      { action: "device-removed", subject: "ACDEFGHJ", app: "Robot" },
+      { action: "device-assigned", subject: "ACDEFGHJ", detail: "beta", app: "Robot" },
+      { action: "device-assigned", subject: "ACDEFGHJ", detail: null, app: "Robot" },
+      { action: "rollout-stopped", app: "Robot" },
+      { action: "rollout", detail: "10", app: "Robot" },
+    ]);
   });
 
   test.each([
@@ -315,13 +359,18 @@ describe("the rights of an app", () => {
   test("end at the role of the person", async () => {
     const { client } = await connect(await dashboard.createPerson("member"));
     const { value } = await upload(client, "1.0.0");
-    const live = await call(client, "make_live", { channel: "clock", revision: value?.["revision"] });
+    const change = { channel: "clock", revision: value?.["revision"] };
 
-    expect(live).toMatchObject({
-      isError: true,
-      text: "Your role does not allow this. Ask an admin of your organization.",
-    });
-    expect((await dashboard.read()).live).toBeNull();
+    for (const answer of [
+      await call(client, "make_live", change),
+      await call(client, "set_rollout", { ...change, share: 10 }),
+      await call(client, "set_test_device", { ...change, code: "ACDEFGHJ" }),
+    ])
+      expect(answer).toMatchObject({
+        isError: true,
+        text: "Your role does not allow this. Ask an admin of your organization.",
+      });
+    expect(await dashboard.read()).toMatchObject({ live: null, rollout: null, devices: [] });
   });
 
   test("do not show the channels of another organization", async () => {
@@ -399,7 +448,7 @@ describe("the end of the access", () => {
 
     await finish((await readJson<{ url: string }>(answer)).url);
 
-    expect(await listTools(await open())).toHaveLength(5);
+    expect(await listTools(await open())).toHaveLength(9);
   });
 
   test("comes while the dashboard still reads the question of the app", async () => {
@@ -480,14 +529,14 @@ describe("the end of the access", () => {
 
     await dashboard.owner.send("POST", "/api/auth/sign-out");
 
-    expect(await listTools(client)).toHaveLength(5);
+    expect(await listTools(client)).toHaveLength(9);
 
     // The access is over after an hour, and the app gets a new one without the person.
     const first = saved.tokens?.access_token;
 
     saved.tokens = { ...(saved.tokens as OAuthTokens), access_token: "over" };
 
-    expect(await listTools(await open())).toHaveLength(5);
+    expect(await listTools(await open())).toHaveLength(9);
     expect(saved.tokens.access_token).not.toBe(first as string);
   });
 });
