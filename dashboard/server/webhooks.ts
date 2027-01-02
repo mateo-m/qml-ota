@@ -160,13 +160,17 @@ export const createWebhooks = ({ database, vault, outside }: Options) => {
         .offset(MOST_AT_ONCE - 1),
     );
 
-  /** Takes the oldest delivery that is due. Another server or another run that asks at the same moment gets nothing. */
-  const claim = async (which: SQL) => {
+  /**
+   * Takes the oldest delivery that is due, of the webhook that waited longest for its turn. Another server or another run
+   * that asks at the same moment gets nothing, or the next one.
+   */
+  const claim = async (which?: SQL): Promise<Delivery | null> => {
     const [next] = await database
       .select({ id: delivery.id, attempts: delivery.attempts })
       .from(delivery)
+      .innerJoin(webhook, eq(webhook.id, delivery.webhookId))
       .where(and(which, isOn(), isDue(), isFree(), isBelowLimit()))
-      .orderBy(asc(delivery.nextAt))
+      .orderBy(asc(webhook.lastTurn), asc(delivery.nextAt))
       .limit(1);
 
     if (!next) return null;
@@ -179,7 +183,11 @@ export const createWebhooks = ({ database, vault, outside }: Options) => {
       )
       .returning();
 
-    return claimed ?? null;
+    // Another run was faster.
+    if (!claimed) return claim(which);
+    await database.update(webhook).set({ lastTurn: new Date() }).where(eq(webhook.id, claimed.webhookId));
+
+    return claimed;
   };
 
   const post = async ({ id, webhookId, body }: Delivery) => {
@@ -255,13 +263,11 @@ export const createWebhooks = ({ database, vault, outside }: Options) => {
       .limit(MOST_AT_ONCE);
 
     await Promise.all(
-      due.map(async ({ id }) => {
-        const which = eq(delivery.webhookId, id);
-
-        for (let claimed = await claim(which); claimed; claimed = await claim(which)) {
+      due.map(async () => {
+        for (let claimed = await claim(); claimed; claimed = await claim()) {
           await attempt(claimed);
           // The queue of a busy webhook may never be empty.
-          await prune(id);
+          await prune(claimed.webhookId);
         }
       }),
     );

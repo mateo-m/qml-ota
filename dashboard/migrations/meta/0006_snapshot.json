@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "2dbe2e4d-bb0c-4077-8dc9-a4f1716e6424",
+  "id": "2dc68ac2-7899-44d4-904a-a0550163067b",
   "prevId": "417aaa19-80c6-4e79-95be-b5e650ead9bf",
   "tables": {
     "account": {
@@ -2527,6 +2527,13 @@
           "notNull": true,
           "autoincrement": false
         },
+        "email": {
+          "name": "email",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "integer",
@@ -2601,12 +2608,21 @@
           "notNull": true,
           "autoincrement": false
         },
+        "provider_email": {
+          "name": "provider_email",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "''"
+        },
         "subject": {
           "name": "subject",
           "type": "text",
           "primaryKey": false,
           "notNull": true,
-          "autoincrement": false
+          "autoincrement": false,
+          "default": "''"
         }
       },
       "indexes": {},
@@ -2626,13 +2642,14 @@
         }
       },
       "compositePrimaryKeys": {
-        "sso_removal_organization_id_email_subject_pk": {
+        "sso_removal_organization_id_email_provider_email_subject_pk": {
           "columns": [
             "organization_id",
             "email",
+            "provider_email",
             "subject"
           ],
-          "name": "sso_removal_organization_id_email_subject_pk"
+          "name": "sso_removal_organization_id_email_provider_email_subject_pk"
         }
       },
       "uniqueConstraints": {},
@@ -2946,6 +2963,13 @@
           "notNull": true,
           "autoincrement": false,
           "default": "'[]'"
+        },
+        "last_turn": {
+          "name": "last_turn",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
         },
         "created_at": {
           "name": "created_at",

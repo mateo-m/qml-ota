@@ -8,6 +8,7 @@ import { logOrganization } from "./log.ts";
 import { discover } from "./oidc.ts";
 import { hasPeople } from "./organizations.ts";
 import type { Outside } from "./outside.ts";
+import { forgetSubjects } from "./removals.ts";
 import { checkGiven, type Viewer as Member } from "./roles.ts";
 import { member, organization, organizationRole, session, sso, user } from "./schema.ts";
 import type { Vault } from "./vault.ts";
@@ -172,6 +173,7 @@ export const createSso = ({ database, vault, outside, authUrl }: Options) => {
             ? database.update(sso).set(kept).where(eq(sso.organizationId, organizationId))
             : database.insert(sso).values({ organizationId, clientSecret: "", proof: "", version: "", ...kept }),
           ...(isSameClient && isSameDomain ? [] : endSso(database, organizationId, sessionId)),
+          ...(isSameClient ? [] : [forgetSubjects(database, organizationId)]),
         ],
         database
           .select({ id: organization.id })
@@ -295,6 +297,7 @@ export const createSso = ({ database, vault, outside, authUrl }: Options) => {
       await runTogether(database, [
         database.delete(sso).where(eq(sso.organizationId, organizationId)),
         ...endSso(database, organizationId, sessionId),
+        forgetSubjects(database, organizationId),
       ]);
       logOrganization(database, {
         organizationId,

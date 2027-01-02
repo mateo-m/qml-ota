@@ -67,7 +67,7 @@ export const createJoin = (auth: Auth, database: Database) => {
     const { organizationId, role, email } = findInvitation(id);
 
     await auth.api.acceptInvitation({ body: { invitationId: id }, headers });
-    endRemoval(database, organizationId, { email }).run();
+    endRemoval(database, organizationId, { emails: [email] }).run();
     logJoin(organizationId, role, userId, actor);
   };
 

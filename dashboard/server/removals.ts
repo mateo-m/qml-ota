@@ -1,15 +1,19 @@
-import { and, eq, or } from "drizzle-orm";
+import { and, eq, inArray, ne, or } from "drizzle-orm";
 
 import type { Database } from "./database.ts";
 import { ssoLink, ssoRemoval } from "./schema.ts";
 
-/** Someone at the provider, or an account here. */
-type Person = { readonly email: string; readonly subject?: string };
+/** Someone at the provider, or an account here. They can have one address there and another one here. */
+type Person = { readonly emails: readonly string[]; readonly subject?: string };
 
-const isOf = (organizationId: string, { email, subject }: Person) =>
+const isOf = (organizationId: string, { emails, subject }: Person) =>
   and(
     eq(ssoRemoval.organizationId, organizationId),
-    or(eq(ssoRemoval.email, email), subject === undefined ? undefined : eq(ssoRemoval.subject, subject)),
+    or(
+      inArray(ssoRemoval.email, emails),
+      inArray(ssoRemoval.providerEmail, emails),
+      subject === undefined ? undefined : eq(ssoRemoval.subject, subject),
+    ),
   );
 
 /** The provider still knows a person whom an admin removed here, and would let them join again. */
@@ -20,10 +24,13 @@ export const keepRemovals = (
 ) => {
   const links = database.select().from(ssoLink).where(eq(ssoLink.userId, id)).all();
   const removals = organizationIds.flatMap((organizationId) => [
-    { organizationId, email, subject: "" },
+    { organizationId, email },
     ...links
       .filter((link) => link.organizationId === organizationId)
-      .map(({ subject }) => ({ organizationId, email, subject })),
+      .flatMap(({ subject, email: providerEmail }) => [
+        { organizationId, email, subject },
+        { organizationId, email, providerEmail },
+      ]),
   ]);
 
   if (removals.length > 0) database.insert(ssoRemoval).values(removals).onConflictDoNothing().run();
@@ -35,3 +42,7 @@ export const selectRemoval = (database: Database, organizationId: string, person
 /** They are in the organization again. */
 export const endRemoval = (database: Database, organizationId: string, person: Person) =>
   database.delete(ssoRemoval).where(isOf(organizationId, person));
+
+/** Another provider can give the same name to another person. The addresses stay. */
+export const forgetSubjects = (database: Database, organizationId: string) =>
+  database.delete(ssoRemoval).where(and(eq(ssoRemoval.organizationId, organizationId), ne(ssoRemoval.subject, "")));

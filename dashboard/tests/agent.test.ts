@@ -298,6 +298,16 @@ describe("connecting an app", () => {
   });
 });
 
+const isLost = async ({ send, saved }: Agent) => {
+  const answer = await send(ADDRESS, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${saved.tokens?.access_token}` },
+    body: "{}",
+  });
+
+  return answer.status === 401 && answer.headers.get("www-authenticate")?.includes("invalid_token") === true;
+};
+
 describe("the rights of an app", () => {
   test("are only to look when the person chose that", async () => {
     await dashboard.upload("1.0.0");
@@ -342,31 +352,36 @@ describe("the rights of an app", () => {
     });
   });
 
-  test("become smaller for the old access too when the person connects the app again", async () => {
+  // The order of the decisions of the person.
+  test.each([
+    ["smaller", [[READ, STAY]], true],
+    [
+      "smaller and larger again",
+      [
+        [READ, STAY],
+        [READ, WRITE, STAY],
+      ],
+      true,
+    ],
+    ["the same", [[READ, WRITE, STAY]], false],
+  ])("do not stay with the old access when they become %s", async (_, decisions, isOver) => {
     const agent = createAgent();
-    const { client } = await connect(dashboard.owner, [READ, WRITE, STAY], agent);
+
+    await connect(dashboard.owner, [READ, WRITE, STAY], agent);
+
     const old = agent.saved.tokens;
 
-    agent.saved.tokens = undefined as never;
-    await connect(dashboard.owner, [READ, STAY], agent);
+    for (const scopes of decisions) {
+      agent.saved.tokens = undefined as never;
+      await connect(dashboard.owner, scopes, agent);
+    }
     agent.saved.tokens = old as never;
-
-    expect(await listTools(client)).toEqual(["list_channels", "read_channel"]);
+    expect(await isLost(agent)).toBe(isOver);
     expect(await listApps()).toHaveLength(1);
   });
 });
 
 describe("the end of the access", () => {
-  const isLost = async ({ send, saved }: Agent) => {
-    const answer = await send(ADDRESS, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${saved.tokens?.access_token}` },
-      body: "{}",
-    });
-
-    return answer.status === 401 && answer.headers.get("www-authenticate")?.includes("invalid_token") === true;
-  };
-
   test("comes at once when the person disconnects the app", async () => {
     const { client, ...agent } = await connect();
     const { saved, send, ask, finish, open } = agent;

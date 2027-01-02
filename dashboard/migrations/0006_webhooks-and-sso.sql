@@ -35,6 +35,7 @@ CREATE TABLE `sso_link` (
 	`organization_id` text NOT NULL,
 	`subject` text NOT NULL,
 	`user_id` text NOT NULL,
+	`email` text NOT NULL,
 	`created_at` integer NOT NULL,
 	PRIMARY KEY(`organization_id`, `subject`),
 	FOREIGN KEY (`organization_id`) REFERENCES `organization`(`id`) ON UPDATE no action ON DELETE cascade,
@@ -45,8 +46,9 @@ CREATE INDEX `sso_link_user_id` ON `sso_link` (`user_id`);--> statement-breakpoi
 CREATE TABLE `sso_removal` (
 	`organization_id` text NOT NULL,
 	`email` text NOT NULL,
-	`subject` text NOT NULL,
-	PRIMARY KEY(`organization_id`, `email`, `subject`),
+	`provider_email` text DEFAULT '' NOT NULL,
+	`subject` text DEFAULT '' NOT NULL,
+	PRIMARY KEY(`organization_id`, `email`, `provider_email`, `subject`),
 	FOREIGN KEY (`organization_id`) REFERENCES `organization`(`id`) ON UPDATE no action ON DELETE cascade
 );
 --> statement-breakpoint
@@ -58,6 +60,7 @@ CREATE TABLE `webhook` (
 	`is_on` integer DEFAULT true NOT NULL,
 	`secret` text NOT NULL,
 	`old_secrets` text DEFAULT '[]' NOT NULL,
+	`last_turn` integer,
 	`created_at` integer NOT NULL,
 	`updated_at` integer NOT NULL,
 	FOREIGN KEY (`organization_id`) REFERENCES `organization`(`id`) ON UPDATE no action ON DELETE cascade

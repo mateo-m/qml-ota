@@ -741,7 +741,46 @@ describe("someone whom an admin removed", () => {
   test("is known only by their address after a change of the provider", async () => {
     await remove();
     await save({ clientId: "other" });
-    expect(dashboard.database.select().from(ssoRemoval).all()).toMatchObject([{ email: ADA.email, subject: "" }]);
+    expect(dashboard.database.select().from(ssoRemoval).all()).toMatchObject([
+      { email: ADA.email, providerEmail: "", subject: "" },
+      { email: ADA.email, providerEmail: ADA.email, subject: "" },
+    ]);
+  });
+
+  test("is still known by their name there when only the domain changes", async () => {
+    await remove();
+    await save({ domain: "example.org" });
+    await prove();
+
+    const person = { email: "ada@example.org" };
+
+    expect(await signIn(dashboard.openBrowser(), person, person.email)).toBe("removed");
+  });
+
+  describe("with another address at the provider than here", () => {
+    beforeEach(async () => {
+      await dashboard.database.update(user).set({ email: "ada@example.net" }).where(eq(user.email, ADA.email));
+    });
+
+    test.each([
+      ["the organization", remove],
+      [
+        "the server",
+        async () => void (await dashboard.send("DELETE", `/api/users/${findUser("ada@example.net")?.id}`)),
+      ],
+    ])("does not get in again after a change of the provider, when they left %s", async (_, leave) => {
+      await leave();
+      await save({ clientId: "other" });
+      await save();
+      expect(await signIn(dashboard.openBrowser(), { sub: "ada-2" })).toBe("removed");
+    });
+
+    test("gets in again with an invitation to the address there", async () => {
+      await remove();
+      await dashboard.invite("acme", ADA.email, "member");
+      await openAda();
+      expect(await getSlugs(await openAda())).toEqual(["acme"]);
+    });
   });
 });
 
@@ -1758,7 +1797,7 @@ describe("after a change of the provider", () => {
     const userId = findUser(ADA.email)?.id ?? "";
 
     interrupt(ssoLink, () =>
-      dashboard.database.insert(ssoLink).values({ organizationId, subject: "first-1", userId }).run(),
+      dashboard.database.insert(ssoLink).values({ organizationId, subject: "first-1", userId, email: ADA.email }).run(),
     );
     expect(await signIn(dashboard.openBrowser(), { sub: "second-1" })).toBe("expired");
     expect(dashboard.database.select({ subject: ssoLink.subject }).from(ssoLink).all()).toEqual([

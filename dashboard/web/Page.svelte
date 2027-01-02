@@ -108,15 +108,17 @@
   )}
   {#if closed && !organization && (place.page === "account" || place.page === "security")}
     <!-- The account belongs to the person, also while nothing else is open. -->
-    <main class="own" {@attach bars.leaveOutTabs}>
-      <div class="page">
-        {#if place.page === "account"}
-          <Account {user} organization={closed.slug} parents={[{ name: closed.name, href: getPlace(closed.slug) }]} />
-        {:else}
-          <SecurityLog organization={closed.slug} email={user.email} />
-        {/if}
-      </div>
-    </main>
+    {#key getReach(user)}
+      <main class="own" {@attach bars.leaveOutTabs}>
+        <div class="page">
+          {#if place.page === "account"}
+            <Account {user} organization={closed.slug} parents={[{ name: closed.name, href: getPlace(closed.slug) }]} />
+          {:else}
+            <SecurityLog organization={closed.slug} email={user.email} />
+          {/if}
+        </div>
+      </main>
+    {/key}
   {:else if closed}
     <Locked
       slug={closed.slug}

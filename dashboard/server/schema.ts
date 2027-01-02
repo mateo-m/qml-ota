@@ -404,6 +404,8 @@ export const ssoLink = sqliteTable(
     /** The name of the person at the provider, which never changes. */
     subject: text("subject").notNull(),
     userId: userId("user_id"),
+    /** Their address at the provider, which can be another one than here. */
+    email: text("email").notNull(),
     createdAt: createdAt(),
   },
   (table) => [
@@ -427,6 +429,8 @@ export const webhook = sqliteTable(
       .$type<readonly { readonly secret: string; readonly until: number }[]>()
       .notNull()
       .default([]),
+    /** When it had its last turn. The one that waited longest is next. */
+    lastTurn: time("last_turn"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -565,10 +569,12 @@ export const ssoRemoval = sqliteTable(
     organizationId: organizationId(),
     /** The address of their account, which can be gone. */
     email: text("email").notNull(),
+    /** Their address at the provider, or empty. */
+    providerEmail: text("provider_email").notNull().default(""),
     /** Their name at the provider, or empty. */
-    subject: text("subject").notNull(),
+    subject: text("subject").notNull().default(""),
   },
-  (table) => [primaryKey({ columns: [table.organizationId, table.email, table.subject] })],
+  (table) => [primaryKey({ columns: [table.organizationId, table.email, table.providerEmail, table.subject] })],
 );
 
 export const reports = sqliteTable(

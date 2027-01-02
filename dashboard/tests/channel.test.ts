@@ -1,8 +1,9 @@
-import { afterEach, beforeEach, describe, expect, setSystemTime, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { generateKeyPairSync } from "node:crypto";
 import { copyFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setImmediate } from "node:timers/promises";
 
 import { createStorage } from "../../src/storage.js";
 import { openChannel } from "../server/channel.ts";
@@ -729,16 +730,81 @@ describe("a report", () => {
   });
 
   test("of a version that the channel has counts also after many invented ones", async () => {
-    for (let patch = 0; patch < 250; patch++) await send({ ...report, version: `9.9.${patch}` });
-    host.publish("1.0.1");
-    setSystemTime(Date.now() + 2 * 60 * 1000);
+    const sleep = spyOn(Bun, "sleep").mockResolvedValue();
+
     try {
+      for (let patch = 0; patch < 250; patch++) await send({ ...report, version: `9.9.${patch}` });
+      host.publish("1.0.1");
       await send(report);
       await send(report);
-      while (!list().some(({ version, devices }) => version === "1.0.1" && devices === 2)) await Bun.sleep(5);
+      while (!list().some(({ version, devices }) => version === "1.0.1" && devices === 2)) await setImmediate();
     } finally {
-      setSystemTime();
+      sleep.mockRestore();
     }
+  });
+
+  describe("that comes before the next look", () => {
+    const told: (string | null)[] = [];
+    let inTransaction: boolean[] = [];
+    let sleep: ReturnType<typeof spyOn<typeof Bun, "sleep">>;
+
+    const open = () => {
+      const database = openDatabase(":memory:");
+
+      return openChannel(
+        {
+          name: "clock",
+          organization: "acme",
+          id: ID,
+          address: host.address,
+          storage: { type: "folder", path: host.channelFolder },
+        },
+        database,
+        (_, { version }) => {
+          told.push(version);
+          // eslint-disable-next-line local/no-raw-sql -- It reads a state and runs no SQL.
+          inTransaction.push(database.$client.inTransaction);
+        },
+      );
+    };
+
+    beforeEach(() => {
+      told.length = 0;
+      inTransaction = [];
+      sleep = spyOn(Bun, "sleep").mockResolvedValue();
+    });
+
+    afterEach(() => sleep.mockRestore());
+
+    test("is news after it", async () => {
+      const channel = open();
+
+      await channel.report("9.9.9", "failed");
+      host.publish("1.0.1");
+      await channel.report("1.0.1", "failed");
+      expect(told).toEqual(["1.0.1"]);
+      // The note that it is told goes into the database together with the message.
+      expect(inTransaction).toEqual([true]);
+
+      const wait = sleep.mock.calls[1]?.[0];
+
+      expect(wait).toBeGreaterThan(50_000);
+      expect(wait).toBeLessThanOrEqual(60_000);
+    });
+
+    test("does not wait behind too many others", async () => {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      const channel = open();
+
+      sleep.mockReturnValue(promise);
+
+      const waiting = Array.from({ length: 1000 }, () => channel.report("9.9.9", "failed"));
+
+      await channel.report("9.9.8", "failed");
+      resolve();
+      await Promise.all(waiting);
+      expect(told).toEqual([]);
+    });
   });
 
   test("with an invented version makes the dashboard read the storage once a minute at most", async () => {

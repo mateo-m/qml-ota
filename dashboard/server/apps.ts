@@ -11,7 +11,6 @@ import {
   oauthRefreshToken,
   session,
   ssoLink,
-  ssoRemoval,
   user,
   verification,
 } from "./schema.ts";
@@ -99,8 +98,6 @@ const TOKENS = [oauthAccessToken, oauthRefreshToken] as const;
 /** Ends all that people opened through the provider of an organization. */
 export const endSso = (database: Database, organizationId: string, actingSessionId?: string) => [
   database.delete(ssoLink).where(eq(ssoLink.organizationId, organizationId)),
-  // Another provider can give the same name to another person. The address stays.
-  database.delete(ssoRemoval).where(and(eq(ssoRemoval.organizationId, organizationId), ne(ssoRemoval.subject, ""))),
   // An app renews its access with its tokens alone, so they would come back with the next consent.
   ...TOKENS.map((table) =>
     database.delete(table).where(
@@ -132,7 +129,7 @@ export const endSso = (database: Database, organizationId: string, actingSession
 /** Finds the connection when the app opens now what it opens after the next decision. */
 export const selectSameReach = (database: Database, clientId: string, { id, ssoOrganizationId }: Viewer) =>
   database
-    .select({ id: oauthConsent.id })
+    .select({ id: oauthConsent.id, scopes: oauthConsent.scopes })
     .from(oauthConsent)
     .where(
       and(
@@ -143,6 +140,12 @@ export const selectSameReach = (database: Database, clientId: string, { id, ssoO
           : eq(oauthConsent.ssoOrganizationId, ssoOrganizationId),
       ),
     );
+
+type Consent = { readonly scopes: readonly string[] };
+
+/** An old token would otherwise get the right to change back, after the person took it away and gave it again. */
+export const hasSameRights = (before: Consent | null | undefined, after: Consent | null) =>
+  before != null && before.scopes.includes(WRITE) === after?.scopes.includes(WRITE);
 
 type Decision = {
   /** The session of the decision, which can already have a code for it. */
@@ -175,7 +178,7 @@ export const endCodes = (database: Pick<Database, "delete">, userId: string, cli
 ];
 
 /**
- * An app keeps its access when the person connects it again, but not when that opens more or other organizations. So
+ * An app keeps its access when the person connects it again, but not with other rights or other organizations. So
  * these run together with the statement that writes down the decision, and before it.
  */
 export const endOtherAccess = (

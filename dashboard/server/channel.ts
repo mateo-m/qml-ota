@@ -20,6 +20,9 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /** Everyone can send a report, and an invented version must not make the dashboard ask the storage each time. */
 const LOOK_MS = 60 * 1000;
 
+/** How many of them wait for the next look, so that they cannot fill the memory. */
+const MOST_WAITING = 1000;
+
 const EVENT_TYPES = {
   uploaded: "version.uploaded",
   live: "version.live",
@@ -41,13 +44,17 @@ export const openChannel = (config: ChannelConfig, database: Database, tell: Tel
   /** The versions of the channel by their revision, as far as the dashboard saw them. */
   const versions = new Map<string, string>();
   let lastLook = Number.NEGATIVE_INFINITY;
-  let look = Promise.resolve();
+  let nextLook: Promise<void> | null = null;
+  let waiting = 0;
 
   const isKnown = (version: string) => [...versions.values()].includes(version);
 
   const addVersion = ({ version, revision }: Release) => versions.set(revision, version);
 
   const lookForVersions = async () => {
+    await Bun.sleep(Math.max(0, lastLook + LOOK_MS - Date.now()));
+    nextLook = null;
+    lastLook = Date.now();
     try {
       for (const release of await channel.listNew(new Set(versions.keys()))) addVersion(release);
     } catch (error) {
@@ -56,11 +63,13 @@ export const openChannel = (config: ChannelConfig, database: Database, tell: Tel
   };
 
   const hasVersion = async (version: string) => {
-    if (!isKnown(version) && Date.now() - lastLook >= LOOK_MS) {
-      lastLook = Date.now();
-      look = lookForVersions();
-    }
-    await look;
+    if (isKnown(version)) return true;
+    if (waiting >= MOST_WAITING) return false;
+
+    waiting++;
+    nextLook ??= lookForVersions();
+    await nextLook;
+    waiting--;
 
     return isKnown(version);
   };
@@ -70,8 +79,11 @@ export const openChannel = (config: ChannelConfig, database: Database, tell: Tel
 
     if (version !== null && revision !== null) addVersion({ version, revision });
 
-    logChannel(database, organization, { channel: name, action, ...entry });
-    tell(organization, { type: EVENT_TYPES[action], channel: name, version, revision, person });
+    // A server that stops between the two would lose the message.
+    database.transaction(() => {
+      logChannel(database, organization, { channel: name, action, ...entry });
+      tell(organization, { type: EVENT_TYPES[action], channel: name, version, revision, person });
+    });
   };
 
   const logOutsideChange = (live: Release | null) => {
@@ -96,9 +108,10 @@ export const openChannel = (config: ChannelConfig, database: Database, tell: Tel
       if (isCounted && outcome === "opened") return;
       if (!(await hasVersion(version))) return;
       if (!isCounted) countReport(database, report, true);
-      if (outcome === "failed" && takeNews(database, report)) {
-        tell(organization, { type: "version.failed", channel: name, version });
-      }
+      if (outcome === "opened") return;
+      database.transaction(() => {
+        if (takeNews(database, report)) tell(organization, { type: "version.failed", channel: name, version });
+      });
     },
 
     read: async () => {

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, setSystemTime, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { createHmac } from "node:crypto";
 
 import { eq } from "drizzle-orm";
@@ -325,6 +325,28 @@ describe("a webhook", () => {
     }
   };
 
+  test("gets its turn also while many others have a lot to send", async () => {
+    const { id } = await add();
+
+    await fill(50, { status: "waiting", nextAt: new Date(0) });
+
+    const busy = dashboard.database.select().from(delivery).all();
+
+    await dashboard.database
+      .insert(delivery)
+      .values(busy.flatMap((row) => [1, 2, 3].map((index) => ({ ...row, id: `${row.id}_${index}` }))));
+
+    const last = { webhookId: id, event: "version.live", body: "{}", status: "waiting" } as const;
+
+    await dashboard.database.insert(delivery).values({ ...last, id: "msg_last", nextAt: new Date() });
+    await dashboard.webhooks.deliverDue();
+
+    const ids = receiver.received.map(({ headers }) => headers.get("webhook-id"));
+
+    expect(ids).toHaveLength(201);
+    expect(ids.indexOf("msg_last")).toBeLessThan(110);
+  });
+
   test("leaves the last free place to only one of those that start at the same moment", async () => {
     await fill(49, { status: "sending", nextAt: new Date(Date.now() + 60_000) });
     await fill(10, { status: "waiting", nextAt: new Date(0) });
@@ -564,16 +586,11 @@ describe("a webhook", () => {
     await add({ events: ["version.failed"] });
     host.publish("1.0.1");
     for (let patch = 0; patch < 250; patch++) await report("failed", `9.9.${patch}`);
-    setSystemTime(Date.now() + 2 * 60 * 1000);
-    try {
-      await report("failed", "1.0.1");
-      await report("failed", "1.0.1");
-      await receiver.waitFor(1);
-      await report("failed", "9.9.0");
-      await Bun.sleep(50);
-    } finally {
-      setSystemTime();
-    }
+    await report("failed", "1.0.1");
+    await report("failed", "1.0.1");
+    await receiver.waitFor(1);
+    await report("failed", "9.9.0");
+    await Bun.sleep(50);
     expect(receiver.received.map(({ message }) => message.data["version"])).toEqual(["1.0.1"]);
   });
 

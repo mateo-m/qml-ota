@@ -2,7 +2,7 @@ import type { GenericEndpointContext } from "@better-auth/core";
 import { APIError, createAuthEndpoint, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
 import { setSessionCookie } from "better-auth/cookies";
 import type { BetterAuthPlugin } from "better-auth/types";
-import { and, eq, exists, isNotNull, ne, notExists } from "drizzle-orm";
+import { and, eq, exists, inArray, isNotNull, ne, notExists } from "drizzle-orm";
 
 import { Problem } from "../../src/problem.js";
 import { NAME } from "../shared/limits.ts";
@@ -46,11 +46,13 @@ type Started = Attempt & {
   readonly userId?: string;
 };
 
+/** Who the provider says that it is. */
+type Arrival = { readonly subject: string; readonly email: string };
+
 /** A person at the provider who already has an account here. */
-type Waiting = {
+type Waiting = Arrival & {
   readonly organizationId: string;
   readonly version: string;
-  readonly subject: string;
   readonly userId: string;
 };
 
@@ -154,30 +156,28 @@ export const createSsoSignIn = ({ database, vault, outside, url }: Options) => {
     return found?.role;
   };
 
-  const selectInvited = (organizationId: string, email: string, role?: string) =>
+  const isInvited = (organizationId: string, emails: readonly string[]) =>
+    and(eq(invitation.organizationId, organizationId), inArray(invitation.email, emails), isOpen());
+
+  const selectInvited = (organizationId: string, emails: readonly string[], role?: string) =>
     database
-      .select({ role: invitation.role })
+      .select({ role: invitation.role, email: invitation.email })
       .from(invitation)
-      .where(
-        and(
-          eq(invitation.organizationId, organizationId),
-          eq(invitation.email, email),
-          role === undefined ? undefined : eq(invitation.role, role),
-          isOpen(),
-        ),
-      );
+      .where(and(isInvited(organizationId, emails), role === undefined ? undefined : eq(invitation.role, role)));
 
   /** Whether an admin removed the person, and nobody invited them since. */
   const isRemoved = async (
     organizationId: string,
-    { id, email }: { readonly id?: string; readonly email: string },
-    subject: string,
+    known: { readonly id: string; readonly email: string } | undefined,
+    { subject, email }: Arrival,
   ) => {
-    if (id !== undefined && (await readRole(organizationId, id)) !== undefined) return false;
+    if (known && (await readRole(organizationId, known.id)) !== undefined) return false;
+
+    const emails = [email, known?.email ?? email];
 
     return (
-      (await selectRemoval(database, organizationId, { email, subject })).length > 0 &&
-      (await selectInvited(organizationId, email)).length === 0
+      (await selectRemoval(database, organizationId, { emails, subject })).length > 0 &&
+      (await selectInvited(organizationId, emails)).length === 0
     );
   };
 
@@ -224,20 +224,22 @@ export const createSsoSignIn = ({ database, vault, outside, url }: Options) => {
    */
   const link = async (
     settings: Settings,
-    subject: string,
+    arrival: Arrival,
     person: { readonly id: string; readonly email: string },
     actor: Actor,
     { first = [], isOnlyLink = false }: LinkOptions = {},
   ): Promise<boolean> => {
     const { organizationId, version } = settings;
-    const { id: userId, email } = person;
+    const { subject, email } = arrival;
+    const { id: userId } = person;
+    const emails = [email, person.email];
     const isMember = (await readRole(organizationId, userId)) !== undefined;
     const membership = database
       .select({ id: member.id })
       .from(member)
       .where(and(eq(member.organizationId, organizationId), eq(member.userId, userId)));
-    const removal = selectRemoval(database, organizationId, { email, subject });
-    const invitations = await selectInvited(organizationId, email);
+    const removal = selectRemoval(database, organizationId, { emails, subject });
+    const invitations = await selectInvited(organizationId, emails);
     const invited = invitations[0]?.role ?? null;
     const role = invited ?? settings.role;
 
@@ -252,18 +254,21 @@ export const createSsoSignIn = ({ database, vault, outside, url }: Options) => {
       database,
       [
         ...first,
-        database.insert(ssoLink).values({ organizationId, subject, userId }).onConflictDoNothing(),
+        database
+          .insert(ssoLink)
+          .values({ organizationId, subject, userId, email })
+          .onConflictDoUpdate({ target: [ssoLink.organizationId, ssoLink.subject], set: { email } }),
         ...(isMember
           ? []
           : [
               database.insert(member).values({ id: crypto.randomUUID(), organizationId, userId, role }),
-              endRemoval(database, organizationId, { email, subject }),
+              endRemoval(database, organizationId, { emails, subject }),
             ]),
         database
           .update(invitation)
           // A second way in would give them a second place.
           .set({ status: isMember ? "canceled" : "accepted" })
-          .where(and(eq(invitation.organizationId, organizationId), eq(invitation.email, email), isOpen())),
+          .where(isInvited(organizationId, emails)),
       ],
       database
         .select({ id: sso.organizationId })
@@ -277,7 +282,7 @@ export const createSsoSignIn = ({ database, vault, outside, url }: Options) => {
                   notExists(membership),
                   invited === null
                     ? and(eq(sso.role, role), notExists(removal))
-                    : exists(selectInvited(organizationId, email, invited)),
+                    : exists(selectInvited(organizationId, emails, invited)),
                 ),
             notExists(isOfOther),
             isOnlyLink ? notExists(anyLink) : undefined,
@@ -289,14 +294,14 @@ export const createSsoSignIn = ({ database, vault, outside, url }: Options) => {
       // They joined in the meantime, with an invitation or in another tab.
       const isMemberNow = !isMember && (await readRole(organizationId, userId)) !== undefined;
 
-      return isMemberNow && link(settings, subject, person, actor, { first, isOnlyLink });
+      return isMemberNow && link(settings, arrival, person, actor, { first, isOnlyLink });
     }
 
-    for (const { role } of isMember ? invitations : []) {
+    for (const { role, email: subject } of isMember ? invitations : []) {
       logOrganization(database, {
         organizationId,
         action: "invitation-canceled",
-        subject: email,
+        subject,
         detail: role,
         ...actor,
       });
@@ -384,6 +389,7 @@ export const createSsoSignIn = ({ database, vault, outside, url }: Options) => {
     // The provider of an organization has a say only about its own people.
     if (!email || !isVerified || getEmailDomain(email) !== provedDomain) return "email";
 
+    const arrival = { subject, email };
     const visitor = readVisitor(new Headers(ctx.headers));
     const [linked] = await database
       .select({ userId: ssoLink.userId })
@@ -395,10 +401,10 @@ export const createSsoSignIn = ({ database, vault, outside, url }: Options) => {
       .where(linked ? eq(user.id, linked.userId) : eq(user.email, email));
 
     if (known?.banned) return "blocked";
-    if (await isRemoved(organizationId, known ?? { email }, subject)) return "removed";
+    if (await isRemoved(organizationId, known, arrival)) return "removed";
     // Otherwise a member whose address has another domain would get a second account here.
     if (!known && started.userId && (await readRole(organizationId, started.userId)) !== undefined) {
-      await keep(ctx, "waiting", { organizationId, version, subject, userId: started.userId });
+      await keep(ctx, "waiting", { organizationId, version, ...arrival, userId: started.userId });
 
       return "confirm";
     }
@@ -407,7 +413,7 @@ export const createSsoSignIn = ({ database, vault, outside, url }: Options) => {
 
       const isLinked = await link(
         settings,
-        subject,
+        arrival,
         person,
         { person: person.name, email, ...visitor },
         {
@@ -419,13 +425,13 @@ export const createSsoSignIn = ({ database, vault, outside, url }: Options) => {
     }
     if (linked || (await canLinkAgain(known, settings))) {
       const actor = { person: known.name, email: known.email, ...visitor };
-      const isLinked = await link(settings, subject, known, actor, { isOnlyLink: !linked });
+      const isLinked = await link(settings, arrival, known, actor, { isOnlyLink: !linked });
 
       return isLinked ? signIn(ctx, known.id, settings) : "expired";
     }
 
     // The account can belong to someone else, or be open in other organizations. So its own person has to agree.
-    await keep(ctx, "waiting", { organizationId, version, subject, userId: known.id });
+    await keep(ctx, "waiting", { organizationId, version, ...arrival, userId: known.id });
 
     return "confirm";
   };
@@ -435,7 +441,7 @@ export const createSsoSignIn = ({ database, vault, outside, url }: Options) => {
     const settings = waiting && (await findSettings(waiting.organizationId, waiting.version));
     const known = waiting && (await findUser(waiting.userId));
 
-    return settings && known ? { settings, known, subject: waiting.subject } : null;
+    return settings && known ? { settings, known, arrival: waiting } : null;
   };
 
   const selectProved = () =>
@@ -598,7 +604,7 @@ export const createSsoSignIn = ({ database, vault, outside, url }: Options) => {
         if (!waiting) throw createTooLate();
         if (!current) throw new APIError("UNAUTHORIZED", { message: "Sign in again." });
 
-        const { settings, known, subject } = waiting;
+        const { settings, known, arrival } = waiting;
         const { ssoOrganizationId, impersonatedBy } = current.session as Partial<typeof session.$inferSelect>;
         const { organizationId, isRequired } = settings;
 
@@ -613,7 +619,7 @@ export const createSsoSignIn = ({ database, vault, outside, url }: Options) => {
         const isExempt = known.role === "admin" || (await readRole(organizationId, known.id)) === "owner";
         const isLinked = await link(
           settings,
-          subject,
+          arrival,
           known,
           actor,
           // They showed both, so the organization opens without another way through the provider.

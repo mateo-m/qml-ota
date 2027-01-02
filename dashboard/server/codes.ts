@@ -2,7 +2,7 @@ import { and, eq, gt, lte } from "drizzle-orm";
 
 import { Problem } from "../../src/problem.js";
 import { WRITE } from "../../src/access.js";
-import { endOtherAccess, findApp, selectSameReach } from "./apps.ts";
+import { endOtherAccess, findApp, hasSameRights, selectSameReach } from "./apps.ts";
 import { type Database, runTogether } from "./database.ts";
 import { type Actor, logAccount } from "./log.ts";
 import { deviceCode, oauthConsent } from "./schema.ts";
@@ -64,11 +64,12 @@ export const answerCode = async (
   }
 
   const given = scopes.filter((scope) => scope !== WRITE || access === "change");
+  const before = selectSameReach(database, clientId, viewer).get();
   // With the same reach it stays the same connection, so what the app has already keeps working.
-  const known = selectSameReach(database, clientId, viewer).get();
+  const known = hasSameRights(before, { scopes: given }) ? before : undefined;
 
   await decide({ status: "approved", scope: given.join(" ") }, [
-    ...endOtherAccess(database, clientId, viewer),
+    ...endOtherAccess(database, clientId, viewer, { isSameReach: known !== undefined }),
     // The same computer can ask again, and the last decision counts.
     database.delete(oauthConsent).where(and(eq(oauthConsent.clientId, clientId), eq(oauthConsent.userId, userId))),
     database
