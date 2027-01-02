@@ -29,7 +29,7 @@
         ? "These browsers are signed in to your account with single sign-on. Each one is signed out after 7 days."
         : "These browsers are signed in to your account. Each one is signed out after 7 days."}
     </p>
-    {#if sessions.data?.some(({ isCurrent }) => !isCurrent)}
+    {#if sessions.data?.some(({ isCurrent, admin }) => !isCurrent && admin === null)}
       <button class="button" aria-haspopup="dialog" onclick={() => (chosen = "others")}>Sign out all others</button>
     {/if}
   </div>
@@ -45,6 +45,8 @@
             <td>
               {#if session.isCurrent}
                 <strong>{getSessionName(session)}</strong> <span class="badge good">This browser</span>
+              {:else if session.admin !== null}
+                <strong>{getSessionName(session)}</strong>
               {:else}
                 <button class="open" aria-haspopup="dialog" onclick={() => (chosen = session)}>
                   {getSessionName(session)}

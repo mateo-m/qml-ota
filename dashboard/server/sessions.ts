@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, ne } from "drizzle-orm";
+import { and, desc, eq, gt, isNull, ne } from "drizzle-orm";
 
 import { endImpersonations } from "./accounts.ts";
 import type { Viewer } from "./apps.ts";
@@ -17,6 +17,9 @@ const isOf = ({ id, ssoOrganizationId }: Viewer) =>
     gt(session.expiresAt, new Date()),
     ssoOrganizationId === null ? undefined : eq(session.ssoOrganizationId, ssoOrganizationId),
   );
+
+/** A server admin in the account ends their visit themselves. The person only sees it. */
+const isOwn = () => isNull(session.impersonatedBy);
 
 /** Better Auth writes all digits of an IPv6 address, and a browser writes the short form. */
 const shorten = (address: string) =>
@@ -38,7 +41,7 @@ export const listSessions = (database: Database, viewer: Current) =>
     .orderBy(desc(session.createdAt))
     .all()
     .map(({ id, started, address, userAgent, impersonatedBy, organization }) => {
-      const isOwn = impersonatedBy === null;
+      const isPerson = impersonatedBy === null;
 
       return {
         id,
@@ -46,9 +49,9 @@ export const listSessions = (database: Database, viewer: Current) =>
         isCurrent: id === viewer.sessionId,
         organization,
         /** The server admin who uses the account. Where they are is not the business of the person. */
-        admin: isOwn ? null : (findAdmin(database, impersonatedBy)?.name ?? "A server admin"),
-        browser: isOwn ? describeBrowser(userAgent ?? "") : null,
-        address: isOwn && address ? shorten(address) : null,
+        admin: isPerson ? null : (findAdmin(database, impersonatedBy)?.name ?? "A server admin"),
+        browser: isPerson ? describeBrowser(userAgent ?? "") : null,
+        address: isPerson && address ? shorten(address) : null,
       };
     })
     .toSorted((a, b) => Number(b.isCurrent) - Number(a.isCurrent));
@@ -59,16 +62,19 @@ const endOpened = (database: Database, { id, ssoOrganizationId }: Viewer) => {
 };
 
 export const endSession = (database: Database, viewer: Current, id: string, actor: Actor) => {
-  const found = listSessions(database, viewer).find((known) => known.id === id);
+  const ended = database
+    .delete(session)
+    .where(and(isOf(viewer), isOwn(), eq(session.id, id)))
+    .returning({ userAgent: session.userAgent })
+    .get();
 
-  if (!found) return;
+  if (!ended) return;
 
-  database.delete(session).where(eq(session.id, id)).run();
   endOpened(database, viewer);
   logAccount(database, {
     userId: viewer.id,
     action: "session-ended",
-    subject: found.admin ?? found.browser,
+    subject: describeBrowser(ended.userAgent ?? ""),
     ...actor,
   });
 };
@@ -76,7 +82,7 @@ export const endSession = (database: Database, viewer: Current, id: string, acto
 export const endOtherSessions = (database: Database, viewer: Current, actor: Actor) => {
   const ended = database
     .delete(session)
-    .where(and(isOf(viewer), ne(session.id, viewer.sessionId)))
+    .where(and(isOf(viewer), isOwn(), ne(session.id, viewer.sessionId)))
     .returning({ id: session.id })
     .all();
 

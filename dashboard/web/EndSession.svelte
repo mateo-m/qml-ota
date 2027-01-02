@@ -21,9 +21,7 @@
       other={{ label: "Keep signed in", onclick: close }}
     >
       {#if session === "others"}
-        <p>Only this browser stays signed in. If you do not know one of the others, change your password too.</p>
-      {:else if session.admin !== null}
-        <p>This server admin opened your account on {formatTime(session.started)}. They can open it again.</p>
+        <p>You stay signed in only on this browser. If you do not know one of the others, change your password too.</p>
       {:else}
         <p>
           It signed in on {formatTime(session.started)}{session.address === null ? "" : ` from ${session.address}`}. If

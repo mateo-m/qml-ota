@@ -32,7 +32,7 @@
   /* Its box always has the same height, so the page under it does not move when the title gets small. */
   .bar {
     position: sticky;
-    z-index: 2;
+    z-index: var(--layer-header);
     inset-block-start: var(--bar-top);
     display: flex;
     align-items: center;

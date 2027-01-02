@@ -151,12 +151,14 @@ describe("a server admin in the account of another person", () => {
     ]);
   });
 
-  test("has to leave when the person says so", async () => {
+  test("stays when the person ends their sessions", async () => {
     const id = (await list(ada)).find(({ admin }) => admin !== null)?.id;
 
-    expect((await ada.send("DELETE", `${PATH}/${id}`)).status).toBe(204);
-    expect((await dashboard.send("GET", "/api/account/log")).status).toBe(401);
-    expect((await readLog(ada))[0]).toMatchObject({ action: "session-ended", subject: ACCOUNT.name });
+    await ada.send("DELETE", `${PATH}/${id}`);
+    await ada.send("DELETE", PATH);
+    expect(await list(ada)).toMatchObject([{ isCurrent: true }, { id }]);
+    expect((await dashboard.send("GET", "/api/account/log")).status).toBe(200);
+    expect((await readLog(ada)).map(({ action }) => action)).not.toContain("session-ended");
   });
 
   test("has to leave when they sign out their own other browsers", async () => {
