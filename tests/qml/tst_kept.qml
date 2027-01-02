@@ -339,6 +339,22 @@ TestCase {
         expectVersion(loader, "1.0.0");
     }
 
+    function test_keeps_the_update_before_the_running_one() {
+        publish("1.0.1");
+        expectVersion(open(), "1.0.1");
+        publish("1.0.2");
+
+        var loader = open();
+
+        expectVersion(loader, "1.0.2");
+        publish("1.0.3");
+        loader.check();
+        tryCompare(loader, "updateStatus", "available");
+        ask("down");
+        loader.item.failed();
+        expectVersion(loader, "1.0.1");
+    }
+
     function test_goes_back_between_two_revisions_of_a_version() {
         publish("1.0.2");
         expectVersion(open(), "1.0.2");

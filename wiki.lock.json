@@ -1,5 +1,5 @@
 {
- "wiki": "61ad20b7767c01fc68b3a57865842d3a2d773de2",
+ "wiki": "3ca535d46e6f9fbfaba5123bf9f6591e02c29e5e",
  "files": {
   ".github/workflows/ci.yml": "c2dbf8ae6583",
   ".github/workflows/release.yml": "5aa1453cf748",
@@ -3114,7 +3114,7 @@
    }
   },
   "QML-types#updates-on-the-device": {
-   "text": "34587ed4825d",
+   "text": "dcc8f47c24b1",
    "code": {
     "qml/ReleaseRequest.qml#isOpen": "b43c08248565",
     "qml/ReleaseRequest.qml#start": "22ae8346dc87",
@@ -3208,7 +3208,7 @@
     "qml/kept/KeptUpdates.qml#internal.removeUnused": "320a5a2c579e",
     "qml/kept/KeptUpdates.qml#internal.run": "83e0801f6625",
     "qml/kept/KeptUpdates.qml#internal.saveParts": "c214605df33e",
-    "qml/kept/KeptUpdates.qml#internal.saveRelease": "8e8b68f2a483",
+    "qml/kept/KeptUpdates.qml#internal.saveRelease": "e441c8cfdd6c",
     "qml/kept/KeptUpdates.qml#internal.stop": "8d92101018cd",
     "qml/kept/KeptUpdates.qml#isBusy": "05fef4c673c5",
     "qml/kept/KeptUpdates.qml#limit": "e91fc0bd1fde",

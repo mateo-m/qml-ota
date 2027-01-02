@@ -42,7 +42,7 @@ Item {
         }
     }
 
-    // The last opened update stays when a newer one comes, because the newer one can fail.
+    // The last two opened updates stay when a newer one comes, because the one on the screen can still fail.
     function setOpened(revision) {
         try {
             internal.run(function (transaction) {
@@ -170,7 +170,7 @@ Item {
                     if (internal.getRows(transaction, "SELECT hash FROM parts WHERE hash = ?", [file.hash]).length === 0) throw new Error("a part is not on the device any more");
                 });
                 transaction.executeSql("REPLACE INTO releases (channel, version, revision, key, files) VALUES (?, ?, ?, ?, ?)", [kept.channel, release.version, release.revision, key, JSON.stringify(files)]);
-                transaction.executeSql("DELETE FROM releases WHERE channel = ? AND revision <> ? AND revision NOT IN (SELECT revision FROM releases WHERE channel = ? AND opened > 0 ORDER BY opened DESC LIMIT 1)", [kept.channel, release.revision, kept.channel]);
+                transaction.executeSql("DELETE FROM releases WHERE channel = ? AND revision <> ? AND revision NOT IN (SELECT revision FROM releases WHERE channel = ? AND opened > 0 ORDER BY opened DESC LIMIT 2)", [kept.channel, release.revision, kept.channel]);
                 internal.removeUnused(transaction);
             });
         }
