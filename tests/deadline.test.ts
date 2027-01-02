@@ -25,6 +25,11 @@ test("gives the answer and the error of the host", async () => {
   expect(await withDeadline({ host: "The host" }, () => Promise.reject(new Error("refused"))).catch(String)).toContain(
     "refused",
   );
+  expect(
+    await withDeadline({ host: "The host" }, () => {
+      throw new Error("no credentials");
+    }).catch(String),
+  ).toContain("no credentials");
   // A late end of the time must not become an error that nobody handles.
   await Bun.sleep(60);
 });

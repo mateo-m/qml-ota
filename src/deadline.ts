@@ -27,5 +27,8 @@ export const withDeadline = <Result>(
     late.reject(new Problem(502, `${host} did not answer within ${time}. ${next}`));
   });
 
-  return Promise.race([work(signal), late.promise]);
+  // Work that throws before it gives a promise must not leave the end of the time without a handler.
+  const answer = (async () => work(signal))();
+
+  return Promise.race([answer, late.promise]);
 };
