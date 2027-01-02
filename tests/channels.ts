@@ -266,8 +266,8 @@ const publishForOldLaunchers = (folder: string, address: string) => {
   }
 };
 
-/** Makes the installed apps, the channels, and a server for them. */
-export const createChannels = (folder: string) => {
+/** Makes the installed apps, the channels, and a server for them. `onLargeAnswer` runs when the whole large answer to a report is sent. */
+export const createChannels = (folder: string, onLargeAnswer = () => {}) => {
   const site = join(folder, "site");
   const answers = new Map<string, Answer | Answer[]>();
   const removed = new Set<string>();
@@ -325,7 +325,12 @@ export const createChannels = (folder: string) => {
         // Two reports can arrive at the same time, so nothing may wait between this read and the write.
         reports.set(pathname, [...(reports.get(pathname) ?? []), report]);
         if (pathname.includes("silent")) return await Promise.withResolvers<Response>().promise;
-        if (pathname.includes("large")) return sendLargeAnswer(() => reports.get(pathname)?.push("sent"));
+        if (pathname.includes("large")) {
+          return sendLargeAnswer(() => {
+            onLargeAnswer();
+            reports.get(pathname)?.push("sent");
+          });
+        }
 
         return new Response(null, { status: pathname.includes("refused") ? 404 : 204 });
       }
